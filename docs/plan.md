@@ -1,0 +1,336 @@
+# Vocal Coach — Build Plan
+
+Status: draft, 2026-11-28. Based on `docs/research.md` (sections 0–15). Phase 1 is planned in detail;
+phases 2–5 are outlined and get their own detailed plan when phase 1 is done.
+
+## 1. Definition of success for phase 1
+
+At the end of phase 1 I can sit at my laptop and run a 15-minute session:
+
+1. The app checks the setup (mic level, noise floor, camera framing) and records a neutral face.
+2. I do a siren warm-up, a pitch-matching block (listen, then sing) and a five-note scale block.
+3. While I sing, I see my pitch line against the target and, with the camera on, my mouth opening and
+   face-tension signals.
+4. Every take ends with a score and one cue for the next take; I rate effort and ease.
+5. The session is written to disk (JSON + CSV + audio + SQLite index).
+6. `vcoach digest` prints a plain-language summary of the session and the last 7 days.
+7. Any agent that loads the coaching skill can read that digest, write a plan file, and the app shows
+   it as "Today's plan" in the next session.
+
+Not in phase 1: diagnostic battery, voice type detection, styles, speaking mode, speech recognition,
+tone metrics (CPPS, SPR), formants, hand/shoulder tracking, ear training, experiments.
+
+## 2. Phase 1 scope
+
+| Area | In phase 1 | Later |
+|---|---|---|
+| Audio | Capture + playback via `cpal`, device info, noise floor, output latency calibration, call-and-response scheduling | Echo canceller for sing-along, AGC detection |
+| Analysis | Live pitch (pYIN via `pitch-core`), loudness, voicing, note segmentation, cents error, steadiness | CPPS, SPR, HNR, formants, vibrato, registers, neural pitch re-analysis |
+| Camera | Webcam capture, face landmarks, mouth-open ratio, jaw drop, brow raise, eye squint, lip-corner pull, head pitch; neutral calibration | Blendshape model, hands, shoulders, expression vs. tension |
+| Drills | Pitch matching (seen and blind), sirens, five-note scales; staged tolerance; cue variants (literal, external, imagery, self-model) | Battery, probes, messa di voce, vowel ladder, contrast drills, games |
+| UI | Session flow, live pitch lane, face meters, take result card, ratings, plan view | Mirror mode, take review with scrubbing, history charts |
+| Logging | Schema v1, session/take files, SQLite index, FLAC audio, context form | Problem table, experiment records |
+| CLI | `vcoach digest`, `vcoach session show`, `vcoach plan validate`, `vcoach models fetch` | `vcoach metric`, `vcoach problems`, experiment commands |
+| Skill | `SKILL.md`, metrics reference (phase-1 metrics), drills reference, plan schema | Problem catalog, cue profile, experiments |
+
+## 3. Risks to retire first (spikes)
+
+Each spike is a throwaway program in `spikes/` that answers one question on my laptop before the real
+code depends on it. Each ends with a short note in `docs/spikes/<name>.md`.
+
+| # | Question | Pass condition | Fallback |
+|---|---|---|---|
+| S1 | Can `cpal` open the laptop mic and speakers through PipeWire at 48 kHz with a small buffer? What are the real buffer sizes and timing? | Capture and playback run together for 10 minutes with no dropouts; round-trip measured | Use the PipeWire/JACK host in `cpal`, or larger buffers |
+| S2 | Is `pitch-core` pYIN fast and stable enough for a live display? | Under 25 ms from sound to pitch value; under 10% of one CPU core; correct on synthetic tones from 70 Hz to 1,100 Hz, including vibrato | `pitch-detection` McLeod for the live view, pYIN after the take |
+| S3 | Can the laptop webcam + face landmark model run in real time, and does mouth opening track a wide-open "ah"? | At least 20 fps at 640×480 on CPU; mouth-open ratio rises steadily from closed to fully open | Lower resolution, run every second frame, or try another landmark model |
+| S4 | How much does the speaker leak into the mic? | Measure the leak level of a reference tone at normal volume vs. my singing level | If leak is above the pitch tracker's threshold during "sing" windows, add a short silence gap and a voice-activity gate |
+| S5 | Which face landmark and detector models can we ship or download legally, with which license? | A list of model files, sources, licenses and SHA-256 hashes | Pick another permissively licensed model |
+
+## 4. Architecture
+
+### 4.1 Cargo workspace
+
+```
+Cargo.toml                 workspace
+crates/
+  vc-core/                 shared types: time stamps, notes/cents math, ids, errors
+  vc-audio/                cpal capture + playback, ring buffers, device info, latency + noise floor
+  vc-dsp/                  frame analysis: pitch (behind a PitchTracker trait), loudness, voicing,
+                           note segmentation, take statistics
+  vc-synth/                reference tones (piano-like additive synth), clicks, drones
+  vc-vision/               webcam capture (nokhwa), face detector + landmarks (ort), face metrics,
+                           neutral calibration
+  vc-drills/               drill definitions (data files), drill state machines, scoring, cue picking
+  vc-log/                  schema v1 types (serde), session writer (JSON/CSV/FLAC), SQLite index,
+                           digest generator, plan reader/validator
+  vc-app/                  `vocal-coach` desktop binary (eframe/egui)
+  vc-cli/                  `vcoach` command-line binary
+data/
+  drills/*.toml            drill catalog (ids, parameters, cue variants)
+  cues/*.toml              cue texts by type
+skill/vocal-coach/         the coaching skill (Agent Skills format)
+spikes/                    throwaway experiments (not in the workspace build)
+tests/fixtures/            small synthetic WAV files and expected outputs
+docs/                      research, plan, spike notes, schema docs
+```
+
+Rules:
+- `vc-dsp`, `vc-drills` and `vc-log` have no audio, camera or GUI dependencies, so they are fully
+  testable with synthetic data.
+- The app and the CLI share `vc-log`; the CLI never needs audio or camera libraries.
+- Pitch, face models and synthesis sit behind small traits so implementations can be swapped after the
+  spikes.
+
+### 4.2 Threads and data flow
+
+```
+ mic ──cpal callback──► audio ring buffer ──► analysis thread (vc-dsp)
+                                                 │  frames every 10 ms: t, f0, voiced, loudness
+ speakers ◄─cpal callback◄─ playback queue ◄─ drill engine (vc-drills) ◄─ UI commands
+                                                 │
+ webcam ──capture thread──► vision thread (vc-vision)
+                                                 │  frames ~25 fps: t, mouth_open, jaw_drop, brow_up ...
+                                                 ▼
+                                      session bus (crossbeam channels)
+                                        │               │
+                                        ▼               ▼
+                                   UI state (egui)   log writer thread (vc-log)
+```
+
+- The audio callbacks only copy samples into lock-free ring buffers (`rtrb`); no allocation, locks or
+  logging inside callbacks.
+- All streams share one monotonic session clock. The output latency measured at setup is subtracted
+  so that "when the tone was heard" and "when I sang" line up.
+- The UI repaints continuously only while a drill is running; otherwise it repaints on events.
+- The log writer is the only thread that touches disk during a session.
+
+### 4.3 Key crates
+
+`cpal`, `rtrb`, `crossbeam-channel`, `pitch-core`, `realfft`, `rubato`, `eframe`/`egui`/`egui_plot`,
+`nokhwa`, `ort`, `image`, `serde`/`serde_json`/`toml`, `csv`, `rusqlite` (bundled SQLite), a FLAC encoder
+(chosen in task P1-08), `clap`, `jsonschema` (plan validation), `tracing` (app diagnostics, not user
+data), `insta` (snapshot tests), `proptest` (DSP properties).
+
+## 5. Data formats (schema v1)
+
+All files live under `$XDG_DATA_HOME/vocal-coach/` (default `~/.local/share/vocal-coach/`).
+
+### 5.1 Session folder
+
+```
+sessions/2026-12-03T19-05-12_a1b2c3/
+  session.json
+  takes/
+    001_pitch-match.json
+    001_pitch-match.audio.csv      10 ms frames
+    001_pitch-match.face.csv       camera frames (only if camera on)
+    001_pitch-match.flac           mic audio (setting, on by default)
+```
+
+### 5.2 `session.json` (abridged)
+
+```json
+{
+  "schema_version": 1,
+  "session_id": "a1b2c3",
+  "started_at": "2026-12-03T19:05:12+01:00",
+  "ended_at": "2026-12-03T19:21:40+01:00",
+  "app_version": "0.1.0",
+  "devices": {
+    "input": {"name": "Built-in Audio Analog Stereo", "sample_rate": 48000},
+    "output": {"name": "Built-in Audio Analog Stereo", "latency_ms": 38},
+    "camera": {"name": "Integrated Camera", "resolution": [640, 480], "fps": 25}
+  },
+  "setup": {"noise_floor_dbfs": -62.5, "neutral_face_recorded": true},
+  "context": {"sleep_hours": 7, "water": "normal", "voice_use_today": "light",
+              "illness": false, "energy_0_10": 6, "note": ""},
+  "plan_id": "plan-2026-12-03",
+  "takes": [
+    {"index": 1, "drill_id": "pitch-match", "cue": {"type": "external", "id": "ext-far-wall"},
+     "feedback_level": "live", "summary": {"notes": 8, "median_abs_cents": 21.4,
+     "within_tolerance_pct": 75.0, "tolerance_cents": 30, "mouth_open_median": 0.31,
+     "brow_raise_vs_pitch_r": 0.42}, "ratings": {"effort": 4, "ease": 6, "cue_clicked": 7}}
+  ],
+  "phonation_seconds": 312.5
+}
+```
+
+### 5.3 Frame CSVs
+
+`audio.csv`: `t_ms, f0_hz, voiced, confidence, loudness_dbfs, target_hz, cents_err`
+
+`face.csv`: `t_ms, face_found, mouth_open, jaw_drop, lip_width, brow_raise, eye_squint,
+lip_corner_pull, head_pitch_deg, head_yaw_deg` — all face values normalized by face size and expressed
+relative to the neutral calibration (0 = neutral).
+
+### 5.4 SQLite index (`coach.db`)
+
+Tables: `sessions`, `takes`, `take_metrics` (take_id, name, value, unit), `ratings`, `plans`,
+`schema_meta`. The JSON files are the source of truth; the database is an index that can be rebuilt
+from them (`vcoach reindex`, phase 2).
+
+### 5.5 Plan file (`plan/current.json`)
+
+```json
+{
+  "schema_version": 1,
+  "plan_id": "plan-2026-12-03",
+  "written_by": "coach-skill",
+  "written_at": "2026-12-02T21:00:00+01:00",
+  "focus": "Open the mouth more on rising notes",
+  "rationale": "Mouth opening stays flat above A3 while pitch rises (last 3 sessions).",
+  "blocks": [
+    {"drill_id": "siren", "reps": 3, "params": {"low": "A2", "high": "E4"},
+     "cue": {"type": "imagery", "text": "Let the jaw fall like a yawn as you go up"},
+     "feedback_level": "live"},
+    {"drill_id": "pitch-match", "reps": 10, "params": {"range": ["C3", "G4"], "tolerance_cents": 30},
+     "cue": {"type": "external", "text": "Send each note to the far wall"},
+     "feedback_level": "after-take"}
+  ],
+  "safety_note": null
+}
+```
+
+The app validates the plan against `skill/vocal-coach/references/plan.schema.json` and refuses unknown
+drill ids or parameters with a clear message.
+
+## 6. Phase 1 tasks
+
+Tasks are ordered; each is one branch and one or more atomic commits. "Done when" is the acceptance
+check. Spikes S1–S5 come first and may change the tasks below.
+
+### Milestone M0 — skeleton
+
+| Task | Work | Done when |
+|---|---|---|
+| P1-01 | Cargo workspace with the crates from 4.1 (empty libs), `rust-toolchain.toml`, `rustfmt.toml`, clippy settings | `cargo build`, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` pass |
+| P1-02 | GitHub Actions CI: fmt, clippy, test on Ubuntu (with ALSA/V4L dev packages) | CI green on a pull request |
+| P1-03 | `vc-core`: note names ↔ Hz ↔ MIDI ↔ cents, session clock, ids | Property tests: round trips within 0.01 cents |
+
+### Milestone M1 — hear me
+
+| Task | Work | Done when |
+|---|---|---|
+| P1-04 | `vc-audio` capture: device list, open default input at 48 kHz, ring buffer to analysis thread | 10-minute capture with no dropouts (logged xruns = 0) |
+| P1-05 | `vc-dsp` pitch: `PitchTracker` trait, pYIN implementation from `pitch-core`, loudness (dBFS), voicing | Synthetic tests: sine/saw/vibrato 70–1,100 Hz within ±5 cents when voiced; silence and noise marked unvoiced |
+| P1-06 | `vc-app` first window: live scrolling pitch lane (note grid, current note + cents), input meter | Singing shows a stable line; CPU under 15% of one core on the laptop |
+| P1-07 | Setup check: noise floor (5 s silence), input level guidance ("too quiet / good / clipping") | Values shown and stored in setup state |
+
+### Milestone M2 — first drill
+
+| Task | Work | Done when |
+|---|---|---|
+| P1-08 | `vc-synth` reference tones (piano-like additive, harmonic-rich for weak laptop bass) + playback via `cpal`; choose FLAC encoder | A2–C6 tones audible on laptop speakers; no clicks at start/end |
+| P1-09 | Output latency calibration: speaker click → mic detection; AirPods: tap-along fallback | Repeated runs agree within ±5 ms on speakers |
+| P1-10 | `vc-dsp` note segmentation: onset/offset, glide vs. stable part, per-note cents error and steadiness | Fixture tests with scooped and gliding notes: glides excluded from note score |
+| P1-11 | `vc-drills` engine: drill definitions from `data/drills/*.toml`, call-and-response state machine (listen → gap → sing → result), staged tolerance (±50/±30/±20/±15) | Unit tests drive a drill with synthetic audio frames to a correct score |
+| P1-12 | Pitch-matching drill (seen and blind variants) in the app, take result card with score + one cue | I can do 10 takes; blind variant hides the line until the result |
+
+### Milestone M3 — log it
+
+| Task | Work | Done when |
+|---|---|---|
+| P1-13 | `vc-log` schema v1 types + writer thread: session.json, take JSON, audio CSV, FLAC | Golden-file test of a synthetic session; files match the schema doc |
+| P1-14 | SQLite index (`coach.db`) written alongside files | Index rows match JSON after a session; rebuild test from files |
+| P1-15 | Session start form (context: sleep, water, voice use, illness, energy) and per-take ratings (effort, ease, cue clicked) | Values appear in session.json |
+| P1-16 | Phonation time counter per take and per session | Matches the voiced-frame total in the CSVs |
+
+### Milestone M4 — see me (camera)
+
+| Task | Work | Done when |
+|---|---|---|
+| P1-17 | `vc-vision` capture thread with `nokhwa`; camera optional and hot-pluggable | App runs with camera unplugged; camera frames time-stamped on the session clock |
+| P1-18 | Face detector + landmark model via `ort` (models from S5, fetched by `vcoach models fetch` with SHA-256 check) | ≥20 fps on the laptop; face-lost state handled |
+| P1-19 | Face metrics: mouth-open ratio, jaw drop, lip width, brow raise, eye squint, lip-corner pull, head pitch/yaw; normalized by face size | Recorded test clips: closed → wide "ah" gives a monotonic rise; brow raise detects deliberate raises |
+| P1-20 | Neutral calibration (3 s relaxed face) + framing/lighting check | Values near 0 at rest after calibration; warnings for dark or off-center face |
+| P1-21 | UI: small camera preview (optional), face meters next to the pitch lane; per-take "face vs. pitch" summary (correlation of brow raise and mouth opening with pitch) | Visible during drills; summary in take JSON; face.csv written |
+
+### Milestone M5 — more drills and cues
+
+| Task | Work | Done when |
+|---|---|---|
+| P1-22 | Siren drill (range sweep with target band) and five-note scale drill | Both drills logged with per-note results |
+| P1-23 | Cue system: cue catalog in `data/cues/*.toml` (literal, external, imagery, self-model), cue picked per take and logged | Each take records cue type and id; I can switch cue type manually |
+| P1-24 | Self-model: mark a take as "model", play it back as the target in a later take | Model takes stored; pitch-match against own model works |
+| P1-25 | Feedback levels (live → after take → summary every N → none), set per block | Level shown in UI and logged per take |
+
+### Milestone M6 — the coach loop
+
+| Task | Work | Done when |
+|---|---|---|
+| P1-26 | `vcoach digest --since 7d [--json]` and `vcoach session show <id>` | Snapshot tests of digest text for fixture sessions; under 1,500 tokens for a typical session |
+| P1-27 | Plan schema (`plan.schema.json`), `vcoach plan validate`, app "Today's plan" view that runs the plan's blocks in order | Invalid plans rejected with clear errors; a valid plan runs end to end |
+| P1-28 | Skill v0 (section 7) | Dry run: an agent with only the skill and the CLI produces a valid plan from fixture data |
+| P1-29 | End-to-end session test (section 1 checklist) on my laptop; fix what breaks | All seven success steps pass in one real session |
+
+## 7. Coaching skill v0
+
+```
+skill/vocal-coach/
+  SKILL.md
+  references/
+    metrics.md          phase-1 metrics: meaning, units, how to read trends, caveats
+    drills.md           drill ids, parameters, cue types the app understands
+    cues.md             cue families (research section 14.15–14.16) and how to phrase them
+    plan.schema.json    the plan format
+    safety.md           when to stop, rest, or refer to a professional
+```
+
+`SKILL.md` content outline:
+1. **When to use:** the user asks for coaching, feedback on practice, or a plan.
+2. **Read first:** run `vcoach digest --since 7d`; open `plan/current.json` and the last plan's results.
+   Only open frame CSVs when a question needs them.
+3. **Coach the way a good teacher does:** one focus at a time; lead with an external, imagery or
+   character cue, then give the literal explanation; mention what improved before what to fix.
+4. **Be honest about noise:** with fewer than five sessions, say trends are not yet reliable; never
+   call a change real if it is within normal day-to-day variation.
+5. **Write the plan:** produce a plan JSON, run `vcoach plan validate`, save to `plan/current.json`.
+6. **Safety:** never diagnose; stop and refer on pain, lasting hoarseness, or sudden range loss; respect
+   phonation-time spikes.
+7. **Output to the user:** short summary, the focus, the plan, and one question about how it felt.
+
+Phase 2 adds the problem catalog, probes, voice type, styles and experiments to the skill.
+
+## 8. Testing strategy
+
+- **DSP:** synthetic signals with known answers (sines, sawtooths, vibrato, glides, noise, silence);
+  property tests for note/cents math; fixture WAVs of my own voice added once recorded (small, under
+  `tests/fixtures/`, only with my approval).
+- **Drills:** state machines driven by synthetic frame streams; no audio device needed.
+- **Logging and digest:** golden files and snapshot tests (`insta`); schema round-trip tests.
+- **Vision:** metric functions tested on stored landmark sequences (no camera needed); the model
+  pipeline tested manually in spike S3 and P1-18.
+- **App:** manual checklist per milestone, plus the end-to-end session in P1-29.
+- **Phase 2 onward:** validate CPPS, HNR and formants against Praat (`parselmouth`) on the same files;
+  tolerance documented per metric.
+
+## 9. Phases 2–5 (outline)
+
+### Phase 2 — diagnosis
+Tone metrics (CPPS, SPR, HNR, H1–H2), LPC formants and apparent vocal tract length, vibrato; diagnostic
+battery (research 2.1); breath metrics (max phonation time, s/z, decay, inhale gaps); mouth opening
+from F1 cross-checked with the camera; passaggio map; voice type estimate (research 15.1); style
+profiles (15.2); problem ranking, probes and the problem table; personal noise bands; cold takes for
+retention; pitch discrimination test; AGC check; neural pitch re-analysis after takes; skill v1 with the
+problem catalog.
+
+### Phase 3 — speaking
+Presentation module (pitch variability, rate, pauses, fillers, sentence-end energy, projection with the
+virtual listener, intent cards, own talk text); reading passages written for the project; English
+Whisper via `whisper-rs`; optional pitch/resonance shaping with strain gates (15.3).
+
+### Phase 4 — body and art
+Hand tracking (gesture drills), shoulder tracking (breath), blendshape model; tension vs. expression;
+mirror mode with fading alerts; contrast and constraint drills; expression analysis and reference
+comparison (DTW); echo canceller for sing-along on speakers; personal experiments (n-of-1) with
+randomization and analysis in the skill.
+
+### Phase 5 — ear training
+Pitch discrimination staircase, interval and melody sing-back, interval identification, drone
+intonation, scale degrees, chord quality; spaced repetition per item; "imagine first" variant.
+
+## 10. Open items for phase 1
+
+- App name in the UI: "Vocal Coach" for now (repo is `ClaudeHelpMeSing`); CLI stays `vcoach`.
+- License for the repo (MIT or Apache-2.0 suggested, matching most dependencies).
+- Whether audio recording defaults to on (assumed yes, local only; video never stored).
