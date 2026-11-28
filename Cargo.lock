@@ -4398,6 +4398,8 @@ name = "vc-app"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "serde",
+ "toml",
  "vc-audio",
  "vc-core",
  "vc-dsp",

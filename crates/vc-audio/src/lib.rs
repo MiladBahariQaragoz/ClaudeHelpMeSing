@@ -6,10 +6,13 @@
 //!   Bluetooth headset mic (12 kHz bandwidth, gated silence). Bluetooth inputs are only used when
 //!   named explicitly.
 //! - The audio callback only copies samples into a lock-free ring buffer.
+//! - A fixed system mic volume either clipped loud singing or buried soft singing in noise, so the
+//!   app sets the volume itself from a loud test take ([`volume`]).
 
 pub mod capture;
 pub mod devices;
 mod error;
+pub mod volume;
 
 pub use capture::{Capture, CaptureConfig, CaptureReader, CaptureStats, ChunkTime};
 pub use devices::{InputInfo, list_inputs, select_input};

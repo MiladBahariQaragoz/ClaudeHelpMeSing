@@ -1,30 +1,86 @@
-//! Audio engine for the window: microphone capture plus an analysis thread that measures the room,
-//! cleans the input, tracks pitch and streams frames to the UI.
+//! Audio engine for the window: microphone capture plus an analysis thread that sets the mic level,
+//! measures the room, cleans the input, tracks pitch and streams frames to the UI.
+//!
+//! Session flow: warm-up → (mic level check, the first time a mic is used) → room measurement →
+//! listening. The UI can ask for a new level check or room measurement at any time while listening.
 
+use crate::settings::Settings;
 use eframe::egui;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
+use vc_audio::volume::{self, GainStep};
 use vc_audio::{Capture, CaptureConfig, CaptureReader, CaptureStats, InputInfo, list_inputs, select_input};
+use vc_dsp::level::peak_dbfs;
 use vc_dsp::pitch::PitchTracker;
 use vc_dsp::pitch::mpm::{Mpm, MpmConfig};
-use vc_dsp::setup::{SilenceReport, analyze_silence};
+use vc_dsp::setup::{CLIP_LEVEL, LoudTake, SilenceReport, analyze_loud_take, analyze_silence};
 
 pub const SAMPLE_RATE: u32 = 48_000;
 /// Start-up silence of a resuming PipeWire source, discarded.
 const WARMUP_S: f32 = 0.8;
 /// Length of the room measurement.
 const MEASURE_S: f32 = 2.0;
+/// Countdown before each loud take; the first one is longer.
+const LEAD_IN_S: [f32; 2] = [3.0, 2.0];
+/// Length of one loud take.
+const TAKE_S: f32 = 4.0;
+/// Most loud takes in one level check.
+pub const MAX_ROUNDS: u8 = 3;
+/// Audio discarded after a volume change, so the next take starts at the new level.
+const SETTLE_S: f32 = 0.5;
+/// Pause after a level check before the room is measured.
+const AFTER_LEVEL_S: f32 = 1.5;
+/// Clipped samples in one read that raise the clipping warning (a lone click does not).
+const CLIP_SAMPLES: usize = 3;
 
 /// What the engine is doing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Phase {
     Starting,
+    /// First time with this mic: waiting for the user to start (or skip) the level check.
+    NeedsLevel,
+    CheckingLevel(LevelStep),
     MeasuringRoom,
     Listening,
     Failed(String),
+}
+
+/// Progress of the mic level check.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LevelStep {
+    GetReady { round: u8, left_s: f32 },
+    Singing { round: u8, left_s: f32 },
+    Adjusting { round: u8 },
+}
+
+/// How a level check ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LevelOutcome {
+    /// Loud peaks now land near the target.
+    Set,
+    /// The mic is at its highest volume and still quiet.
+    AtMaximum,
+    /// The mic is at its lowest volume and still too loud.
+    AtMinimum,
+    /// The volume was changed on the last round and not tested again.
+    NotVerified,
+    /// No singing was heard.
+    NoVoice,
+    /// The volume could not be read or changed.
+    Unavailable(String),
+}
+
+/// Result of a level check.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LevelResult {
+    pub before: Option<f32>,
+    pub after: Option<f32>,
+    /// The last take that had singing in it.
+    pub take: Option<LoudTake>,
+    pub outcome: LevelOutcome,
 }
 
 /// One analyzed frame, timed in seconds since capture started.
@@ -40,43 +96,89 @@ pub struct Frame {
 pub enum Event {
     Phase(Phase),
     Room(SilenceReport),
-    Frames { frames: Vec<Frame>, now: f64 },
+    /// Mic volume now in effect (fraction).
+    MicVolume(f32),
+    Level(LevelResult),
+    /// Input peak level while no pitch is tracked (level check), dBFS.
+    Input(f32),
+    Frames {
+        frames: Vec<Frame>,
+        now: f64,
+        clipped: bool,
+    },
+}
+
+/// Requests from the UI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    MeasureRoom,
+    CheckLevel,
+    /// Skip the first-time level check and keep the current volume.
+    SkipLevel,
 }
 
 pub struct Engine {
     capture: Option<Capture>,
     input: Option<InputInfo>,
     events: Receiver<Event>,
-    remeasure: Arc<AtomicBool>,
+    commands: Sender<Command>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Engine {
     /// Opens the microphone (`wanted` names one, otherwise the built-in mic) and starts analysis.
-    pub fn start(ctx: egui::Context, wanted: Option<&str>) -> Self {
+    /// With `check_level`, the session starts with a mic level check even if a level is saved.
+    pub fn start(ctx: egui::Context, wanted: Option<&str>, check_level: bool) -> Self {
         let (tx, rx) = channel();
-        let remeasure = Arc::new(AtomicBool::new(false));
+        let (cmd_tx, cmd_rx) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let mut engine = Self {
             capture: None,
             input: None,
             events: rx,
-            remeasure: remeasure.clone(),
+            commands: cmd_tx,
             stop: stop.clone(),
             thread: None,
         };
         let opened = list_inputs().and_then(|inputs| {
             let input = select_input(&inputs, wanted)?.clone();
+            // Apply the remembered level before capture starts, so the warm-up already uses it.
+            let found = volume::source_volume(&input.node_name);
+            let saved = Settings::load().mic_volume.get(&input.node_name).copied();
+            let mut current = found.as_ref().ok().copied();
+            if let (Some(v), Ok(_)) = (saved, &found) {
+                match volume::set_source_volume(&input.node_name, v) {
+                    Ok(()) => current = Some(v),
+                    Err(e) => eprintln!("vocal-coach: could not apply the saved mic level: {e}"),
+                }
+            }
+            if let Err(e) = &found {
+                eprintln!("vocal-coach: mic level control unavailable: {e}");
+            }
             let (capture, reader) = Capture::start(&input, CaptureConfig::default())?;
-            Ok((input, capture, reader))
+            Ok((input, capture, reader, current, saved.is_none()))
         });
         match opened {
-            Ok((input, capture, reader)) => {
+            Ok((input, capture, reader, current, first_time)) => {
+                if let Some(v) = current {
+                    let _ = tx.send(Event::MicVolume(v));
+                }
+                let worker =
+                    Worker { reader, tx, commands: cmd_rx, ctx, stop, node: input.node_name.clone() };
+                // Only offer the level check when the volume can actually be changed.
+                let first = if current.is_none() {
+                    Next::MeasureRoom
+                } else if check_level {
+                    Next::CheckLevel
+                } else if first_time {
+                    Next::WaitForLevel
+                } else {
+                    Next::MeasureRoom
+                };
+                engine.thread = Some(std::thread::spawn(move || worker.run(first)));
                 engine.input = Some(input);
                 engine.capture = Some(capture);
-                engine.thread =
-                    Some(std::thread::spawn(move || analysis_loop(reader, tx, ctx, remeasure, stop)));
             }
             Err(e) => {
                 let _ = tx.send(Event::Phase(Phase::Failed(e.to_string())));
@@ -90,8 +192,8 @@ impl Engine {
         self.events.try_iter().collect()
     }
 
-    pub fn request_remeasure(&self) {
-        self.remeasure.store(true, Ordering::Relaxed);
+    pub fn send(&self, command: Command) {
+        let _ = self.commands.send(command);
     }
 
     pub fn input(&self) -> Option<&InputInfo> {
@@ -100,10 +202,6 @@ impl Engine {
 
     pub fn stats(&self) -> Option<CaptureStats> {
         self.capture.as_ref().map(Capture::stats)
-    }
-
-    pub fn buffer_frames(&self) -> Option<u32> {
-        self.capture.as_ref().and_then(Capture::buffer_frames)
     }
 }
 
@@ -116,59 +214,203 @@ impl Drop for Engine {
     }
 }
 
-fn analysis_loop(
-    mut reader: CaptureReader,
-    tx: Sender<Event>,
-    ctx: egui::Context,
-    remeasure: Arc<AtomicBool>,
-    stop: Arc<AtomicBool>,
-) {
-    let send = |e: Event| {
-        let _ = tx.send(e);
-        ctx.request_repaint();
-    };
-    let sr = SAMPLE_RATE as f64;
-    let mut buf: Vec<f32> = Vec::new();
-    let mut pending: Vec<f32> = Vec::new();
-    let mut out = Vec::new();
+/// The user quit; unwinds the analysis thread.
+struct Stopped;
 
-    // Discard start-up silence.
-    send(Event::Phase(Phase::Starting));
-    while (reader.samples_read() as f64) < WARMUP_S as f64 * sr && !stop.load(Ordering::Relaxed) {
-        std::thread::sleep(Duration::from_millis(10));
-        buf.clear();
-        reader.read(&mut buf);
+enum Next {
+    WaitForLevel,
+    CheckLevel,
+    MeasureRoom,
+}
+
+struct Worker {
+    reader: CaptureReader,
+    tx: Sender<Event>,
+    commands: Receiver<Command>,
+    ctx: egui::Context,
+    stop: Arc<AtomicBool>,
+    node: String,
+}
+
+impl Worker {
+    fn send(&self, e: Event) {
+        let _ = self.tx.send(e);
+        self.ctx.request_repaint();
     }
 
-    'session: while !stop.load(Ordering::Relaxed) {
-        // Measure the room.
-        send(Event::Phase(Phase::MeasuringRoom));
-        pending.clear();
-        let need = (MEASURE_S * SAMPLE_RATE as f32) as usize;
-        while pending.len() < need {
-            if stop.load(Ordering::Relaxed) {
-                break 'session;
-            }
+    fn stopped(&self) -> Result<(), Stopped> {
+        if self.stop.load(Ordering::Relaxed) { Err(Stopped) } else { Ok(()) }
+    }
+
+    fn sample_index(&self) -> u64 {
+        self.reader.samples_read()
+    }
+
+    /// Reads `seconds` of audio, calling `tick` with the seconds left and the newest samples about
+    /// every 50 ms.
+    fn record(
+        &mut self,
+        seconds: f32,
+        mut tick: impl FnMut(&Self, f32, &[f32]),
+    ) -> Result<Vec<f32>, Stopped> {
+        let need = (seconds * SAMPLE_RATE as f32) as usize;
+        let mut out = Vec::with_capacity(need + SAMPLE_RATE as usize / 10);
+        let mut last_tick = 0;
+        while out.len() < need {
+            self.stopped()?;
             std::thread::sleep(Duration::from_millis(10));
-            reader.read(&mut pending);
+            self.reader.read(&mut out);
+            if out.len() - last_tick >= SAMPLE_RATE as usize / 20 {
+                let left = need.saturating_sub(out.len()) as f32 / SAMPLE_RATE as f32;
+                tick(self, left, &out[last_tick..]);
+                last_tick = out.len();
+            }
         }
-        let (room, mut cleaner) = analyze_silence(&pending, SAMPLE_RATE);
+        out.truncate(need);
+        Ok(out)
+    }
+
+    fn run(mut self, first: Next) {
+        let _ = self.session(first);
+    }
+
+    fn session(&mut self, first: Next) -> Result<(), Stopped> {
+        self.send(Event::Phase(Phase::Starting));
+        self.record(WARMUP_S, |_, _, _| ())?;
+        let mut next = first;
+        loop {
+            next = match next {
+                Next::WaitForLevel => self.wait_for_level()?,
+                Next::CheckLevel => {
+                    self.check_level()?;
+                    // Give the singer a moment to stop before the room is measured.
+                    self.send(Event::Phase(Phase::MeasuringRoom));
+                    self.record(AFTER_LEVEL_S, |_, _, _| ())?;
+                    Next::MeasureRoom
+                }
+                Next::MeasureRoom => self.listen()?,
+            };
+        }
+    }
+
+    /// Waits for the user to start or skip the first level check, discarding audio meanwhile.
+    fn wait_for_level(&mut self) -> Result<Next, Stopped> {
+        self.send(Event::Phase(Phase::NeedsLevel));
+        let mut buf = Vec::new();
+        loop {
+            self.stopped()?;
+            match self.commands.try_recv() {
+                Ok(Command::CheckLevel) => return Ok(Next::CheckLevel),
+                Ok(Command::SkipLevel | Command::MeasureRoom) => return Ok(Next::MeasureRoom),
+                Err(_) => {}
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            buf.clear();
+            self.reader.read(&mut buf);
+            if !buf.is_empty() {
+                self.send(Event::Input(peak_dbfs(&buf)));
+            }
+        }
+    }
+
+    /// Loud takes until the loudest peaks land near the target, up to [`MAX_ROUNDS`].
+    fn check_level(&mut self) -> Result<(), Stopped> {
+        let before = match volume::source_volume(&self.node) {
+            Ok(v) => v,
+            Err(e) => {
+                let outcome = LevelOutcome::Unavailable(e.to_string());
+                self.send(Event::Level(LevelResult { before: None, after: None, take: None, outcome }));
+                return Ok(());
+            }
+        };
+        let mut vol = before;
+        let mut heard: Option<LoudTake> = None;
+        let mut outcome = LevelOutcome::NoVoice;
+        for round in 1..=MAX_ROUNDS {
+            let lead = LEAD_IN_S[usize::from(round > 1)];
+            self.record(lead, |w, left_s, _| {
+                w.send(Event::Phase(Phase::CheckingLevel(LevelStep::GetReady { round, left_s })));
+            })?;
+            let samples = self.record(TAKE_S, |w, left_s, recent| {
+                w.send(Event::Phase(Phase::CheckingLevel(LevelStep::Singing { round, left_s })));
+                w.send(Event::Input(peak_dbfs(recent)));
+            })?;
+            let take = analyze_loud_take(&samples, SAMPLE_RATE);
+            if !take.heard_voice() {
+                continue;
+            }
+            eprintln!(
+                "vocal-coach: level round {round}: volume {:.0}%, peak {:.1} dBFS, clipped {:.3}%, voiced {:.1} s",
+                vol * 100.0,
+                take.peak_dbfs,
+                take.clipped_fraction * 100.0,
+                take.voiced_s
+            );
+            heard = Some(take);
+            match volume::next_volume(vol, take.peak_dbfs, take.clipped_fraction) {
+                GainStep::Keep => outcome = LevelOutcome::Set,
+                GainStep::TooQuiet => outcome = LevelOutcome::AtMaximum,
+                GainStep::TooLoud => outcome = LevelOutcome::AtMinimum,
+                GainStep::Set(v) => {
+                    self.send(Event::Phase(Phase::CheckingLevel(LevelStep::Adjusting { round })));
+                    if let Err(e) = volume::set_source_volume(&self.node, v) {
+                        outcome = LevelOutcome::Unavailable(e.to_string());
+                        break;
+                    }
+                    vol = v;
+                    self.send(Event::MicVolume(v));
+                    self.record(SETTLE_S, |_, _, _| ())?;
+                    outcome = LevelOutcome::NotVerified;
+                    continue;
+                }
+            }
+            break;
+        }
+        if heard.is_some()
+            && !matches!(outcome, LevelOutcome::Unavailable(_))
+            && let Err(e) = Settings::store_mic_volume(&self.node, vol)
+        {
+            eprintln!("vocal-coach: could not save the mic level: {e}");
+        }
+        self.send(Event::Level(LevelResult { before: Some(before), after: Some(vol), take: heard, outcome }));
+        Ok(())
+    }
+
+    /// Measures the room, then tracks pitch until the UI asks for something else.
+    fn listen(&mut self) -> Result<Next, Stopped> {
+        self.send(Event::Phase(Phase::MeasuringRoom));
+        // Another app may have changed the mic volume; show what is really in effect.
+        if let Ok(v) = volume::source_volume(&self.node) {
+            self.send(Event::MicVolume(v));
+        }
+        let silence = self.record(MEASURE_S, |w, _, recent| w.send(Event::Input(peak_dbfs(recent))))?;
+        let (room, mut cleaner) = analyze_silence(&silence, SAMPLE_RATE);
         let mut tracker = Mpm::new(MpmConfig { gate_dbfs: room.gate_dbfs(), ..MpmConfig::default() });
         // The tracker counts samples from zero; offset to absolute capture time.
-        let offset = reader.samples_read();
-        send(Event::Room(room));
-        send(Event::Phase(Phase::Listening));
+        let offset = self.sample_index();
+        self.send(Event::Room(room));
+        self.send(Event::Phase(Phase::Listening));
+        // Commands sent while measuring are stale.
+        while self.commands.try_recv().is_ok() {}
 
-        // Track pitch.
-        while !stop.load(Ordering::Relaxed) {
-            if remeasure.swap(false, Ordering::Relaxed) {
-                continue 'session;
+        let sr = f64::from(SAMPLE_RATE);
+        let mut buf = Vec::new();
+        let mut out = Vec::new();
+        let mut clipped = false;
+        loop {
+            self.stopped()?;
+            match self.commands.try_recv() {
+                Ok(Command::MeasureRoom) => return Ok(Next::MeasureRoom),
+                Ok(Command::CheckLevel) => return Ok(Next::CheckLevel),
+                Ok(Command::SkipLevel) | Err(_) => {}
             }
             std::thread::sleep(Duration::from_millis(5));
             buf.clear();
-            if reader.read(&mut buf) == 0 {
+            if self.reader.read(&mut buf) == 0 {
                 continue;
             }
+            // Clipping is judged on the raw input, before filtering changes the waveform.
+            clipped |= buf.iter().filter(|v| v.abs() >= CLIP_LEVEL).count() >= CLIP_SAMPLES;
             cleaner.process(&mut buf);
             out.clear();
             tracker.push(&buf, &mut out);
@@ -183,7 +425,8 @@ fn analysis_loop(
                     level_dbfs: f.level_dbfs,
                 })
                 .collect();
-            send(Event::Frames { frames, now: reader.samples_read() as f64 / sr });
+            let now = self.sample_index() as f64 / sr;
+            self.send(Event::Frames { frames, now, clipped: std::mem::take(&mut clipped) });
         }
     }
 }

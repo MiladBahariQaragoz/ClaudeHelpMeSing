@@ -1,0 +1,66 @@
+//! Settings remembered between runs, in `$XDG_CONFIG_HOME/vocal-coach/settings.toml`
+//! (`~/.config/vocal-coach/settings.toml` by default).
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Settings {
+    /// Mic volume (fraction, 0.5 = 50%) chosen by the level check, per PipeWire node name.
+    #[serde(default)]
+    pub mic_volume: BTreeMap<String, f32>,
+}
+
+impl Settings {
+    pub fn path() -> Option<PathBuf> {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+        Some(base.join("vocal-coach").join("settings.toml"))
+    }
+
+    /// Loads the settings; a missing or unreadable file gives the defaults.
+    pub fn load() -> Self {
+        let text = Self::path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+        toml::from_str(&text).unwrap_or_else(|e| {
+            eprintln!("vocal-coach: ignoring unreadable settings file: {e}");
+            Self::default()
+        })
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let path = Self::path().ok_or_else(|| std::io::Error::other("no home or config directory"))?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
+        // Write then rename, so a crash never leaves a half-written file.
+        let tmp = path.with_extension("toml.tmp");
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(tmp, path)
+    }
+
+    /// Remembers the mic volume for `node` and saves.
+    pub fn store_mic_volume(node: &str, fraction: f32) -> std::io::Result<()> {
+        let mut s = Self::load();
+        s.mic_volume.insert(node.to_string(), fraction);
+        s.save()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips_node_names_with_dots() {
+        let mut s = Settings::default();
+        s.mic_volume.insert("alsa_input.pci-0000_00_1f.3.analog-stereo".into(), 0.37);
+        let text = toml::to_string_pretty(&s).unwrap();
+        let back: Settings = toml::from_str(&text).unwrap();
+        assert_eq!(back.mic_volume, s.mic_volume);
+        assert!(toml::from_str::<Settings>("").unwrap().mic_volume.is_empty());
+    }
+}
