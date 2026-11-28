@@ -54,6 +54,11 @@ impl PitchMatch {
         &self.params
     }
 
+    /// Tolerance the next take will use, cents.
+    pub fn tolerance_cents(&self) -> f32 {
+        self.tolerance.cents()
+    }
+
     pub fn results(&self) -> &[TakeResult] {
         &self.results
     }

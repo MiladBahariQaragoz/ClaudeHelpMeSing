@@ -10,6 +10,18 @@ pub struct Settings {
     /// Mic volume (fraction, 0.5 = 50%) chosen by the level check, per PipeWire node name.
     #[serde(default)]
     pub mic_volume: BTreeMap<String, f32>,
+    /// Last choices in the pitch-matching setup.
+    #[serde(default)]
+    pub pitch_match: Option<PitchMatchSettings>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PitchMatchSettings {
+    /// Note names, for example "A2".
+    pub low: String,
+    pub high: String,
+    /// Hide the pitch line until each result.
+    pub blind: bool,
 }
 
 impl Settings {
@@ -40,6 +52,13 @@ impl Settings {
         let tmp = path.with_extension("toml.tmp");
         std::fs::write(&tmp, text)?;
         std::fs::rename(tmp, path)
+    }
+
+    /// Remembers the pitch-matching setup and saves.
+    pub fn store_pitch_match(p: PitchMatchSettings) -> std::io::Result<()> {
+        let mut s = Self::load();
+        s.pitch_match = Some(p);
+        s.save()
     }
 
     /// Remembers the mic volume for `node` and saves.

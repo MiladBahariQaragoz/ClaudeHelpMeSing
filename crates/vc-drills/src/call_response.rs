@@ -116,6 +116,11 @@ impl Take {
         self.target_midi
     }
 
+    /// Tolerance this take is scored with, cents.
+    pub fn tolerance_cents(&self) -> f32 {
+        self.tolerance_cents
+    }
+
     /// When the singer's turn starts and ends at the latest.
     pub fn sing_window(&self) -> (f64, f64) {
         let t = self.timing;

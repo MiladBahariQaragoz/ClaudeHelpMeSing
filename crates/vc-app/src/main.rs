@@ -1,6 +1,7 @@
 //! Vocal Coach desktop app.
 
 mod app;
+mod drill;
 mod engine;
 mod lane;
 mod settings;
@@ -10,12 +11,14 @@ fn main() -> eframe::Result {
     // `--mic <text>` picks a microphone by name; otherwise the built-in mic is used.
     // `--out <text>` picks the speakers or headphones; otherwise the system default output.
     // `--set-level` starts with a mic level check even if a level is saved for this mic.
+    // `--drill pitch-match` starts pitch matching as soon as the mic is ready.
     let args: Vec<String> = std::env::args().collect();
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned());
     let opts = engine::StartOptions {
         mic: value("--mic"),
         out: value("--out"),
         check_level: args.iter().any(|a| a == "--set-level"),
+        drill: value("--drill"),
     };
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()

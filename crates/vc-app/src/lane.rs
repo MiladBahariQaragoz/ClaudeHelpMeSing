@@ -23,6 +23,17 @@ const MIN_RUN_FRAMES: usize = 4;
 /// Frames further apart than this belong to different runs.
 const MAX_GAP_S: f64 = 0.035;
 
+/// Extra things drawn on the lane during a drill.
+#[derive(Clone, Debug, Default)]
+pub struct Overlay {
+    /// Target pitch (MIDI) and tolerance (cents), drawn as a band.
+    pub target: Option<(f32, f32)>,
+    /// Blind takes: hide the pitch line (and the target) until the result.
+    pub hide_line: bool,
+    /// A short line in the middle of the lane.
+    pub message: Option<String>,
+}
+
 #[derive(Debug)]
 pub struct PitchLane {
     /// Visible MIDI range (fractional), eased toward the target each frame.
@@ -38,11 +49,13 @@ impl Default for PitchLane {
 }
 
 impl PitchLane {
-    pub fn show(&mut self, ui: &mut egui::Ui, history: &VecDeque<Frame>, now: f64) {
+    pub fn show(&mut self, ui: &mut egui::Ui, history: &VecDeque<Frame>, now: f64, overlay: &Overlay) {
         let (rect, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, theme::RADIUS, theme::SURFACE);
-        self.follow(history, now);
+        // In blind takes the view must not move with the hidden voice, or it would give it away.
+        let empty = VecDeque::new();
+        self.follow(if overlay.hide_line { &empty } else { history }, now, overlay.target.map(|(m, _)| m));
 
         let plot =
             Rect::from_min_max(rect.min + egui::vec2(LABEL_W, 12.0), rect.max - egui::vec2(16.0, 12.0));
@@ -85,9 +98,16 @@ impl PitchLane {
             painter.vline(x(s as f64), plot.y_range(), Stroke::new(1.0, theme::GRID_SHARP));
         }
 
+        // Target band: the tolerance around the target, in the same pale green as "in tune".
+        if let Some((m, tol)) = overlay.target.filter(|_| !overlay.hide_line) {
+            let band = Rect::from_x_y_ranges(plot.x_range(), y(m + tol / 100.0)..=y(m - tol / 100.0));
+            painter.rect_filled(band, 0.0, theme::GOOD.1);
+            painter.hline(plot.x_range(), y(m), Stroke::new(1.5, theme::GOOD.0));
+        }
+
         // Pitch line: cleaned into runs (see `display_runs`). Held notes are colored by their distance
         // from the nearest note; slides are drawn neutral because their color would mean nothing.
-        let runs = display_runs(history, now - SPAN_S);
+        let runs = if overlay.hide_line { Vec::new() } else { display_runs(history, now - SPAN_S) };
         for run in &runs {
             for i in 1..run.len() {
                 let ((t0, m0), (t1, m1)) = (run[i - 1], run[i]);
@@ -113,24 +133,29 @@ impl PitchLane {
         }
         painter.vline(plot.right(), plot.y_range(), Stroke::new(1.0, theme::BORDER));
         painter.rect_stroke(rect, theme::RADIUS, Stroke::new(1.0, theme::BORDER), StrokeKind::Inside);
-        if history.iter().all(|f| f.f0_hz.is_none()) {
-            painter.text(
-                plot.center(),
-                Align2::CENTER_CENTER,
-                "Sing or hum, and your pitch appears here",
-                theme::font(18.0),
-                theme::MUTED,
-            );
+        let message = match &overlay.message {
+            Some(m) => Some(m.as_str()),
+            None if history.iter().all(|f| f.f0_hz.is_none()) => {
+                Some("Sing or hum, and your pitch appears here")
+            }
+            None => None,
+        };
+        if let Some(m) = message {
+            painter.text(plot.center(), Align2::CENTER_CENTER, m, theme::font(18.0), theme::MUTED);
         }
     }
 
-    /// Eases the visible range toward the recent voice, keeping some headroom.
-    fn follow(&mut self, history: &VecDeque<Frame>, now: f64) {
+    /// Eases the visible range toward the recent voice (and the drill target), keeping headroom.
+    fn follow(&mut self, history: &VecDeque<Frame>, now: f64, target: Option<f32>) {
         let mut recent: Vec<f32> = history
             .iter()
             .filter(|f| f.t >= now - 3.0)
             .filter_map(|f| f.f0_hz.and_then(|hz| hz_to_midi(f64::from(hz))).map(|m| m as f32))
             .collect();
+        // The target weighs like a second of singing, so it stays in view even before the voice.
+        if let Some(t) = target {
+            recent.extend(std::iter::repeat_n(t, 100));
+        }
         if recent.len() < 10 {
             return;
         }

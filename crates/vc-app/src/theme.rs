@@ -103,6 +103,9 @@ pub fn install(ctx: &egui::Context) {
     v.widgets.hovered.fg_stroke = Stroke::new(1.0, SURFACE);
     v.widgets.active.weak_bg_fill = Color32::from_rgb(0x11, 0x11, 0x11);
     v.widgets.active.fg_stroke = Stroke::new(1.0, SURFACE);
+    // Selected toggles and list items: the pale blue of info, not egui's bright default.
+    v.selection.bg_fill = INFO.1;
+    v.selection.stroke = Stroke::new(1.0, INFO.0);
     ctx.set_theme(egui::Theme::Light);
     ctx.set_visuals_of(egui::Theme::Light, v);
     ctx.all_styles_mut(|s| {
@@ -112,4 +115,41 @@ pub fn install(ctx: &egui::Context) {
         s.text_styles.insert(egui::TextStyle::Monospace, mono(13.0));
         s.spacing.button_padding = egui::vec2(14.0, 8.0);
     });
+}
+
+pub fn primary_button(text: &str) -> egui::Button<'_> {
+    egui::Button::new(egui::RichText::new(text).color(SURFACE))
+}
+
+pub fn secondary_button(text: &str) -> egui::Button<'_> {
+    egui::Button::new(egui::RichText::new(text).color(TEXT)).fill(SURFACE).stroke(Stroke::new(1.0, BORDER))
+}
+
+pub fn pill(ui: &mut egui::Ui, text: &str, (fg, bg): (Color32, Color32)) {
+    egui::Frame::new()
+        .fill(bg)
+        .corner_radius(CornerRadius::same(255))
+        .inner_margin(egui::Margin::symmetric(10, 4))
+        .show(ui, |ui| ui.label(egui::RichText::new(text).font(bold(11.0)).color(fg)));
+}
+
+/// A keyboard key drawn as a keycap.
+pub fn kbd(ui: &mut egui::Ui, key: &str) {
+    egui::Frame::new()
+        .fill(CANVAS)
+        .stroke(Stroke::new(1.0, BORDER))
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(egui::Margin::symmetric(6, 2))
+        .show(ui, |ui| ui.label(egui::RichText::new(key).font(mono(12.0)).color(MUTED)));
+}
+
+/// Light hover for selectable items (lists, toggles) inside `ui`. The default dark button hover
+/// would put dark text on a dark background there.
+pub fn light_hover(ui: &mut egui::Ui) {
+    let w = &mut ui.visuals_mut().widgets;
+    for state in [&mut w.hovered, &mut w.active] {
+        state.weak_bg_fill = GRID_NATURAL;
+        state.bg_fill = GRID_NATURAL;
+        state.fg_stroke = Stroke::new(1.0, TEXT);
+    }
 }

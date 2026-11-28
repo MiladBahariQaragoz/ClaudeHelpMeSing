@@ -129,6 +129,8 @@ pub struct StartOptions {
     pub out: Option<String>,
     /// Start with a mic level check even if a level is saved.
     pub check_level: bool,
+    /// Start this drill as soon as the mic is ready (only "pitch-match" so far).
+    pub drill: Option<String>,
 }
 
 pub struct Engine {
@@ -215,6 +217,20 @@ impl Engine {
 
     pub fn input(&self) -> Option<&InputInfo> {
         self.input.as_ref()
+    }
+
+    /// Plays a sound on the output now. Returns false if there is no output.
+    pub fn play(&mut self, sound: vc_audio::Sound) -> bool {
+        self.player.as_mut().is_ok_and(|p| p.play(sound))
+    }
+
+    /// Real delay from "play" to sound in the room, seconds. Bluetooth reports less than it has
+    /// (P1-09: about 60 ms more), so a margin is added there.
+    pub fn output_delay_s(&self) -> f64 {
+        self.player.as_ref().map_or(0.0, |p| {
+            let reported = p.stats().latest_latency_us as f64 / 1e6;
+            if p.output().is_bluetooth() { reported + 0.07 } else { reported }
+        })
     }
 
     /// The output player, or why it could not be opened.
