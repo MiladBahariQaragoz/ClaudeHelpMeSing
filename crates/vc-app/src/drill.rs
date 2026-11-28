@@ -10,7 +10,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use vc_audio::Sound;
 use vc_core::Note;
-use vc_drills::{DrillDef, DrillEvent, Feedback, Outcome, PitchMatch, Stage, TakeEvent, TakeResult, cue};
+use vc_drills::{
+    DrillDef, DrillEvent, Feedback, Outcome, Params, PitchMatch, Stage, TakeEvent, TakeResult, cue,
+};
 use vc_dsp::notes::PitchPoint;
 use vc_synth::{Speaker, reference_tone};
 
@@ -26,8 +28,28 @@ enum State {
     Summary { hits: usize, takes: usize, median_abs_cents: Option<f32>, tolerance_cents: f32 },
 }
 
+/// A scored take with everything the session log needs.
+#[derive(Clone, Debug)]
+pub struct FinishedTake {
+    pub drill_id: String,
+    pub params: Params,
+    pub result: TakeResult,
+    pub cue: String,
+    pub tolerance_change: Option<f32>,
+    pub take_start_s: f64,
+    pub gap_s: f64,
+    pub sing_from_s: f64,
+    pub sing_to_s: f64,
+    pub scored_at_s: f64,
+    pub output_delay_s: f64,
+    /// Every frame from the start of the tone to the result, as measured (reference leak included).
+    pub frames: Vec<Frame>,
+}
+
 struct Running {
     drill: PitchMatch,
+    /// Frames of the take in progress.
+    frames: Vec<Frame>,
     stage: Stage,
     index: u32,
     target: f32,
@@ -43,6 +65,7 @@ pub struct DrillView {
     high: Note,
     blind: bool,
     tones: HashMap<(i32, u32), Sound>,
+    finished: Vec<FinishedTake>,
 }
 
 impl DrillView {
@@ -55,7 +78,7 @@ impl DrillView {
             note(saved.as_ref().map(|p| p.high.as_str()), def.defaults.high),
         );
         let blind = saved.map_or(def.defaults.feedback == Feedback::AfterTake, |p| p.blind);
-        Self { def, state: State::Closed, low, high, blind, tones: HashMap::new() }
+        Self { def, state: State::Closed, low, high, blind, tones: HashMap::new(), finished: Vec::new() }
     }
 
     pub fn is_open(&self) -> bool {
@@ -84,9 +107,17 @@ impl DrillView {
         }
     }
 
+    /// Takes scored since the last call, for the session log.
+    pub fn drain_finished(&mut self) -> Vec<FinishedTake> {
+        std::mem::take(&mut self.finished)
+    }
+
     /// Feeds new pitch frames to the running take.
     pub fn feed(&mut self, frames: &[Frame]) {
         if let State::Running(r) = &mut self.state {
+            if r.stage != Stage::Done {
+                r.frames.extend_from_slice(frames);
+            }
             let points: Vec<PitchPoint> = frames
                 .iter()
                 .map(|f| PitchPoint { t: f.t, midi: f.f0_hz.map(|hz| 69.0 + 12.0 * (hz / 440.0).log2()) })
@@ -101,7 +132,7 @@ impl DrillView {
             State::Running(r) => r.drill.tick(now),
             _ => return,
         };
-        self.handle(events, engine);
+        self.handle(events, now, engine);
     }
 
     /// Starts with the saved setup, skipping the setup card.
@@ -123,6 +154,7 @@ impl DrillView {
         let drill = PitchMatch::new(self.def.clone(), params, engine.output_delay_s(), seed);
         self.state = State::Running(Box::new(Running {
             drill,
+            frames: Vec::new(),
             stage: Stage::Done,
             index: 0,
             target: self.low.midi() as f32,
@@ -137,16 +169,18 @@ impl DrillView {
             State::Running(r) => r.drill.next_take(now),
             _ => return,
         };
-        self.handle(events, engine);
+        self.handle(events, now, engine);
     }
 
-    fn handle(&mut self, events: Vec<DrillEvent>, engine: &mut Engine) {
+    fn handle(&mut self, events: Vec<DrillEvent>, now: f64, engine: &mut Engine) {
+        let mut scored = false;
         for e in events {
             let State::Running(r) = &mut self.state else { return };
             match e {
                 DrillEvent::TakeStarted { index, target_midi } => {
                     r.index = index;
                     r.target = target_midi;
+                    r.frames.clear();
                     r.result = None;
                     r.tolerance_change = None;
                 }
@@ -158,10 +192,31 @@ impl DrillView {
                 DrillEvent::Take(TakeEvent::Scored(res)) => {
                     let c = cue::after_take(&res);
                     r.result = Some((res, c));
+                    scored = true;
                 }
                 DrillEvent::ToleranceChanged(c) => r.tolerance_change = Some(c),
                 DrillEvent::Finished => {}
             }
+        }
+        // Logged after the whole batch, so a tolerance change that came with the score is included.
+        if let (true, State::Running(r)) = (scored, &mut self.state)
+            && let (Some(take), Some((result, cue))) = (r.drill.take(), &r.result)
+        {
+            let (sing_from_s, sing_to_s) = take.sing_window();
+            self.finished.push(FinishedTake {
+                drill_id: self.def.id.clone(),
+                params: *r.drill.params(),
+                result: result.clone(),
+                cue: cue.clone(),
+                tolerance_change: r.tolerance_change,
+                take_start_s: take.started(),
+                gap_s: take.gap_s(),
+                sing_from_s,
+                sing_to_s,
+                scored_at_s: now,
+                output_delay_s: take.output_delay_s(),
+                frames: std::mem::take(&mut r.frames),
+            });
         }
     }
 

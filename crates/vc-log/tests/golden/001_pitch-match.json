@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "session_id": "a1b2c3",
+  "index": 1,
+  "drill_id": "pitch-match",
+  "params": {
+    "feedback": "live",
+    "high": "A3",
+    "low": "A2",
+    "tolerance_cents": null
+  },
+  "timing": {
+    "take_start_s": 3.0,
+    "sing_from_s": 4.7,
+    "sing_to_s": 8.2,
+    "scored_at_s": 7.0,
+    "output_delay_s": 0.011
+  },
+  "target": {
+    "note": "A3",
+    "hz": 220.0,
+    "midi": 57.0
+  },
+  "tolerance_cents": 50.0,
+  "outcome": "hit",
+  "scored_note": {
+    "voiced_start_s": 5.02,
+    "start_s": 5.17,
+    "end_s": 6.4,
+    "pitch": {
+      "note": "A3",
+      "hz": 220.53,
+      "midi": 57.12
+    },
+    "cents_error": 12.0,
+    "steadiness_cents": 6.4,
+    "drift_cents": -3.1,
+    "onset_cents": -78.0
+  },
+  "notes": [
+    {
+      "voiced_start_s": 5.02,
+      "start_s": 5.17,
+      "end_s": 6.4,
+      "pitch": {
+        "note": "A3",
+        "hz": 220.53,
+        "midi": 57.12
+      },
+      "cents_error": 12.0,
+      "steadiness_cents": 6.4,
+      "drift_cents": -3.1,
+      "onset_cents": -78.0
+    }
+  ],
+  "glides": [
+    {
+      "kind": "attack",
+      "start_s": 5.02,
+      "end_s": 5.17,
+      "from_midi": 56.3,
+      "to_midi": 57.05,
+      "semitones_per_s": 5.0
+    }
+  ],
+  "cue": {
+    "type": "result",
+    "id": null,
+    "text": "In tune. Remember how that felt."
+  },
+  "tolerance_changed_to": null
+}

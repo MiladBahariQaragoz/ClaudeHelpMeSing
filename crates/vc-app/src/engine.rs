@@ -20,6 +20,7 @@ use vc_dsp::level::peak_dbfs;
 use vc_dsp::pitch::PitchTracker;
 use vc_dsp::pitch::mpm::{Mpm, MpmConfig};
 use vc_dsp::setup::{CLIP_LEVEL, LoudTake, SilenceReport, analyze_loud_take, analyze_silence};
+use vc_log::AudioSink;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 /// Start-up silence of a resuming PipeWire source, discarded.
@@ -91,6 +92,8 @@ pub struct LevelResult {
 pub struct Frame {
     pub t: f64,
     pub f0_hz: Option<f32>,
+    /// Pitch clarity, 0–1.
+    pub clarity: f32,
     pub level_dbfs: f32,
 }
 
@@ -145,8 +148,9 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Opens the microphone and the output, and starts analysis.
-    pub fn start(ctx: egui::Context, opts: &StartOptions) -> Self {
+    /// Opens the microphone and the output, and starts analysis. Raw mic audio goes to `audio`
+    /// (the session log) while listening.
+    pub fn start(ctx: egui::Context, opts: &StartOptions, audio: Option<AudioSink>) -> Self {
         let (wanted, check_level) = (opts.mic.as_deref(), opts.check_level);
         let (tx, rx) = channel();
         let (cmd_tx, cmd_rx) = channel();
@@ -184,7 +188,7 @@ impl Engine {
                     let _ = tx.send(Event::MicVolume(v));
                 }
                 let worker =
-                    Worker { reader, tx, commands: cmd_rx, ctx, stop, node: input.node_name.clone() };
+                    Worker { reader, tx, commands: cmd_rx, ctx, stop, node: input.node_name.clone(), audio };
                 // Only offer the level check when the volume can actually be changed.
                 let first = if current.is_none() {
                     Next::MeasureRoom
@@ -277,6 +281,8 @@ struct Worker {
     ctx: egui::Context,
     stop: Arc<AtomicBool>,
     node: String,
+    /// Raw mic audio for the session log.
+    audio: Option<AudioSink>,
 }
 
 impl Worker {
@@ -456,6 +462,9 @@ impl Worker {
             if self.reader.read(&mut buf) == 0 {
                 continue;
             }
+            if let Some(a) = &self.audio {
+                a.send(self.reader.samples_read() - buf.len() as u64, &buf);
+            }
             // Clipping is judged on the raw input, before filtering changes the waveform.
             clipped |= buf.iter().filter(|v| v.abs() >= CLIP_LEVEL).count() >= CLIP_SAMPLES;
             cleaner.process(&mut buf);
@@ -469,6 +478,7 @@ impl Worker {
                 .map(|f| Frame {
                     t: (offset + f.center_sample) as f64 / sr,
                     f0_hz: f.f0_hz,
+                    clarity: f.clarity,
                     level_dbfs: f.level_dbfs,
                 })
                 .collect();

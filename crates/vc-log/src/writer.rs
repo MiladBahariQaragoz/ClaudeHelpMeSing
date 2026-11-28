@@ -1,0 +1,280 @@
+//! Writing a session: `SessionLog` does the file work; `LogWriter` runs it on its own thread and
+//! keeps the last minute of mic audio so each take's audio can be cut out and saved.
+
+use crate::flac;
+use crate::paths::{session_folder, take_base};
+use crate::schema::{Devices, FrameRow, SCHEMA_VERSION, Session, Setup, TakeDetail, TakeSummary};
+use std::collections::VecDeque;
+use std::fmt::Write as _;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
+
+/// Mic audio kept for cutting out takes.
+const AUDIO_KEEP_S: u64 = 60;
+
+/// A finished take, ready to be written. The file names in `summary` are filled in by the writer.
+#[derive(Clone, Debug)]
+pub struct TakeRecord {
+    pub summary: TakeSummary,
+    pub detail: TakeDetail,
+    pub frames: Vec<FrameRow>,
+    /// Audio to save, as sample positions on the session clock (`[from, to)`).
+    pub audio_window: Option<(u64, u64)>,
+}
+
+/// One session's files. The folder is created with the first take, so opening the app without
+/// practicing leaves nothing behind.
+#[derive(Debug)]
+pub struct SessionLog {
+    root: PathBuf,
+    folder: String,
+    dir: Option<PathBuf>,
+    session: Session,
+    sample_rate: u32,
+}
+
+impl SessionLog {
+    pub fn new(
+        root: PathBuf,
+        session_id: &str,
+        started: &jiff::ZonedDateTime,
+        app_version: &str,
+        sample_rate: u32,
+    ) -> Self {
+        Self {
+            root,
+            folder: session_folder(started, session_id),
+            dir: None,
+            session: Session {
+                schema_version: SCHEMA_VERSION,
+                session_id: session_id.to_string(),
+                started_at: rfc3339(started),
+                ended_at: None,
+                app_version: app_version.to_string(),
+                devices: Devices::default(),
+                setup: Setup::default(),
+                context: None,
+                plan_id: None,
+                takes: Vec::new(),
+                phonation_seconds: 0.0,
+            },
+            sample_rate,
+        }
+    }
+
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// Changes session-level data (devices, setup, context). Saved with the next take, or now if
+    /// the folder exists.
+    pub fn update(&mut self, f: impl FnOnce(&mut Session)) -> io::Result<()> {
+        f(&mut self.session);
+        if self.dir.is_some() { self.write_session() } else { Ok(()) }
+    }
+
+    /// The session folder, once created.
+    pub fn dir(&self) -> Option<&Path> {
+        self.dir.as_deref()
+    }
+
+    /// Writes a take's detail JSON, frame CSV and (if given) audio, then updates `session.json`.
+    pub fn write_take(&mut self, mut take: TakeRecord, audio: Option<&[f32]>) -> io::Result<()> {
+        let dir = match &self.dir {
+            Some(d) => d.clone(),
+            None => {
+                let d = self.root.join("sessions").join(&self.folder);
+                std::fs::create_dir_all(d.join("takes"))?;
+                self.dir = Some(d.clone());
+                d
+            }
+        };
+        let base = format!("takes/{}", take_base(take.summary.index, &take.summary.drill_id));
+        let json = format!("{base}.json");
+        write_atomic(&dir.join(&json), &to_json(&take.detail)?)?;
+        let csv = format!("{base}.audio.csv");
+        write_atomic(&dir.join(&csv), frames_csv(&take.frames).as_bytes())?;
+        let flac_name = match audio.filter(|a| !a.is_empty()) {
+            Some(a) => {
+                let name = format!("{base}.flac");
+                let bytes = flac::encode(a, self.sample_rate).map_err(io::Error::other)?;
+                write_atomic(&dir.join(&name), &bytes)?;
+                Some(name)
+            }
+            None => None,
+        };
+        take.summary.file = json;
+        take.summary.frames_csv = Some(csv);
+        take.summary.audio_flac = flac_name;
+        self.session.phonation_seconds =
+            crate::schema::round(self.session.phonation_seconds + take.summary.summary.phonation_s, 2);
+        self.session.takes.push(take.summary);
+        self.write_session()
+    }
+
+    /// Records the end time. Does nothing if no take was written (no folder).
+    pub fn finish(&mut self, ended: &jiff::ZonedDateTime) -> io::Result<()> {
+        self.session.ended_at = Some(rfc3339(ended));
+        if self.dir.is_some() { self.write_session() } else { Ok(()) }
+    }
+
+    fn write_session(&self) -> io::Result<()> {
+        let dir = self.dir.as_ref().expect("folder exists");
+        write_atomic(&dir.join("session.json"), &to_json(&self.session)?)
+    }
+}
+
+fn rfc3339(t: &jiff::ZonedDateTime) -> String {
+    t.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
+}
+
+fn to_json<T: serde::Serialize>(v: &T) -> io::Result<Vec<u8>> {
+    let mut out = serde_json::to_vec_pretty(v).map_err(io::Error::other)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+/// Write to a temporary file, then rename: a crash never leaves a half-written file.
+fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(tmp, path)
+}
+
+/// Frame CSV: `t_ms,stage,f0_hz,voiced,confidence,loudness_dbfs,target_hz,cents_err`.
+pub fn frames_csv(rows: &[FrameRow]) -> String {
+    let mut s = String::from("t_ms,stage,f0_hz,voiced,confidence,loudness_dbfs,target_hz,cents_err\n");
+    let opt = |v: Option<f64>, d: usize| v.map_or(String::new(), |x| format!("{x:.d$}"));
+    for r in rows {
+        let cents = match (r.f0_hz, r.target_hz) {
+            (Some(f), Some(t)) if f > 0.0 && t > 0.0 => Some(1200.0 * (f / t).log2()),
+            _ => None,
+        };
+        let _ = writeln!(
+            s,
+            "{:.0},{},{},{},{:.3},{:.1},{},{}",
+            r.t_ms,
+            r.stage,
+            opt(r.f0_hz, 2),
+            u8::from(r.f0_hz.is_some()),
+            r.confidence,
+            r.loudness_dbfs,
+            opt(r.target_hz, 2),
+            opt(cents, 1)
+        );
+    }
+    s
+}
+
+enum Msg {
+    Audio { first_sample: u64, samples: Vec<f32> },
+    Update(Box<dyn FnOnce(&mut Session) + Send>),
+    Take(Box<TakeRecord>),
+}
+
+/// Sends mic audio to the writer. Cheap to clone; lives on the audio analysis thread.
+#[derive(Clone, Debug)]
+pub struct AudioSink(Sender<Msg>);
+
+impl AudioSink {
+    /// Raw mic samples starting at sample `first_sample` of the session.
+    pub fn send(&self, first_sample: u64, samples: &[f32]) {
+        let _ = self.0.send(Msg::Audio { first_sample, samples: samples.to_vec() });
+    }
+}
+
+impl std::fmt::Debug for Msg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Msg")
+    }
+}
+
+/// Runs a [`SessionLog`] on its own thread so file and FLAC work never stalls the window.
+#[derive(Debug)]
+pub struct LogWriter {
+    tx: Option<Sender<Msg>>,
+    record_audio: bool,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl LogWriter {
+    /// `record_audio = false` saves takes without audio (a setting; on by default).
+    pub fn spawn(log: SessionLog, record_audio: bool) -> Self {
+        let (tx, rx) = channel();
+        let thread = std::thread::Builder::new()
+            .name("session-log".into())
+            .spawn(move || run(log, rx))
+            .expect("spawn the log thread");
+        Self { tx: Some(tx), record_audio, thread: Some(thread) }
+    }
+
+    /// Where to send mic audio, or `None` when audio is not recorded.
+    pub fn audio_sink(&self) -> Option<AudioSink> {
+        self.record_audio.then(|| AudioSink(self.tx.clone().expect("running")))
+    }
+
+    pub fn update(&self, f: impl FnOnce(&mut Session) + Send + 'static) {
+        self.send(Msg::Update(Box::new(f)));
+    }
+
+    pub fn take(&self, take: TakeRecord) {
+        self.send(Msg::Take(Box::new(take)));
+    }
+
+    fn send(&self, m: Msg) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(m);
+        }
+    }
+}
+
+impl Drop for LogWriter {
+    fn drop(&mut self) {
+        // Closing the channel ends the thread once every audio sink is gone too; the engine drops
+        // its sink when it stops. The thread then writes the end time.
+        self.tx = None;
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn run(mut log: SessionLog, rx: Receiver<Msg>) {
+    let keep = AUDIO_KEEP_S * u64::from(log.sample_rate);
+    let mut audio: VecDeque<f32> = VecDeque::new();
+    let mut audio_start: u64 = 0;
+    let report = |what: &str, r: io::Result<()>| {
+        if let Err(e) = r {
+            eprintln!("vocal-coach: could not save {what}: {e}");
+        }
+    };
+    for msg in rx {
+        match msg {
+            Msg::Audio { first_sample, samples } => {
+                if audio.is_empty() {
+                    audio_start = first_sample;
+                } else if first_sample != audio_start + audio.len() as u64 {
+                    // A gap (should not happen): start over rather than misalign takes.
+                    audio.clear();
+                    audio_start = first_sample;
+                }
+                audio.extend(samples);
+                let excess = (audio.len() as u64).saturating_sub(keep);
+                audio.drain(..excess as usize);
+                audio_start += excess;
+            }
+            Msg::Update(f) => report("the session", log.update(f)),
+            Msg::Take(take) => {
+                let clip: Option<Vec<f32>> = take.audio_window.and_then(|(from, to)| {
+                    let a = from.checked_sub(audio_start)? as usize;
+                    let b = (to.saturating_sub(audio_start) as usize).min(audio.len());
+                    (a < b).then(|| audio.range(a..b).copied().collect())
+                });
+                report("a take", log.write_take(*take, clip.as_deref()));
+            }
+        }
+    }
+    report("the session end", log.finish(&jiff::ZonedDateTime::now()));
+}

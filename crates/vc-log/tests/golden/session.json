@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "session_id": "a1b2c3",
+  "started_at": "2026-12-03T19:05:12+01:00",
+  "ended_at": "2026-12-03T19:21:40+01:00",
+  "app_version": "0.1.0",
+  "devices": {
+    "input": {
+      "name": "Built-in Audio Analog Stereo",
+      "node": "alsa_input.pci-0000_00_1f.3.analog-stereo",
+      "sample_rate": 48000,
+      "bluetooth": false
+    },
+    "output": {
+      "name": "Built-in Audio Analog Stereo",
+      "node": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+      "bluetooth": false,
+      "reported_latency_ms": 10.7,
+      "measured_latency_ms": null
+    },
+    "camera": null
+  },
+  "setup": {
+    "noise_floor_dbfs": -37.0,
+    "gate_dbfs": -27.0,
+    "room_steady": true,
+    "hum_hz": 50.0,
+    "mic_volume": 0.26,
+    "loud_peak_dbfs": null,
+    "neutral_face_recorded": null
+  },
+  "context": null,
+  "plan_id": null,
+  "takes": [
+    {
+      "index": 1,
+      "drill_id": "pitch-match",
+      "file": "takes/001_pitch-match.json",
+      "frames_csv": "takes/001_pitch-match.audio.csv",
+      "audio_flac": "takes/001_pitch-match.flac",
+      "started_s": 3.0,
+      "ended_s": 7.0,
+      "feedback_level": "live",
+      "cue": {
+        "type": "result",
+        "id": null,
+        "text": "In tune. Remember how that felt."
+      },
+      "summary": {
+        "outcome": "hit",
+        "target_note": "A3",
+        "target_hz": 220.0,
+        "cents_error": 12.0,
+        "tolerance_cents": 50.0,
+        "notes": 1,
+        "median_abs_cents": 12.0,
+        "within_tolerance_pct": 100.0,
+        "steadiness_cents": 6.4,
+        "onset_cents": -78.0,
+        "phonation_s": 1.38
+      },
+      "ratings": null
+    }
+  ],
+  "phonation_seconds": 1.38
+}

@@ -116,6 +116,21 @@ impl Take {
         self.target_midi
     }
 
+    /// When the take (and its reference tone) started, seconds.
+    pub fn started(&self) -> f64 {
+        self.started
+    }
+
+    /// Output delay the singing window was shifted by, seconds.
+    pub fn output_delay_s(&self) -> f64 {
+        self.output_delay_s
+    }
+
+    /// Gap between the tone and the singing turn, seconds.
+    pub fn gap_s(&self) -> f64 {
+        f64::from(self.timing.gap_s)
+    }
+
     /// Tolerance this take is scored with, cents.
     pub fn tolerance_cents(&self) -> f32 {
         self.tolerance_cents
