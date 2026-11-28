@@ -4,6 +4,7 @@
 //! tell the caller when to play a tone. That makes them testable with synthetic frames.
 
 pub mod call_response;
+pub mod cue;
 pub mod def;
 pub mod pitch_match;
 pub mod tolerance;
