@@ -1,0 +1,23 @@
+# Pitch matching: hear a note, then sing it back (call-and-response, so the speaker never plays
+# while you sing). Parameters under [defaults] can be overridden by a plan block.
+id = "pitch-match"
+name = "Pitch matching"
+summary = "Hear a note, then sing it back and hold it."
+
+[timing]
+# Length of the reference tone.
+listen_s = 1.2
+# Silence between the tone and your turn, so the speaker's sound has died away.
+gap_s = 0.5
+# Longest time you have to sing. The turn ends early once you have held a note and stopped.
+sing_s = 3.5
+
+[defaults]
+# Range the targets are drawn from. Set it to your comfortable range.
+low = "A2"
+high = "A3"
+reps = 10
+# "live" shows the pitch line while you sing (seen); "after-take" hides it until the result (blind).
+feedback = "live"
+# A fixed tolerance in cents. Leave it out to use the staged ladder (±50 → ±30 → ±20 → ±15).
+# tolerance_cents = 30

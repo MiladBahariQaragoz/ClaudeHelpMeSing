@@ -4430,6 +4430,12 @@ dependencies = [
 [[package]]
 name = "vc-drills"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml",
+ "vc-core",
+ "vc-dsp",
+]
 
 [[package]]
 name = "vc-dsp"
