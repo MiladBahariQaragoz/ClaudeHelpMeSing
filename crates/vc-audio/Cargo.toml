@@ -9,6 +9,12 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+cpal = { version = "0.18", features = ["pipewire"] }
+rtrb = "0.3"
+
+[dev-dependencies]
+vc-core.workspace = true
+vc-dsp.workspace = true
 
 [lints]
 workspace = true
