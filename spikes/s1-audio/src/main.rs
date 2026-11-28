@@ -683,6 +683,15 @@ fn cmd_analyze(paths: &[String]) {
                 pct(&mut vd.clone(), 0.95) - pct(&mut vd, 0.05)
             );
         }
+        if let Ok(dir) = std::env::var("S1_DUMP") {
+            let name = std::path::Path::new(p).file_stem().unwrap().to_string_lossy().to_string();
+            let mut out = String::from("t_s,mcleod_hz,yin_hz,pyin_hz,db\n");
+            let f = |v: &Option<f32>| v.map(|x| format!("{x:.2}")).unwrap_or_default();
+            for i in 0..mc.len() {
+                out += &format!("{:.3},{},{},{},{:.1}\n", (i * 480 + 1024) as f32 / SR as f32, f(&mc[i]), f(&yi[i]), f(&py[i]), db.get(i).copied().unwrap_or(f32::NAN));
+            }
+            std::fs::write(format!("{dir}/{name}.csv"), out).unwrap();
+        }
         let ref_voiced = py.iter().filter(|p| p.is_some()).count();
         println!("  pYIN reference: {} voiced frames of {}", ref_voiced, py.len());
         for (name, tr) in [("McLeod 2048 (live)", &mc), ("YIN 2048", &yi)] {
