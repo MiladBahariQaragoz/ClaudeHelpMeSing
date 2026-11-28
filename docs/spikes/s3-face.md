@@ -1,7 +1,6 @@
 # Spike S3 — webcam face tracking
 
-Date: 2026-11-28. Code: `spikes/s3-face`. Status: **models verified on CPU; camera run pending** (needs
-the user in front of the camera).
+Date: 2026-11-28. Code: `spikes/s3-face`. Status: **done — pass.**
 
 ## Question
 
@@ -40,6 +39,34 @@ CPU timing (i7-10750H, 2 intra-op threads, 60 runs, including preprocessing):
 
 The compute budget passes easily; the webcam's 30 fps will be the limit. The camera run decides the
 real fps (including MJPEG decoding) and whether the metrics behave.
+
+## Camera run (guided, laptop webcam, normal room light)
+
+| Face | mouth_open | jaw_drop | mouth width | brow | eye |
+|---|---|---|---|---|---|
+| closed | 0.004 | 0.860 | 0.549 | 0.285 | 0.115 |
+| small "ah" | 0.080 | 0.897 | 0.542 | 0.302 | 0.100 |
+| medium "ah" | 0.194 | 0.959 | 0.527 | 0.303 | 0.095 |
+| wide "ah" | 0.254 | 0.925 | 0.478 | 0.266 | 0.090 |
+| brows up | 0.008 | 0.876 | 0.563 | 0.314 | 0.117 |
+| squint | 0.004 | 0.856 | 0.587 | 0.288 | 0.067 |
+| relaxed | 0.009 | 0.858 | 0.580 | 0.284 | 0.101 |
+
+- **30.3 fps** (the webcam's limit), face found in **100%** of 848 frames. Median per frame: capture +
+  MJPEG decode 22.8 ms, detector 1.3 ms, mesh 6.5 ms.
+- **Mouth opening is monotonic**: closed 0.004 → small 0.080 → medium 0.194 → wide 0.254. **Pass.**
+- **Eye squint** is clear (−33% eye opening).
+- **Brow raise is weak** with this landmark distance (+11%). Phase 1 should use the blendshape model
+  (`browInnerUp`, `browOuterUp*`) for brows, plus per-session neutral calibration.
+- **Jaw drop is not monotonic** (wide 0.925 < medium 0.959). Either the head tilts back on a wide
+  "ah" (chin lift — itself a tension habit worth tracking via head pitch) or the known Face Mesh weakness
+  on very wide mouths. Use `mouth_open` as the primary opening metric, add head pitch, and treat jaw drop
+  as secondary until checked on more takes.
+
+## Decision
+
+Face tracking is ready for phase 1: MediaPipe detector + Face Mesh V2 (+ blendshapes for brows) via
+`ort`, CPU only, 30 fps. Metrics normalized by eye-corner distance and relative to a neutral face.
 
 ## Notes
 
