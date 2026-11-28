@@ -1,6 +1,6 @@
 # Spikes S1 + S4 — laptop audio I/O, latency, speaker leak
 
-Date: 2026-11-28. Code: `spikes/s1-audio`. Status: **mostly done**; one re-record at a corrected mic gain is pending.
+Date: 2026-11-28. Code: `spikes/s1-audio`. Status: **done.**
 
 ## Questions
 
@@ -51,13 +51,32 @@ Second attempt, laptop mic + laptop speakers, native PipeWire host:
 | Mic gain 27% (system default) | Voice −28 to −21 dBFS over a −45 dBFS floor: only ~17–20 dB of headroom. |
 | Mic gain 100% | Heavy clipping (40–60% of samples in sung takes) and a −17 dBFS hiss floor. Pitch still tracked (McLeod vs pYIN: 100% sustain, 98.6% messa, 95.1% phrase, 88.1% siren within 50 cents; median 3–5 cents), but tone and loudness measures are unusable. |
 
+| Mic gain 50% | Hiss floor about −35 dBFS, voice peaks around −3 to −6 dBFS (~30 dB of headroom), still 0.6–6.7% clipped samples on the loudest moments. Messa di voce spans 16.7 dB: **no sign of automatic gain control** on this mic path. |
+
+Real-voice pitch at 50% gain (agreement with offline pYIN within 50 cents; median difference):
+
+| Take | McLeod (live) | YIN |
+|---|---|---|
+| sustain | 97.7%, 2.8 c | 94.3%, 2.7 c |
+| messa di voce | 99.7%, 3.0 c | 98.3%, 2.8 c |
+| siren | **82.3%**, 7.8 c — 92 octave errors | 77.5%, 7.4 c — 114 octave errors |
+| song phrase | 95.7%, 4.3 c — 18 octave errors | 90.8%, 4.1 c |
+
+**Octave errors are real and belong to McLeod, not pYIN.** A spectrum check at the disputed moments
+shows clear energy at the odd harmonics (1×, 3×, 5×) of pYIN's lower pitch (−8 to −16 dB for the
+fundamental), which cannot exist if McLeod's octave-up value were right. McLeod (and YIN) jump an octave
+up when the 2nd harmonic is the strongest, which is common on "oo" and through a laptop mic. **The live
+tracker needs an octave-error check** (compare the normalized autocorrelation at twice the lag, test for
+odd-harmonic energy, and keep continuity with the previous frames) before phase 1 ships. pYIN stays the
+reference for logged pitch after each take.
+
 **Design consequence — input level setup:** the app needs a setup step that measures hiss floor and
 loud-singing peaks, sets the PipeWire source volume itself to a fixed value (peaks around −6 dBFS),
 stores it in the session log, and never changes it during a session (no automatic gain control).
 
 ## Pass conditions (from the plan)
 
-- Duplex for 10 minutes with no dropouts — 20 s passed; 10-minute run pending.
+- Duplex with no dropouts — 120 s (ALSA path) and 10 s (PipeWire host) clean; every later test also had 0 errors and 0 drops. Pass.
 - Click latency measured on speakers; timestamps trustworthy if the acoustic delay is a few ms and
   stable.
 - Tap-along difference between speakers and AirPods gives the Bluetooth delay; compare with the

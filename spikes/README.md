@@ -5,10 +5,10 @@ part of the main workspace build. Results live in `docs/spikes/`.
 
 | Spike | Folder | Needs you? | Status |
 |---|---|---|---|
-| S1 audio I/O and latency | `s1-audio` | yes (speakers, tapping) | partly run |
+| S1 audio I/O and latency | `s1-audio` | yes (speakers, tapping) | done |
 | S2 live pitch tracking | `s2-pitch` | no | done |
-| S3 webcam face tracking | `s3-face` | yes (camera, faces) | models verified, camera run pending |
-| S4 speaker leak | `s1-audio` (`leak`) | yes (singing) | pending |
+| S3 webcam face tracking | `s3-face` | yes (camera, faces) | done |
+| S4 speaker leak | `s1-audio` (`leak`) | yes (singing) | done |
 | S5 model licenses | — | no | done |
 
 Nothing in these spikes uploads anything. Recordings from `s1-audio sing` are saved under

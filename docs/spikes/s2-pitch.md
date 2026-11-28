@@ -54,7 +54,11 @@ Notable per-signal behavior:
   depend on an unmaintained crate.
 - Praat-AC is not used live because of false voicing on fan noise.
 
-## Still open
+## Real-voice follow-up (from S1)
 
-- Real voices and the real laptop mic: covered by spikes S1 and S4 (recordings of my own singing),
-  which will re-run this comparison on real audio.
+On real recordings through the laptop mic, McLeod agreed with pYIN on 96–100% of frames for sustained
+notes and phrases, but only 82% on a siren, because of **octave-up errors when the 2nd harmonic
+dominates** (confirmed by a spectrum check; details in `s1-audio.md`). The synthetic signals in this
+spike had a strong fundamental, so they missed this case. Decision update: the live tracker is our own
+McLeod implementation **plus** an octave-error check and a noise-floor-relative loudness gate, tested
+on a new synthetic case with a dominant 2nd harmonic and on local real recordings.
