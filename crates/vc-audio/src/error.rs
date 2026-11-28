@@ -11,6 +11,8 @@ pub enum AudioError {
     NoMatch(String),
     /// Building or starting a stream failed.
     Stream(String),
+    /// Reading or setting the microphone volume failed.
+    Volume(String),
 }
 
 impl fmt::Display for AudioError {
@@ -23,6 +25,7 @@ impl fmt::Display for AudioError {
             ),
             Self::NoMatch(w) => write!(f, "no microphone matches {w:?}"),
             Self::Stream(e) => write!(f, "audio stream failed: {e}"),
+            Self::Volume(e) => write!(f, "microphone volume: {e}"),
         }
     }
 }
