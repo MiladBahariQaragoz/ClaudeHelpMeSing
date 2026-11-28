@@ -1,0 +1,132 @@
+//! Pitch matching: a run of call-and-response takes on random targets within a range, with staged
+//! (or fixed) tolerance.
+
+use crate::call_response::{Outcome, Take, TakeEvent, TakeResult};
+use crate::def::{DrillDef, Params};
+use crate::tolerance::Tolerance;
+use vc_dsp::notes::PitchPoint;
+
+/// Something the caller has to act on.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DrillEvent {
+    /// Take `index` (from 1) started.
+    TakeStarted {
+        index: u32,
+        target_midi: f32,
+    },
+    Take(TakeEvent),
+    /// The staged tolerance moved; the next take uses this.
+    ToleranceChanged(f32),
+    /// All reps done.
+    Finished,
+}
+
+/// A running pitch-matching drill.
+#[derive(Debug)]
+pub struct PitchMatch {
+    def: DrillDef,
+    params: Params,
+    output_delay_s: f64,
+    tolerance: Tolerance,
+    rng: u64,
+    take: Option<Take>,
+    results: Vec<TakeResult>,
+    last_target: Option<i32>,
+}
+
+impl PitchMatch {
+    /// `params` usually come from `def.defaults` or a plan block; `seed` makes the target order
+    /// repeatable in tests; `output_delay_s` is the output's real delay (P1-09).
+    pub fn new(def: DrillDef, params: Params, output_delay_s: f64, seed: u64) -> Self {
+        Self {
+            def,
+            params,
+            output_delay_s,
+            tolerance: Tolerance::from_param(params.tolerance_cents),
+            rng: seed | 1,
+            take: None,
+            results: Vec::new(),
+            last_target: None,
+        }
+    }
+
+    pub fn params(&self) -> &Params {
+        &self.params
+    }
+
+    pub fn results(&self) -> &[TakeResult] {
+        &self.results
+    }
+
+    /// The take in progress, if any.
+    pub fn take(&self) -> Option<&Take> {
+        self.take.as_ref()
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.results.len() as u32 >= self.params.reps
+    }
+
+    /// Starts the next take at `now`. Does nothing while a take is running or when finished.
+    pub fn next_take(&mut self, now: f64) -> Vec<DrillEvent> {
+        if self.is_finished() || self.take.as_ref().is_some_and(|t| t.stage() != crate::Stage::Done) {
+            return Vec::new();
+        }
+        let target = self.pick_target();
+        let (take, events) =
+            Take::start(self.def.timing, self.output_delay_s, target as f32, self.tolerance.cents(), now);
+        self.take = Some(take);
+        let index = self.results.len() as u32 + 1;
+        let mut out = vec![DrillEvent::TakeStarted { index, target_midi: target as f32 }];
+        out.extend(events.into_iter().map(DrillEvent::Take));
+        out
+    }
+
+    pub fn push(&mut self, points: &[PitchPoint]) {
+        if let Some(t) = &mut self.take {
+            t.push(points);
+        }
+    }
+
+    /// Advances to `now`; scores the take when its turn ends.
+    pub fn tick(&mut self, now: f64) -> Vec<DrillEvent> {
+        let Some(take) = &mut self.take else { return Vec::new() };
+        let mut out = Vec::new();
+        for e in take.tick(now) {
+            let mut changed = None;
+            if let TakeEvent::Scored(r) = &e {
+                // Silence says nothing about tuning, so it does not move the ladder.
+                if r.outcome != Outcome::Silent {
+                    changed = self.tolerance.record(r.outcome == Outcome::Hit);
+                }
+                self.results.push(r.clone());
+            }
+            out.push(DrillEvent::Take(e));
+            if let Some(c) = changed {
+                out.push(DrillEvent::ToleranceChanged(c));
+            }
+        }
+        if self.is_finished() && out.iter().any(|e| matches!(e, DrillEvent::Take(TakeEvent::Scored(_)))) {
+            out.push(DrillEvent::Finished);
+        }
+        out
+    }
+
+    /// A random note in range, never the same as the previous one (when the range allows).
+    fn pick_target(&mut self) -> i32 {
+        let (lo, hi) = (self.params.low.midi(), self.params.high.midi());
+        let span = (hi - lo + 1) as u64;
+        loop {
+            // xorshift64*
+            self.rng ^= self.rng >> 12;
+            self.rng ^= self.rng << 25;
+            self.rng ^= self.rng >> 27;
+            let r = self.rng.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33;
+            let m = lo + (r % span) as i32;
+            if span == 1 || Some(m) != self.last_target {
+                self.last_target = Some(m);
+                return m;
+            }
+        }
+    }
+}
