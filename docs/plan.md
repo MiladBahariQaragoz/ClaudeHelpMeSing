@@ -138,7 +138,8 @@ sessions/2026-12-03T19-05-12_a1b2c3/
   "app_version": "0.1.0",
   "devices": {
     "input": {"name": "Built-in Audio Analog Stereo", "sample_rate": 48000},
-    "output": {"name": "Built-in Audio Analog Stereo", "latency_ms": 38},
+    "output": {"name": "Built-in Audio Analog Stereo", "node": "alsa_output.pci-0000_00_1f.3.analog-stereo",
+               "bluetooth": false, "reported_latency_ms": 10.7, "measured_latency_ms": null},
     "camera": {"name": "Integrated Camera", "resolution": [640, 480], "fps": 25}
   },
   "setup": {"noise_floor_dbfs": -62.5, "mic_volume": 0.26, "loud_peak_dbfs": -4.2,
@@ -222,7 +223,7 @@ check. Spikes S1–S5 come first and may change the tasks below.
 | Task | Work | Done when |
 |---|---|---|
 | P1-08 | `vc-synth` reference tones (piano-like additive, harmonic-rich for weak laptop bass) + playback via `cpal`; choose FLAC encoder | A2–C6 tones audible on laptop speakers; no clicks at start/end. *Done:* strictly harmonic tones (no piano stretch, so the reference is never sharp) with a laptop voicing that thins partials below 220 Hz; all 40 notes track within 3 cents in tests, and through laptop speakers → mic within 1 cent (`play_tones --verify`); raised-cosine attack/release, 10 ms fade on stop; output follows the system default sink, resolved to a fixed node at start; FLAC: `flacenc` (see section 11) |
-| P1-09 | Output latency: use the backend's reported playback/capture timestamps (S1: speakers 4.4 ms acoustic delay, stable); **re-read Bluetooth latency every session** (it changed from 166 to 235 ms between connections); optional tap-along calibration for timing drills | Speaker timing within ±5 ms of a click test; Bluetooth latency logged per session |
+| P1-09 | Output latency: use the backend's reported playback/capture timestamps (S1: speakers 4.4 ms acoustic delay, stable); **re-read Bluetooth latency every session** (it changed from 166 to 235 ms between connections); optional tap-along calibration for timing drills | Speaker timing within ±5 ms of a click test; Bluetooth latency logged per session  *Done:* capture and playback timelines on the shared audio clock, `Player::play_at` for frame-exact starts, click detector in `vc-dsp::timing`; `output_delay` example: laptop speakers +4.4 ms beyond the timestamps (spread < 0.2 ms, PASS); Echo Dot (Bluetooth) reported 150 ms but measured 203–221 ms, steady within a stream but different per stream; the app shows the output and its reported delay. Logging to session.json comes with P1-13; tap-along calibration moves to the first timing drill |
 | P1-10 | `vc-dsp` note segmentation: onset/offset, glide vs. stable part, per-note cents error and steadiness | Fixture tests with scooped and gliding notes: glides excluded from note score |
 | P1-11 | `vc-drills` engine: drill definitions from `data/drills/*.toml`, call-and-response state machine (listen → gap → sing → result), staged tolerance (±50/±30/±20/±15) | Unit tests drive a drill with synthetic audio frames to a correct score |
 | P1-12 | Pitch-matching drill (seen and blind variants) in the app, take result card with score + one cue | I can do 10 takes; blind variant hides the line until the result |
@@ -359,6 +360,10 @@ All five spikes are done; details in `docs/spikes/`.
 - Playback output (P1-08): the system default sink at session start (where the user expects sound),
   opened by node name so the device and its delay stay known; `--out` overrides. Laptop speakers get
   the laptop voicing; anything else gets full-range tones.
+- Output delay (P1-09): pitch drills are call-and-response, so the output delay only matters for
+  timing drills. Laptop speakers: trust the timestamps (+4.4 ms acoustic). Bluetooth: the reported
+  delay is too low by 50–70 ms and changes per stream, so timing drills must run the click test (if
+  the mic can hear the output) or a tap-along calibration at the start of the session.
 
 ## 12. Known issues
 

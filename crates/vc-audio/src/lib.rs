@@ -15,11 +15,13 @@ pub mod capture;
 pub mod devices;
 mod error;
 pub mod playback;
+pub mod timeline;
 pub mod volume;
 
-pub use capture::{Capture, CaptureConfig, CaptureReader, CaptureStats, ChunkTime};
+pub use capture::{Capture, CaptureConfig, CaptureReader, CaptureStats};
 pub use devices::{
     InputInfo, OutputInfo, list_inputs, list_outputs, select_input, select_output, system_default_output,
 };
 pub use error::AudioError;
 pub use playback::{PlaybackConfig, PlaybackStats, Player, Sound};
+pub use timeline::Timeline;

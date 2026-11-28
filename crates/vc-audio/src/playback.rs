@@ -5,6 +5,7 @@
 
 use crate::devices::{OutputInfo, output_device_for};
 use crate::error::AudioError;
+use crate::timeline::Timeline;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -46,6 +47,9 @@ pub struct PlaybackStats {
     pub stream_errors: u64,
     /// Average delay between callback and playback reported by the backend, in microseconds.
     pub reported_latency_us: u64,
+    /// The same delay at the most recent callback. Bluetooth delays change between connections
+    /// (166 vs 235 ms in spike S1), so read this every session.
+    pub latest_latency_us: u64,
 }
 
 #[derive(Debug, Default)]
@@ -55,15 +59,22 @@ struct Counters {
     max_gap_us: AtomicU64,
     errors: AtomicU64,
     latency_us_sum: AtomicU64,
+    latency_us_last: AtomicU64,
 }
 
 enum Command {
-    Play(Sound),
+    /// Play from output frame `at` (or as soon as possible).
+    Play {
+        sound: Sound,
+        at: Option<u64>,
+    },
     Stop,
 }
 
 struct Voice {
     sound: Sound,
+    /// Output frame at which the sound starts.
+    start: u64,
     pos: usize,
     /// Frames left in a stop fade.
     fade_left: Option<usize>,
@@ -80,21 +91,25 @@ struct Mixer {
     voices: Vec<Voice>,
     commands: rtrb::Consumer<Command>,
     done: rtrb::Producer<Sound>,
+    /// Output frame of the next sample rendered.
+    frame: u64,
 }
 
 impl Mixer {
     fn new(commands: rtrb::Consumer<Command>, done: rtrb::Producer<Sound>) -> Self {
-        Self { voices: Vec::with_capacity(MAX_VOICES), commands, done }
+        Self { voices: Vec::with_capacity(MAX_VOICES), commands, done, frame: 0 }
     }
 
     /// Fills `out` (interleaved, `channels` per frame) with the mix of all playing sounds.
     fn render(&mut self, out: &mut [f32], channels: usize) {
         while let Ok(cmd) = self.commands.pop() {
             match cmd {
-                Command::Play(sound) if self.voices.len() < MAX_VOICES => {
-                    self.voices.push(Voice { sound, pos: 0, fade_left: None });
+                Command::Play { sound, at } if self.voices.len() < MAX_VOICES => {
+                    // A start time already past plays at once (late, not lost).
+                    let start = at.unwrap_or(0).max(self.frame);
+                    self.voices.push(Voice { sound, start, pos: 0, fade_left: None });
                 }
-                Command::Play(sound) => self.retire(sound),
+                Command::Play { sound, .. } => self.retire(sound),
                 Command::Stop => {
                     for v in &mut self.voices {
                         v.fade_left.get_or_insert(STOP_FADE_FRAMES);
@@ -105,7 +120,7 @@ impl Mixer {
         for frame in out.chunks_mut(channels) {
             let mut acc = 0.0f32;
             for v in &mut self.voices {
-                if v.finished() {
+                if v.finished() || self.frame < v.start {
                     continue;
                 }
                 let mut s = v.sound[v.pos];
@@ -117,6 +132,7 @@ impl Mixer {
                 v.pos += 1;
             }
             frame.fill(acc.clamp(-1.0, 1.0));
+            self.frame += 1;
         }
         let mut i = 0;
         while i < self.voices.len() {
@@ -145,6 +161,8 @@ pub struct Player {
     buffer_frames: Option<u32>,
     commands: rtrb::Producer<Command>,
     done: rtrb::Consumer<Sound>,
+    times: rtrb::Consumer<(u64, u128)>,
+    timeline: Timeline,
     counters: Arc<Counters>,
 }
 
@@ -170,8 +188,9 @@ impl Player {
             let counters = Arc::new(Counters::default());
             let (cmd_tx, cmd_rx) = rtrb::RingBuffer::new(COMMAND_SLOTS);
             let (done_tx, done_rx) = rtrb::RingBuffer::new(COMMAND_SLOTS + MAX_VOICES);
-            match open_stream(&device, &cfg, channels, buffer, Mixer::new(cmd_rx, done_tx), counters.clone())
-            {
+            let (times_tx, times_rx) = rtrb::RingBuffer::new(8192);
+            let mixer = Mixer::new(cmd_rx, done_tx);
+            match open_stream(&device, &cfg, channels, buffer, mixer, times_tx, counters.clone()) {
                 Ok(stream) => {
                     stream.play().map_err(|e| AudioError::Stream(e.to_string()))?;
                     let buffer_frames = match buffer {
@@ -186,6 +205,8 @@ impl Player {
                         buffer_frames,
                         commands: cmd_tx,
                         done: done_rx,
+                        times: times_rx,
+                        timeline: Timeline::new(cfg.sample_rate),
                         counters,
                     });
                 }
@@ -199,7 +220,29 @@ impl Player {
     /// anything already playing. Returns `false` if the command queue is full.
     pub fn play(&mut self, sound: Sound) -> bool {
         self.collect_finished();
-        self.commands.push(Command::Play(sound)).is_ok()
+        self.commands.push(Command::Play { sound, at: None }).is_ok()
+    }
+
+    /// Starts playing `sound` at output frame `frame` (see [`Player::frames_played`]), for sounds
+    /// whose timing matters. Schedule at least one buffer ahead; a frame already past plays at once.
+    pub fn play_at(&mut self, sound: Sound, frame: u64) -> bool {
+        self.collect_finished();
+        self.commands.push(Command::Play { sound, at: Some(frame) }).is_ok()
+    }
+
+    /// Output frames rendered so far: the frame index the next callback starts at.
+    pub fn frames_played(&self) -> u64 {
+        self.counters.frames.load(Relaxed)
+    }
+
+    /// When output frame `frame` leaves the speaker (or headphones), in nanoseconds on the audio
+    /// clock shared with [`crate::CaptureReader::timeline`]. Includes the delay the backend reports,
+    /// which for Bluetooth is most of the total.
+    pub fn playback_ns(&mut self, frame: u64) -> Option<u128> {
+        while let Ok((f, ns)) = self.times.pop() {
+            self.timeline.push(f, ns);
+        }
+        self.timeline.ns_at(frame)
     }
 
     /// Fades out everything that is playing.
@@ -234,6 +277,7 @@ impl Player {
             max_callback_gap_us: c.max_gap_us.load(Relaxed),
             stream_errors: c.errors.load(Relaxed),
             reported_latency_us: c.latency_us_sum.load(Relaxed) / calls.max(1),
+            latest_latency_us: c.latency_us_last.load(Relaxed),
         }
     }
 }
@@ -244,6 +288,7 @@ fn open_stream(
     channels: u16,
     buffer: cpal::BufferSize,
     mut mixer: Mixer,
+    mut times: rtrb::Producer<(u64, u128)>,
     counters: Arc<Counters>,
 ) -> Result<cpal::Stream, cpal::Error> {
     let stream_cfg = cpal::StreamConfig { channels, sample_rate: cfg.sample_rate, buffer_size: buffer };
@@ -262,6 +307,8 @@ fn open_stream(
             let ts = info.timestamp();
             let lat_us = ts.playback.as_nanos().saturating_sub(ts.callback.as_nanos()) / 1000;
             counters.latency_us_sum.fetch_add(lat_us as u64, Relaxed);
+            counters.latency_us_last.store(lat_us as u64, Relaxed);
+            let _ = times.push((mixer.frame, ts.playback.as_nanos()));
             mixer.render(data, ch);
             counters.frames.fetch_add((data.len() / ch) as u64, Relaxed);
         },
@@ -295,8 +342,8 @@ mod tests {
     #[test]
     fn mixes_overlapping_sounds_into_every_channel() {
         let mut r = rig();
-        r.cmds.push(Command::Play(sound(0.25, 3))).ok();
-        r.cmds.push(Command::Play(sound(0.5, 2))).ok();
+        r.cmds.push(Command::Play { sound: sound(0.25, 3), at: None }).ok();
+        r.cmds.push(Command::Play { sound: sound(0.5, 2), at: None }).ok();
         let mut out = vec![9.0f32; 8]; // 4 stereo frames
         r.mixer.render(&mut out, 2);
         assert_eq!(out, [0.75, 0.75, 0.75, 0.75, 0.25, 0.25, 0.0, 0.0]);
@@ -307,8 +354,8 @@ mod tests {
     #[test]
     fn sounds_continue_across_buffers_and_clamp() {
         let mut r = rig();
-        r.cmds.push(Command::Play(sound(0.8, 4))).ok();
-        r.cmds.push(Command::Play(sound(0.8, 4))).ok();
+        r.cmds.push(Command::Play { sound: sound(0.8, 4), at: None }).ok();
+        r.cmds.push(Command::Play { sound: sound(0.8, 4), at: None }).ok();
         let mut a = vec![0.0f32; 2];
         let mut b = vec![0.0f32; 4];
         r.mixer.render(&mut a, 1);
@@ -318,9 +365,26 @@ mod tests {
     }
 
     #[test]
+    fn scheduled_sounds_start_on_their_frame() {
+        let mut r = rig();
+        r.cmds.push(Command::Play { sound: sound(0.5, 2), at: Some(5) }).ok();
+        let mut a = vec![0.0f32; 4];
+        r.mixer.render(&mut a, 1);
+        let mut b = vec![0.0f32; 4];
+        r.mixer.render(&mut b, 1);
+        assert_eq!(a, [0.0; 4]);
+        assert_eq!(b, [0.0, 0.5, 0.5, 0.0]);
+        // A start already in the past plays immediately.
+        r.cmds.push(Command::Play { sound: sound(0.25, 1), at: Some(2) }).ok();
+        let mut c = vec![0.0f32; 2];
+        r.mixer.render(&mut c, 1);
+        assert_eq!(c, [0.25, 0.0]);
+    }
+
+    #[test]
     fn stop_fades_out_instead_of_cutting() {
         let mut r = rig();
-        r.cmds.push(Command::Play(sound(0.5, 10_000))).ok();
+        r.cmds.push(Command::Play { sound: sound(0.5, 10_000), at: None }).ok();
         let mut out = vec![0.0f32; 100];
         r.mixer.render(&mut out, 1);
         r.cmds.push(Command::Stop).ok();

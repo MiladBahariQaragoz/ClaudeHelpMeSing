@@ -1,9 +1,10 @@
 //! Microphone capture: a cpal input stream whose callback only downmixes to mono and copies samples
 //! (plus one timestamp per callback) into lock-free ring buffers. A [`CaptureReader`] drains them on
-//! any thread.
+//! any thread and keeps a [`Timeline`] of capture times.
 
 use crate::devices::{InputInfo, device_for};
 use crate::error::AudioError;
+use crate::timeline::Timeline;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -29,11 +30,11 @@ impl Default for CaptureConfig {
 
 /// When the first sample of one callback's chunk was captured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ChunkTime {
+struct ChunkTime {
     /// Index of the chunk's first sample, counted from the start of the stream.
-    pub first_sample: u64,
+    first_sample: u64,
     /// Capture instant reported by the audio backend, in nanoseconds on the stream clock.
-    pub capture_ns: u128,
+    capture_ns: u128,
 }
 
 /// Counters describing stream health.
@@ -85,11 +86,13 @@ impl std::fmt::Debug for Capture {
     }
 }
 
-/// Reads captured mono samples and chunk timestamps. `Send`, so it can live on another thread.
+/// Reads captured mono samples and keeps their capture times. `Send`, so it can live on another
+/// thread.
 #[derive(Debug)]
 pub struct CaptureReader {
     samples: rtrb::Consumer<f32>,
     times: rtrb::Consumer<ChunkTime>,
+    timeline: Timeline,
     samples_read: u64,
 }
 
@@ -204,12 +207,16 @@ fn open_stream(
         },
         None,
     )?;
-    Ok((stream, CaptureReader { samples: rx, times: trx, samples_read: 0 }))
+    let timeline = Timeline::new(cfg.sample_rate);
+    Ok((stream, CaptureReader { samples: rx, times: trx, timeline, samples_read: 0 }))
 }
 
 impl CaptureReader {
     /// Appends all available mono samples to `out`; returns how many were added.
     pub fn read(&mut self, out: &mut Vec<f32>) -> usize {
+        while let Ok(t) = self.times.pop() {
+            self.timeline.push(t.first_sample, t.capture_ns);
+        }
         let n = self.samples.slots();
         if n == 0 {
             return 0;
@@ -223,11 +230,9 @@ impl CaptureReader {
         n
     }
 
-    /// Appends all available chunk timestamps to `out`.
-    pub fn read_times(&mut self, out: &mut Vec<ChunkTime>) {
-        while let Ok(t) = self.times.pop() {
-            out.push(t);
-        }
+    /// Capture times of the samples read so far (sample index → audio clock).
+    pub fn timeline(&self) -> &Timeline {
+        &self.timeline
     }
 
     /// Total samples read so far (the index of the next sample `read` will return).

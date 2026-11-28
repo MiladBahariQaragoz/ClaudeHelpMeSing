@@ -1,6 +1,8 @@
 //! The main window: top bar (app name, mic, status), pitch lane, note readout, input level, footer.
 
-use crate::engine::{Command, Engine, Event, Frame, LevelOutcome, LevelResult, LevelStep, MAX_ROUNDS, Phase};
+use crate::engine::{
+    Command, Engine, Event, Frame, LevelOutcome, LevelResult, LevelStep, MAX_ROUNDS, Phase, StartOptions,
+};
 use crate::lane::{PitchLane, SPAN_S};
 use crate::theme;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
@@ -42,10 +44,10 @@ pub struct VocalCoachApp {
 }
 
 impl VocalCoachApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, mic: Option<String>, check_level: bool) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, opts: &StartOptions) -> Self {
         theme::install(&cc.egui_ctx);
         Self {
-            engine: Engine::start(cc.egui_ctx.clone(), mic.as_deref(), check_level),
+            engine: Engine::start(cc.egui_ctx.clone(), opts),
             phase: Phase::Starting,
             room: None,
             history: VecDeque::new(),
@@ -114,9 +116,15 @@ impl VocalCoachApp {
                     ui.add_space(6.0);
                     pill(ui, "TOO LOUD — CLIPPING", theme::OFF);
                 }
+                if let Ok(p) = self.engine.player() {
+                    ui.add_space(8.0);
+                    ui.label(
+                        egui::RichText::new(format!("Out: {}", p.output().description)).color(theme::MUTED),
+                    );
+                }
                 if let Some(i) = self.engine.input() {
                     ui.add_space(8.0);
-                    ui.label(egui::RichText::new(&i.description).color(theme::MUTED));
+                    ui.label(egui::RichText::new(format!("Mic: {}", i.description)).color(theme::MUTED));
                     if i.is_bluetooth() {
                         pill(ui, "BLUETOOTH MIC — PITCH ONLY", theme::OFF);
                     }
@@ -194,8 +202,20 @@ impl VocalCoachApp {
                 }
             }
             if let Some(s) = self.engine.stats() {
-                parts.push(format!("latency {:.0} ms", s.reported_latency_us as f64 / 1000.0));
-                parts.push(format!("dropouts {}", s.dropped_samples + s.stream_errors));
+                parts.push(format!("in {:.0} ms", s.reported_latency_us as f64 / 1000.0));
+            }
+            match self.engine.player() {
+                Ok(p) => {
+                    // Bluetooth reports less than the real delay (P1-09: 150 ms reported, ~210 measured).
+                    let ms = p.stats().latest_latency_us as f64 / 1000.0;
+                    let approx = if p.output().is_bluetooth() { "≥ " } else { "" };
+                    parts.push(format!("out {approx}{ms:.0} ms"));
+                }
+                Err(_) => parts.push("no output".into()),
+            }
+            if let Some(s) = self.engine.stats() {
+                let out_errors = self.engine.player().map_or(0, |p| p.stats().stream_errors);
+                parts.push(format!("dropouts {}", s.dropped_samples + s.stream_errors + out_errors));
             }
             ui.label(egui::RichText::new(parts.join("  ·  ")).font(theme::mono(12.0)).color(theme::MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

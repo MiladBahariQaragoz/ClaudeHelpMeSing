@@ -52,6 +52,14 @@ impl Biquad {
         Self::from_coeffs((1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0, 1.0 + alpha, -2.0 * c, 1.0 - alpha)
     }
 
+    /// Band-pass around `freq` Hz with quality factor `q` (0 dB at the center).
+    pub fn band_pass(sample_rate: u32, freq: f32, q: f32) -> Self {
+        let w0 = TAU * freq / sample_rate as f32;
+        let alpha = w0.sin() / (2.0 * q);
+        let c = w0.cos();
+        Self::from_coeffs(alpha, 0.0, -alpha, 1.0 + alpha, -2.0 * c, 1.0 - alpha)
+    }
+
     /// Filters one sample.
     #[inline]
     pub fn tick(&mut self, x: f32) -> f32 {

@@ -8,10 +8,15 @@ mod theme;
 
 fn main() -> eframe::Result {
     // `--mic <text>` picks a microphone by name; otherwise the built-in mic is used.
+    // `--out <text>` picks the speakers or headphones; otherwise the system default output.
     // `--set-level` starts with a mic level check even if a level is saved for this mic.
     let args: Vec<String> = std::env::args().collect();
-    let mic = args.iter().position(|a| a == "--mic").and_then(|i| args.get(i + 1).cloned());
-    let check_level = args.iter().any(|a| a == "--set-level");
+    let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned());
+    let opts = engine::StartOptions {
+        mic: value("--mic"),
+        out: value("--out"),
+        check_level: args.iter().any(|a| a == "--set-level"),
+    };
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Vocal Coach")
@@ -22,6 +27,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Vocal Coach",
         options,
-        Box::new(move |cc| Ok(Box::new(app::VocalCoachApp::new(cc, mic, check_level)))),
+        Box::new(move |cc| Ok(Box::new(app::VocalCoachApp::new(cc, &opts)))),
     )
 }
