@@ -1,0 +1,243 @@
+//! Schema v1 of the session files (documented in `docs/schema/v1.md`).
+//!
+//! Conventions:
+//! - Times inside a session are seconds since capture started (`*_s`), the clock every frame uses.
+//! - Wall-clock times are RFC 3339 with the local offset.
+//! - Missing values are written as `null`, never left out, so readers see every key.
+//! - Pitch is given as note name, Hz and fractional MIDI where useful; errors are in cents
+//!   (positive = sharp).
+
+use serde::{Deserialize, Serialize};
+
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// `session.json`: one app run. Rewritten after every take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Session {
+    pub schema_version: u32,
+    pub session_id: String,
+    pub started_at: String,
+    /// `null` while the session is running (or if the app did not close cleanly).
+    pub ended_at: Option<String>,
+    pub app_version: String,
+    pub devices: Devices,
+    pub setup: Setup,
+    /// The session start form (P1-15); `null` until it exists.
+    pub context: Option<Context>,
+    /// Plan the session followed, if any.
+    pub plan_id: Option<String>,
+    pub takes: Vec<TakeSummary>,
+    /// Seconds with a voiced pitch during takes.
+    pub phonation_seconds: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Devices {
+    pub input: Option<InputDevice>,
+    pub output: Option<OutputDevice>,
+    /// Camera (phase 1, milestone M4); `null` without one.
+    pub camera: Option<Camera>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InputDevice {
+    pub name: String,
+    /// PipeWire node name: stable, use it to compare sessions.
+    pub node: String,
+    pub sample_rate: u32,
+    /// Bluetooth headset mics are narrowband: pitch only, no tone measures.
+    pub bluetooth: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OutputDevice {
+    pub name: String,
+    pub node: String,
+    pub bluetooth: bool,
+    /// Delay reported by the audio system. Too low for Bluetooth (P1-09).
+    pub reported_latency_ms: f64,
+    /// Delay measured with the click test, if run.
+    pub measured_latency_ms: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Camera {
+    pub name: String,
+    pub resolution: [u32; 2],
+    pub fps: f64,
+}
+
+/// Room and mic setup, from the latest measurement in the session.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Setup {
+    /// Room noise after hum removal, dBFS.
+    pub noise_floor_dbfs: Option<f64>,
+    /// Level below which frames count as unvoiced, dBFS.
+    pub gate_dbfs: Option<f64>,
+    /// False when the room was not quiet while measuring.
+    pub room_steady: Option<bool>,
+    /// Mains hum that was removed, Hz.
+    pub hum_hz: Option<f64>,
+    /// System mic volume (fraction; 0.5 = 50%).
+    pub mic_volume: Option<f64>,
+    /// Loudest peaks in the last level check, dBFS.
+    pub loud_peak_dbfs: Option<f64>,
+    pub neutral_face_recorded: Option<bool>,
+}
+
+/// Session start form (P1-15).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Context {
+    pub sleep_hours: Option<f64>,
+    pub water: Option<String>,
+    pub voice_use_today: Option<String>,
+    pub illness: Option<bool>,
+    pub energy_0_10: Option<u8>,
+    pub note: String,
+}
+
+/// One take as listed in `session.json`; details are in its own file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TakeSummary {
+    /// From 1, in session order.
+    pub index: u32,
+    pub drill_id: String,
+    /// Detail file, relative to the session folder.
+    pub file: String,
+    /// Frame CSV and audio, relative to the session folder (`null` if not written).
+    pub frames_csv: Option<String>,
+    pub audio_flac: Option<String>,
+    pub started_s: f64,
+    pub ended_s: f64,
+    /// "live" (pitch line visible) or "after-take" (blind).
+    pub feedback_level: String,
+    pub cue: Option<Cue>,
+    pub summary: TakeMetrics,
+    /// Per-take ratings (P1-15); `null` until rated.
+    pub ratings: Option<Ratings>,
+}
+
+/// The cue shown after the take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Cue {
+    /// "literal", "external", "imagery", "self-model" (P1-23); "result" for the built-in
+    /// after-take sentence.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: Option<String>,
+    pub text: String,
+}
+
+/// The numbers a coach reads first.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TakeMetrics {
+    /// "hit", "miss", "no-steady-note" or "silent".
+    pub outcome: String,
+    pub target_note: Option<String>,
+    pub target_hz: Option<f64>,
+    /// Scored note against the target, cents.
+    pub cents_error: Option<f64>,
+    pub tolerance_cents: f64,
+    /// Held notes found in the singing window.
+    pub notes: u32,
+    pub median_abs_cents: Option<f64>,
+    pub within_tolerance_pct: Option<f64>,
+    /// Pitch spread of the scored note (standard deviation, cents).
+    pub steadiness_cents: Option<f64>,
+    /// Offset in the first 150 ms of voicing, cents (strongly negative = scooped).
+    pub onset_cents: Option<f64>,
+    /// Seconds with a voiced pitch in the singing window.
+    pub phonation_s: f64,
+}
+
+/// Per-take ratings (P1-15).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Ratings {
+    pub effort: Option<u8>,
+    pub ease: Option<u8>,
+    pub cue_clicked: Option<u8>,
+}
+
+/// `takes/NNN_<drill>.json`: everything about one take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TakeDetail {
+    pub schema_version: u32,
+    pub session_id: String,
+    pub index: u32,
+    pub drill_id: String,
+    /// Drill parameters in effect.
+    pub params: serde_json::Value,
+    pub timing: TakeTiming,
+    pub target: Option<Pitch>,
+    pub tolerance_cents: f64,
+    pub outcome: String,
+    /// The note that was scored (the longest held note).
+    pub scored_note: Option<NoteRecord>,
+    pub notes: Vec<NoteRecord>,
+    pub glides: Vec<GlideRecord>,
+    pub cue: Option<Cue>,
+    /// The tolerance moved after this take (staged ladder), cents.
+    pub tolerance_changed_to: Option<f64>,
+}
+
+/// Stage boundaries, seconds on the session clock.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TakeTiming {
+    pub take_start_s: f64,
+    pub sing_from_s: f64,
+    pub sing_to_s: f64,
+    pub scored_at_s: f64,
+    /// Output delay the turn was shifted by, seconds.
+    pub output_delay_s: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pitch {
+    pub note: String,
+    pub hz: f64,
+    pub midi: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NoteRecord {
+    pub voiced_start_s: f64,
+    pub start_s: f64,
+    pub end_s: f64,
+    pub pitch: Pitch,
+    /// Against the take's target, cents.
+    pub cents_error: Option<f64>,
+    pub steadiness_cents: f64,
+    pub drift_cents: f64,
+    pub onset_cents: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GlideRecord {
+    /// "attack", "transition", "release" or "free".
+    pub kind: String,
+    pub start_s: f64,
+    pub end_s: f64,
+    pub from_midi: f64,
+    pub to_midi: f64,
+    pub semitones_per_s: f64,
+}
+
+/// One row of the frame CSV (10 ms frames).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrameRow {
+    /// Milliseconds on the session clock.
+    pub t_ms: f64,
+    /// "listen", "gap", "sing" or "done".
+    pub stage: &'static str,
+    pub f0_hz: Option<f64>,
+    /// Pitch clarity (0–1).
+    pub confidence: f64,
+    pub loudness_dbfs: f64,
+    pub target_hz: Option<f64>,
+}
+
+/// Rounds for the files: enough precision, no noise digits.
+pub fn round(x: f64, decimals: i32) -> f64 {
+    let p = 10f64.powi(decimals);
+    (x * p).round() / p
+}
