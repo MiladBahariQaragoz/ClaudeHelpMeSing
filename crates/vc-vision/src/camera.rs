@@ -256,6 +256,10 @@ fn stream(
             Err(e) => return Err(e),
         };
         last_frame = Instant::now();
+        if last_seq.is_none() {
+            // The first frame can take most of a second after opening; count the rate from here.
+            window_start = last_frame;
+        }
         let ns = u128::try_from(meta.timestamp.sec).unwrap_or(0) * 1_000_000_000
             + u128::try_from(meta.timestamp.usec).unwrap_or(0) * 1_000;
         let lost = last_seq.map_or(0, |l| u64::from(meta.sequence.wrapping_sub(l).saturating_sub(1)));
