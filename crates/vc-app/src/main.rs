@@ -1,5 +1,24 @@
 //! Vocal Coach desktop app.
 
-fn main() {
-    println!("vocal-coach {}", env!("CARGO_PKG_VERSION"));
+mod app;
+mod engine;
+mod lane;
+mod theme;
+
+fn main() -> eframe::Result {
+    // `--mic <text>` picks a microphone by name; otherwise the built-in mic is used.
+    let args: Vec<String> = std::env::args().collect();
+    let mic = args.iter().position(|a| a == "--mic").and_then(|i| args.get(i + 1).cloned());
+    let options = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("Vocal Coach")
+            .with_inner_size([1180.0, 720.0])
+            .with_min_inner_size([860.0, 520.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Vocal Coach",
+        options,
+        Box::new(move |cc| Ok(Box::new(app::VocalCoachApp::new(cc, mic)))),
+    )
 }
