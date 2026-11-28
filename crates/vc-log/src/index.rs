@@ -10,7 +10,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Version of the table layout. A change rebuilds the index from the files.
-pub const INDEX_VERSION: u32 = 1;
+pub const INDEX_VERSION: u32 = 2;
 
 /// File name of the index, in the data folder.
 pub const FILE_NAME: &str = "coach.db";
@@ -34,12 +34,6 @@ CREATE TABLE sessions (
     gate_dbfs REAL,
     room_steady INTEGER,
     mic_volume REAL,
-    sleep_hours REAL,
-    water TEXT,
-    voice_use_today TEXT,
-    illness INTEGER,
-    energy_0_10 INTEGER,
-    context_note TEXT,
     plan_id TEXT,
     take_count INTEGER NOT NULL,
     phonation_seconds REAL NOT NULL
@@ -192,10 +186,9 @@ fn insert_session(tx: &Transaction<'_>, folder: &str, s: &Session) -> rusqlite::
     tx.execute("DELETE FROM sessions WHERE session_id = ?1", [&s.session_id])?;
     let input = s.devices.input.as_ref();
     let output = s.devices.output.as_ref();
-    let ctx = s.context.as_ref();
     tx.execute(
         "INSERT INTO sessions VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-             ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+             ?15, ?16, ?17, ?18, ?19)",
         params![
             s.session_id,
             folder,
@@ -213,12 +206,6 @@ fn insert_session(tx: &Transaction<'_>, folder: &str, s: &Session) -> rusqlite::
             s.setup.gate_dbfs,
             s.setup.room_steady,
             s.setup.mic_volume,
-            ctx.and_then(|c| c.sleep_hours),
-            ctx.and_then(|c| c.water.as_ref()),
-            ctx.and_then(|c| c.voice_use_today.as_ref()),
-            ctx.and_then(|c| c.illness),
-            ctx.and_then(|c| c.energy_0_10),
-            ctx.map(|c| &c.note),
             s.plan_id,
             s.takes.len() as i64,
             s.phonation_seconds,

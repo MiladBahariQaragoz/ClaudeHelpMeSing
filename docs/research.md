@@ -410,7 +410,8 @@ moderately reliable, noise-to-harmonics ratio the least reliable.
 
 **Design changes:**
 - Log **context** with every session: time of day, hours of sleep, water intake, voice use earlier that
-  day (talking a lot, shouting), illness, alcohol or caffeine, optional mood/energy.
+  day (talking a lot, shouting), illness, alcohol or caffeine, optional mood/energy. *Dropped
+  2026-11-28: no start form (plan section 11); only the time of day is logged.*
 - The coach reports a change only when it falls outside my personal noise band (rolling mean ± a
   typical day-to-day spread from at least five baseline sessions). The skill must say "within normal
   variation" when it is.
@@ -450,7 +451,7 @@ this kind of single-case design on healthy voices.
   me" as an n-of-1 experiment.
 - Systemic hydration (drinking water) has the most consistent support for easier phonation, mainly on
   high pitches; nebulized saline shows little consistent benefit in singers. → Log water intake as
-  context; no gadgets needed.
+  context; no gadgets needed. *(Dropped with the start form, plan section 11.)*
 - Vocal load effects can show up 24–72 hours later (round 1). → The coach looks at the previous days'
   load when interpreting a bad session.
 

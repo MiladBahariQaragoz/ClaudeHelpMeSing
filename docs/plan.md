@@ -29,7 +29,7 @@ tone metrics (CPPS, SPR), formants, hand/shoulder tracking, ear training, experi
 | Camera | Webcam capture, face landmarks, mouth-open ratio, jaw drop, brow raise, eye squint, lip-corner pull, head pitch; neutral calibration | Blendshape model, hands, shoulders, expression vs. tension |
 | Drills | Pitch matching (seen and blind), sirens, five-note scales; staged tolerance; cue variants (literal, external, imagery, self-model) | Battery, probes, messa di voce, vowel ladder, contrast drills, games |
 | UI | Session flow, live pitch lane, face meters, take result card, ratings, plan view | Mirror mode, take review with scrubbing, history charts |
-| Logging | Schema v1, session/take files, SQLite index, FLAC audio, context form | Problem table, experiment records |
+| Logging | Schema v1, session/take files, SQLite index, FLAC audio, per-take ratings | Problem table, experiment records |
 | CLI | `vcoach digest`, `vcoach session show`, `vcoach plan validate`, `vcoach models fetch` | `vcoach metric`, `vcoach problems`, experiment commands |
 | Skill | `SKILL.md`, metrics reference (phase-1 metrics), drills reference, plan schema | Problem catalog, cue profile, experiments |
 
@@ -144,8 +144,6 @@ sessions/2026-12-03T19-05-12_a1b2c3/
   },
   "setup": {"noise_floor_dbfs": -62.5, "mic_volume": 0.26, "loud_peak_dbfs": -4.2,
             "neutral_face_recorded": true},
-  "context": {"sleep_hours": 7, "water": "normal", "voice_use_today": "light",
-              "illness": false, "energy_0_10": 6, "note": ""},
   "plan_id": "plan-2026-12-03",
   "takes": [
     {"index": 1, "drill_id": "pitch-match", "cue": {"type": "external", "id": "ext-far-wall"},
@@ -234,7 +232,7 @@ check. Spikes S1–S5 come first and may change the tasks below.
 |---|---|---|
 | P1-13 | `vc-log` schema v1 types + writer thread: session.json, take JSON, audio CSV, FLAC | Golden-file test of a synthetic session; files match the schema doc  *Done:* schema in `docs/schema/v1.md`; `SessionLog` (folder created with the first take, atomic rewrites of session.json after every take) and `LogWriter` thread (keeps the last 60 s of raw mic audio, cuts each take's window to 24-bit FLAC); frame CSV gained a `stage` column (listen/gap/sing/done) because listen/gap frames are mostly speaker leak; golden files in `crates/vc-log/tests/golden/` (regenerate with `UPDATE_GOLDEN=1`); the app logs devices, setup and every take; `record_audio` setting (default on) |
 | P1-14 | SQLite index (`coach.db`) written alongside files | Index rows match JSON after a session; rebuild test from files  *Done:* `vc-log::index` (`rusqlite`, bundled SQLite) with `sessions`, `takes`, `take_metrics`, `ratings`, `schema_meta`; every `session.json` write replaces that session's rows in one transaction (an index error is reported, never fails the save); a missing index or a new table layout (`index_version`) is filled from the files on open; unreadable or other-version sessions are skipped and reported; `plans` table comes with the plan file (P1-27); tests compare every row with the JSON and a rebuild with the live index; layout in `docs/schema/v1.md` |
-| P1-15 | Session start form (context: sleep, water, voice use, illness, energy) and per-take ratings (effort, ease, cue clicked) | Values appear in session.json |
+| P1-15 | Per-take ratings (effort, ease, cue clicked) | Values appear in session.json  *Changed:* the session start form (sleep, water, voice use, illness, energy) was dropped (section 11) |
 | P1-16 | Phonation time counter per take and per session | Matches the voiced-frame total in the CSVs |
 
 ### Milestone M4 — see me (camera)
@@ -364,6 +362,9 @@ All five spikes are done; details in `docs/spikes/`.
   timing drills. Laptop speakers: trust the timestamps (+4.4 ms acoustic). Bluetooth: the reported
   delay is too low by 50–70 ms and changes per stream, so timing drills must run the click test (if
   the mic can hear the output) or a tap-along calibration at the start of the session.
+- No session start form (2026-11-28): the app does not ask about sleep, water, voice use, illness or
+  energy before a session. The `context` key and its index columns were removed. Without that
+  context, the coach separates real change from a bad day by the personal noise band alone.
 
 ## 12. Known issues
 
