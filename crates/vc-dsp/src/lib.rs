@@ -5,6 +5,7 @@
 
 pub mod filter;
 pub mod level;
+pub mod notes;
 pub mod pitch;
 pub mod setup;
 pub mod testsignals;

@@ -16,4 +16,5 @@ realfft = "3.5"
 workspace = true
 
 [dev-dependencies]
+vc-core.workspace = true
 hound = "3.5"
