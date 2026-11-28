@@ -12,7 +12,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use vc_audio::volume::{self, GainStep};
-use vc_audio::{Capture, CaptureConfig, CaptureReader, CaptureStats, InputInfo, list_inputs, select_input};
+use vc_audio::{
+    Capture, CaptureConfig, CaptureReader, CaptureStats, InputInfo, PlaybackConfig, Player, list_inputs,
+    list_outputs, select_input, select_output, system_default_output,
+};
 use vc_dsp::level::peak_dbfs;
 use vc_dsp::pitch::PitchTracker;
 use vc_dsp::pitch::mpm::{Mpm, MpmConfig};
@@ -117,9 +120,22 @@ pub enum Command {
     SkipLevel,
 }
 
+/// What to open at start, from the command line.
+#[derive(Clone, Debug, Default)]
+pub struct StartOptions {
+    /// Microphone name to match; otherwise the built-in mic.
+    pub mic: Option<String>,
+    /// Output name to match; otherwise the system default output.
+    pub out: Option<String>,
+    /// Start with a mic level check even if a level is saved.
+    pub check_level: bool,
+}
+
 pub struct Engine {
     capture: Option<Capture>,
     input: Option<InputInfo>,
+    /// Speakers or headphones; the app still listens if no output could be opened.
+    player: Result<Player, String>,
     events: Receiver<Event>,
     commands: Sender<Command>,
     stop: Arc<AtomicBool>,
@@ -127,14 +143,15 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Opens the microphone (`wanted` names one, otherwise the built-in mic) and starts analysis.
-    /// With `check_level`, the session starts with a mic level check even if a level is saved.
-    pub fn start(ctx: egui::Context, wanted: Option<&str>, check_level: bool) -> Self {
+    /// Opens the microphone and the output, and starts analysis.
+    pub fn start(ctx: egui::Context, opts: &StartOptions) -> Self {
+        let (wanted, check_level) = (opts.mic.as_deref(), opts.check_level);
         let (tx, rx) = channel();
         let (cmd_tx, cmd_rx) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let mut engine = Self {
             capture: None,
+            player: open_output(opts.out.as_deref()),
             input: None,
             events: rx,
             commands: cmd_tx,
@@ -200,9 +217,23 @@ impl Engine {
         self.input.as_ref()
     }
 
+    /// The output player, or why it could not be opened.
+    pub fn player(&self) -> Result<&Player, &str> {
+        self.player.as_ref().map_err(String::as_str)
+    }
+
     pub fn stats(&self) -> Option<CaptureStats> {
         self.capture.as_ref().map(Capture::stats)
     }
+}
+
+/// Opens the chosen output (system default unless named). The Bluetooth delay changes between
+/// connections and even between streams (spike S1, P1-09), so it is read from this session's stream.
+fn open_output(wanted: Option<&str>) -> Result<Player, String> {
+    let outputs = list_outputs().map_err(|e| e.to_string())?;
+    let output =
+        select_output(&outputs, wanted, system_default_output().as_deref()).map_err(|e| e.to_string())?;
+    Player::start(output, PlaybackConfig::default()).map_err(|e| e.to_string())
 }
 
 impl Drop for Engine {
