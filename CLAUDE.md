@@ -16,6 +16,8 @@ GitHub: https://github.com/MiladBahariQaragoz/ClaudeHelpMeSing
 - `CLAUDE.md` and `docs/` are committed to this repository (decided 2026-11-28).
 - Downloaded ML models live in `models/` and are never committed.
 - User recordings are never committed; only small test fixtures under `tests/fixtures/`.
+- License: dual MIT OR Apache-2.0. Every crate's `Cargo.toml` uses `license = "MIT OR Apache-2.0"`.
+- Audio recording defaults to on (local only); video is never stored.
 
 ## Key decisions (summary, details in docs/research.md section 15)
 

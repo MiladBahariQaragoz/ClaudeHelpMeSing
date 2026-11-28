@@ -329,8 +329,9 @@ randomization and analysis in the skill.
 Pitch discrimination staircase, interval and melody sing-back, interval identification, drone
 intonation, scale degrees, chord quality; spaced repetition per item; "imagine first" variant.
 
-## 10. Open items for phase 1
+## 10. Decisions for phase 1 (2026-11-28)
 
 - App name in the UI: "Vocal Coach" for now (repo is `ClaudeHelpMeSing`); CLI stays `vcoach`.
-- License for the repo (MIT or Apache-2.0 suggested, matching most dependencies).
-- Whether audio recording defaults to on (assumed yes, local only; video never stored).
+- License: dual MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`), the Rust ecosystem convention.
+  Downloaded model files keep their own licenses (spike S5).
+- Audio recording is on by default and stays local; video is never stored.
