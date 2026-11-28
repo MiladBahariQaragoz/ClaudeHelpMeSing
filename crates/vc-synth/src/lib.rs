@@ -1,1 +1,188 @@
 //! Reference tones, clicks and drones for Vocal Coach drills.
+//!
+//! Sounds are rendered ahead of time into mono `f32` buffers at the output sample rate; the audio
+//! callback only mixes them.
+//!
+//! Reference tones are piano-like (quick attack, upper partials fading faster than the fundamental)
+//! but strictly harmonic: real pianos have stretched partials that sound slightly sharp, which a
+//! pitch reference must not do.
+
+use std::f32::consts::TAU;
+
+/// Which speaker the tone is voiced for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Speaker {
+    /// Small laptop speakers: almost nothing below ~200 Hz comes out, and pushing those partials
+    /// only adds distortion. Low partials are reduced and the middle harmonics carry the pitch (the
+    /// ear hears the missing fundamental from them).
+    Laptop,
+    /// Headphones or proper speakers: full spectrum.
+    FullRange,
+}
+
+impl Speaker {
+    /// Partials below this are reduced (second-order roll-off).
+    fn low_cut_hz(self) -> f32 {
+        match self {
+            Speaker::Laptop => 220.0,
+            Speaker::FullRange => 0.0,
+        }
+    }
+}
+
+/// Attack time: short enough to sound like a struck note, long enough not to click.
+const ATTACK_S: f32 = 0.006;
+/// Fade at the end of every tone, so it never stops abruptly.
+const RELEASE_S: f32 = 0.08;
+/// Highest partial frequency rendered.
+const MAX_PARTIAL_HZ: f32 = 10_000.0;
+/// Decay time constant of the fundamental, seconds; higher partials decay faster.
+const DECAY_S: f32 = 2.5;
+/// Loudness of the first 300 ms of every tone (RMS, dBFS), so all notes sound about equally loud.
+const TARGET_RMS_DBFS: f32 = -18.0;
+/// Peak limit after loudness matching.
+const MAX_PEAK: f32 = 0.7;
+
+/// A piano-like reference tone of `dur_s` seconds at `hz`.
+pub fn reference_tone(hz: f32, dur_s: f32, sample_rate: u32, speaker: Speaker) -> Vec<f32> {
+    let sr = sample_rate as f32;
+    let len = (dur_s * sr).round() as usize;
+    let mut out = vec![0.0f32; len];
+    let nyquist_limit = MAX_PARTIAL_HZ.min(sr * 0.45);
+    let cut = speaker.low_cut_hz();
+    let mut k = 1u32;
+    while k as f32 * hz <= nyquist_limit && k <= 40 {
+        let f = k as f32 * hz;
+        // Bright but falling spectrum, with a gentle hump around partials 2–4 like a piano string.
+        let mut amp = 1.0 / (k as f32).powf(1.1) * (1.0 + 0.6 * (-((k as f32 - 3.0).powi(2)) / 4.0).exp());
+        if cut > 0.0 {
+            let r = (f / cut).powi(2);
+            amp *= r / (1.0 + r);
+        }
+        let tau = DECAY_S / (1.0 + 0.35 * (k - 1) as f32);
+        // Fixed, spread-out phases keep the peak level low.
+        let phase = (k * k) as f32 * 0.37;
+        let step = TAU * f / sr;
+        for (i, v) in out.iter_mut().enumerate() {
+            let t = i as f32 / sr;
+            *v += amp * (-t / tau).exp() * (phase + step * i as f32).sin();
+        }
+        k += 1;
+    }
+    apply_envelope(&mut out, sr);
+    normalize(&mut out, sr);
+    out
+}
+
+/// A short click for timing measurements: a 2 ms Hann-windowed burst at 3 kHz, where laptop
+/// speakers are loud and the onset is sharp.
+pub fn click(sample_rate: u32) -> Vec<f32> {
+    let sr = sample_rate as f32;
+    let len = (0.002 * sr).round() as usize;
+    (0..len)
+        .map(|i| {
+            let w = 0.5 - 0.5 * (TAU * i as f32 / (len - 1) as f32).cos();
+            0.7 * w * (TAU * 3000.0 * i as f32 / sr).sin()
+        })
+        .collect()
+}
+
+/// Raised-cosine attack and release; the first and last samples are exactly zero.
+fn apply_envelope(x: &mut [f32], sr: f32) {
+    let n = x.len();
+    if n == 0 {
+        return;
+    }
+    let attack = ((ATTACK_S * sr) as usize).min(n / 2).max(1);
+    let release = ((RELEASE_S * sr) as usize).min(n / 2).max(1);
+    let rise = |i: usize, len: usize| 0.5 - 0.5 * (std::f32::consts::PI * i as f32 / len as f32).cos();
+    for (i, v) in x.iter_mut().take(attack).enumerate() {
+        *v *= rise(i, attack);
+    }
+    // Counted from the end: i = 0 is the last sample.
+    for (i, v) in x.iter_mut().rev().take(release).enumerate() {
+        *v *= rise(i, release);
+    }
+}
+
+fn normalize(x: &mut [f32], sr: f32) {
+    let head = &x[..x.len().min((0.3 * sr) as usize)];
+    if head.is_empty() {
+        return;
+    }
+    let rms = (head.iter().map(|v| v * v).sum::<f32>() / head.len() as f32).sqrt();
+    if rms <= 0.0 {
+        return;
+    }
+    let mut gain = 10f32.powf(TARGET_RMS_DBFS / 20.0) / rms;
+    let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    gain = gain.min(MAX_PEAK / peak.max(1e-9));
+    x.iter_mut().for_each(|v| *v *= gain);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SR: u32 = 48_000;
+
+    fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn tones_start_and_end_silent_without_clicks() {
+        for hz in [110.0, 261.63, 1046.5] {
+            let x = reference_tone(hz, 1.0, SR, Speaker::Laptop);
+            assert_eq!(x.len(), 48_000);
+            assert_eq!(x[0], 0.0);
+            assert!(x[x.len() - 1].abs() < 1e-6);
+            let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            // The first and last millisecond stay far below the body of the tone.
+            assert!(x[..48].iter().all(|v| v.abs() < 0.2 * peak), "attack at {hz} Hz");
+            assert!(x[x.len() - 48..].iter().all(|v| v.abs() < 0.02 * peak), "release at {hz} Hz");
+        }
+    }
+
+    #[test]
+    fn tones_are_equally_loud_and_never_clip() {
+        let levels: Vec<f32> = [110.0, 220.0, 440.0, 880.0, 1046.5]
+            .iter()
+            .map(|&hz| {
+                let x = reference_tone(hz, 1.0, SR, Speaker::Laptop);
+                assert!(x.iter().all(|v| v.abs() <= MAX_PEAK + 1e-6));
+                20.0 * rms(&x[..14_400]).log10()
+            })
+            .collect();
+        for l in &levels {
+            assert!((l - TARGET_RMS_DBFS).abs() < 3.0, "levels {levels:?}");
+        }
+    }
+
+    #[test]
+    fn laptop_voicing_reduces_the_low_fundamental() {
+        let band = |x: &[f32], f: f32| {
+            // Correlation with a sine at f: amplitude of that partial over the first 100 ms.
+            let n = 4_800;
+            let (mut s, mut c) = (0.0f32, 0.0f32);
+            for (i, v) in x[..n].iter().enumerate() {
+                let p = TAU * f * i as f32 / SR as f32;
+                s += v * p.sin();
+                c += v * p.cos();
+            }
+            (s * s + c * c).sqrt() / n as f32
+        };
+        let laptop = reference_tone(110.0, 0.5, SR, Speaker::Laptop);
+        let full = reference_tone(110.0, 0.5, SR, Speaker::FullRange);
+        let ratio = |x: &[f32]| band(x, 110.0) / band(x, 330.0);
+        assert!(ratio(&laptop) < 0.5 * ratio(&full), "{} vs {}", ratio(&laptop), ratio(&full));
+    }
+
+    #[test]
+    fn click_is_short_and_bounded() {
+        let c = click(SR);
+        assert_eq!(c.len(), 96);
+        assert_eq!(c[0], 0.0);
+        assert!(c.iter().all(|v| v.abs() <= 0.7));
+    }
+}
