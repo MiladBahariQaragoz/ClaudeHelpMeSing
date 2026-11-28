@@ -50,6 +50,10 @@ impl PitchMatch {
         }
     }
 
+    pub fn def(&self) -> &DrillDef {
+        &self.def
+    }
+
     pub fn params(&self) -> &Params {
         &self.params
     }
