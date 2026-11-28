@@ -2,6 +2,7 @@
 //! keeps the last minute of mic audio so each take's audio can be cut out and saved.
 
 use crate::flac;
+use crate::index::Index;
 use crate::paths::{session_folder, take_base};
 use crate::schema::{Devices, FrameRow, SCHEMA_VERSION, Session, Setup, TakeDetail, TakeSummary};
 use std::collections::VecDeque;
@@ -33,6 +34,8 @@ pub struct SessionLog {
     dir: Option<PathBuf>,
     session: Session,
     sample_rate: u32,
+    /// `coach.db`, opened with the first take.
+    index: Option<Index>,
 }
 
 impl SessionLog {
@@ -61,6 +64,7 @@ impl SessionLog {
                 phonation_seconds: 0.0,
             },
             sample_rate,
+            index: None,
         }
     }
 
@@ -120,9 +124,24 @@ impl SessionLog {
         if self.dir.is_some() { self.write_session() } else { Ok(()) }
     }
 
-    fn write_session(&self) -> io::Result<()> {
+    /// Writes `session.json`, then brings the index in line with it. The index is only a copy:
+    /// a failure there is reported but does not fail the save, and the next write of this
+    /// session replaces all its rows again.
+    fn write_session(&mut self) -> io::Result<()> {
         let dir = self.dir.as_ref().expect("folder exists");
-        write_atomic(&dir.join("session.json"), &to_json(&self.session)?)
+        write_atomic(&dir.join("session.json"), &to_json(&self.session)?)?;
+        if let Err(e) = self.update_index() {
+            eprintln!("vocal-coach: could not update the index ({}): {e}", crate::index::FILE_NAME);
+        }
+        Ok(())
+    }
+
+    fn update_index(&mut self) -> io::Result<()> {
+        if self.index.is_none() {
+            // A new index fills itself from the files, this session's included.
+            self.index = Some(Index::open(&self.root)?);
+        }
+        self.index.as_mut().expect("opened").put_session(&self.folder, &self.session)
     }
 }
 

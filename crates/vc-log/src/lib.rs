@@ -8,12 +8,15 @@
 //!   takes/001_pitch-match.json   one take in detail
 //!   takes/001_pitch-match.audio.csv   10 ms frames
 //!   takes/001_pitch-match.flac   mic audio of the take (setting, on by default)
+//! ~/.local/share/vocal-coach/coach.db   SQLite index over all sessions (rebuildable)
 //! ```
 
 pub mod flac;
+pub mod index;
 pub mod paths;
 pub mod schema;
 pub mod writer;
 
+pub use index::{Index, RebuildReport};
 pub use schema::*;
 pub use writer::{AudioSink, LogWriter, SessionLog, TakeRecord, frames_csv};
