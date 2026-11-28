@@ -270,6 +270,9 @@ fn a_second_write_of_a_session_replaces_its_rows() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+/// Take index, effort, ease, cue clicked.
+type RatingRow = (i64, Option<i64>, Option<i64>, Option<i64>);
+
 #[test]
 fn ratings_given_after_the_take_reach_the_file_and_the_index() {
     let root = temp_root("index-ratings");
@@ -289,7 +292,7 @@ fn ratings_given_after_the_take_reach_the_file_and_the_index() {
     assert_eq!(s.takes[1].ratings, Some(Ratings { effort: Some(4), ease: Some(8), cue_clicked: None }));
 
     let index = Index::open(&root).unwrap();
-    let rows: Vec<(i64, Option<i64>, Option<i64>, Option<i64>)> = index
+    let rows: Vec<RatingRow> = index
         .conn()
         .prepare("SELECT t.idx, r.effort, r.ease, r.cue_clicked FROM ratings r JOIN takes t USING (take_id)")
         .unwrap()
