@@ -6,8 +6,10 @@ coaching skill that reads those logs and writes practice plans back.
 
 ## Status
 
-Research phase. No code yet. Read `docs/research.md` before working on anything; section 15 lists the
-decisions already made.
+Planning phase. No code yet. Read `docs/research.md` (section 15 lists the decisions already made) and
+`docs/plan.md` (build order, schemas, phase 1 tasks) before working on anything.
+
+GitHub: https://github.com/MiladBahariQaragoz/ClaudeHelpMeSing
 
 ## Repository decisions
 
