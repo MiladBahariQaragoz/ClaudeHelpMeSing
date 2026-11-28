@@ -118,10 +118,10 @@ impl SessionLog {
     }
 
     /// Sets the ratings of take `index` (they come after the take is written, and may change while
-    /// the result is on screen). An unknown index is ignored.
+    /// the result is on screen). All ratings cleared reads as not rated. An unknown index is ignored.
     pub fn rate(&mut self, index: u32, ratings: Ratings) -> io::Result<()> {
         let Some(t) = self.session.takes.iter_mut().find(|t| t.index == index) else { return Ok(()) };
-        t.ratings = Some(ratings);
+        t.ratings = (!ratings.is_empty()).then_some(ratings);
         self.write_session()
     }
 
