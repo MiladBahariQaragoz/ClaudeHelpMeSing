@@ -136,7 +136,9 @@ pub fn take_record(index: u32, session_id: &str, t: &FinishedTake) -> TakeRecord
                 "listen"
             } else if f.t < t.sing_from_s {
                 "gap"
-            } else if f.t < t.sing_to_s.min(t.scored_at_s) {
+            } else if f.t < t.sing_to_s {
+                // Exactly the frames the drill scored (and counted as phonation time): frames stop
+                // being collected when the take is scored.
                 "sing"
             } else {
                 "done"
@@ -150,4 +152,106 @@ pub fn take_record(index: u32, session_id: &str, t: &FinishedTake) -> TakeRecord
     let sr = f64::from(SAMPLE_RATE);
     let audio_window = Some(((t.take_start_s * sr) as u64, (t.scored_at_s * sr) as u64));
     TakeRecord { summary, detail, frames, audio_window }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::Frame;
+    use vc_drills::{Stage, Take, TakeEvent, Timing};
+    use vc_dsp::notes::PitchPoint;
+
+    const TIMING: Timing = Timing { listen_s: 1.2, gap_s: 0.5, sing_s: 3.5 };
+
+    /// Drives one take as the app does: frames arrive in batches, are kept while the take runs and
+    /// pushed to the drill, then the drill is ticked at the live clock (sometimes exactly at the
+    /// newest frame). `voiced(t)` says when the mic hears a pitch.
+    fn drive(start: f64, voiced: impl Fn(f64) -> bool) -> FinishedTake {
+        let (mut take, _) = Take::start(TIMING, 0.011, 57.0, 50.0, start);
+        let mut frames = Vec::new();
+        let mut result = None;
+        let mut n = 0u32;
+        let mut scored_at = 0.0;
+        while result.is_none() {
+            let batch: Vec<Frame> = (0..3)
+                .map(|_| {
+                    n += 1;
+                    let t = start + f64::from(n) * 0.01;
+                    let hz = voiced(t - start).then_some(220.0 + (n % 7) as f32);
+                    Frame { t, f0_hz: hz, clarity: 0.9, level_dbfs: -20.0 }
+                })
+                .collect();
+            if take.stage() != Stage::Done {
+                frames.extend_from_slice(&batch);
+            }
+            let points: Vec<PitchPoint> = batch
+                .iter()
+                .map(|f| PitchPoint { t: f.t, midi: f.f0_hz.map(|hz| 69.0 + 12.0 * (hz / 440.0).log2()) })
+                .collect();
+            take.push(&points);
+            let now = batch[2].t + if n % 2 == 0 { 0.0 } else { 0.004 };
+            for e in take.tick(now) {
+                if let TakeEvent::Scored(r) = e {
+                    result = Some(r);
+                    scored_at = now;
+                }
+            }
+        }
+        let (sing_from_s, sing_to_s) = take.sing_window();
+        FinishedTake {
+            drill_id: "pitch-match".into(),
+            params: vc_drills::def::find("pitch-match").unwrap().defaults,
+            result: result.unwrap(),
+            cue: "cue".into(),
+            tolerance_change: None,
+            take_start_s: start,
+            gap_s: take.gap_s(),
+            sing_from_s,
+            sing_to_s,
+            scored_at_s: scored_at,
+            output_delay_s: take.output_delay_s(),
+            frames,
+        }
+    }
+
+    /// Voiced `sing` rows in a written frame CSV, in seconds.
+    fn csv_phonation(path: &std::path::Path) -> f64 {
+        let text = std::fs::read_to_string(path).unwrap();
+        let rows = text.lines().skip(1).map(|l| l.split(',').collect::<Vec<_>>());
+        rows.filter(|c| c[1] == "sing" && c[3] == "1").count() as f64 * 0.01
+    }
+
+    #[test]
+    fn phonation_time_matches_the_voiced_frames_in_the_csvs() {
+        let root = std::env::temp_dir().join(format!("vc-app-phonation-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let started: jiff::ZonedDateTime = "2026-12-03T19:05:12+01:00[+01:00]".parse().unwrap();
+        let mut log = vc_log::SessionLog::new(root.clone(), "a1b2c3", &started, "0.1.0", SAMPLE_RATE);
+        // Speaker leak in listen/gap, a held note that ends the turn early, voicing right up to the
+        // window edges, and a take that runs the whole window with broken voicing.
+        let takes = [
+            drive(10.0, |t| t < 1.6 || (1.75..3.4).contains(&t)),
+            drive(20.0, |t| t < 1.2 || t >= 1.71),
+            drive(30.0, |t| (t * 10.0) as i64 % 3 != 0),
+        ];
+        for (i, t) in takes.iter().enumerate() {
+            log.write_take(take_record(i as u32 + 1, "a1b2c3", t), None).unwrap();
+        }
+        let dir = log.dir().unwrap().to_path_buf();
+        let session = log.session().clone();
+        let mut total = 0.0;
+        for t in &session.takes {
+            let csv = csv_phonation(&dir.join(t.frames_csv.as_ref().unwrap()));
+            assert!(csv > 0.5, "the take was sung");
+            assert!(
+                (t.summary.phonation_s - csv).abs() < 1e-9,
+                "take {}: {} vs CSV {csv}",
+                t.index,
+                t.summary.phonation_s
+            );
+            total += csv;
+        }
+        assert!((session.phonation_seconds - total).abs() < 1e-9, "{} vs {total}", session.phonation_seconds);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
