@@ -1,0 +1,30 @@
+# Rust
+target/
+**/*.rs.bk
+
+# JavaScript tooling (if ever added)
+node_modules/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Build output
+dist/
+build/
+.next/
+
+# Downloaded ML models (fetched on demand, never committed)
+models/
+
+# Local recordings and test captures
+*.wav
+*.flac
+!tests/fixtures/**/*.wav
+!tests/fixtures/**/*.flac
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,38 @@
+# Vocal Coach
+
+A native Linux desktop vocal coach written in Rust. It listens to (and watches) the user while they
+practice singing, speaking and ear training, logs everything it measures, and ships an agent-agnostic
+coaching skill that reads those logs and writes practice plans back.
+
+## Status
+
+Research phase. No code yet. Read `docs/research.md` before working on anything; section 15 lists the
+decisions already made.
+
+## Repository decisions
+
+- `CLAUDE.md` and `docs/` are committed to this repository (decided 2026-11-28).
+- Downloaded ML models live in `models/` and are never committed.
+- User recordings are never committed; only small test fixtures under `tests/fixtures/`.
+
+## Key decisions (summary, details in docs/research.md section 15)
+
+- Rust desktop app: `cpal` audio, `egui`/`eframe` UI, `pitch-core` pitch tracking, `ort` for ONNX
+  models (face landmarks, neural pitch), `nokhwa` webcam, `whisper-rs` (English only).
+- Camera support from the first build; the app must still work fully without a camera.
+- Default hardware: laptop mic + laptop speakers. Drills are call-and-response by default because
+  speakers leak into the mic. AirPods are output only (their mic forces low-quality Bluetooth headset
+  mode).
+- The app detects the user's voice type and supports multiple singing styles.
+- Speaking: presentation skills, plus optional pitch/resonance shaping.
+- The coaching skill follows the Agent Skills format (`SKILL.md` + references) and relies only on
+  reading files and running the `vcoach` CLI. No agent-specific install yet.
+- Raw video is never stored; only face/pose landmark time series.
+
+## Conventions
+
+- Code, comments, docs and commit messages in English.
+- Commit messages: `type: what and why` (`feat`, `fix`, `refactor`, `chore`).
+- Branches: `<type>/<short-kebab-description>`; never commit directly to `main`.
+- Before committing (once code exists): `cargo fmt --check`, `cargo clippy -- -D warnings`,
+  `cargo test`.
