@@ -1,0 +1,115 @@
+//! Visual language: warm monochrome, flat surfaces, hairline borders, color only for meaning.
+//! Sizes favor reading from about a meter away while singing.
+
+use eframe::egui::{self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke};
+use std::sync::Arc;
+
+pub const CANVAS: Color32 = Color32::from_rgb(0xF7, 0xF6, 0xF3);
+pub const SURFACE: Color32 = Color32::from_rgb(0xFB, 0xFB, 0xFA);
+pub const BORDER: Color32 = Color32::from_rgb(0xEA, 0xEA, 0xEA);
+pub const TEXT: Color32 = Color32::from_rgb(0x2F, 0x34, 0x37);
+pub const MUTED: Color32 = Color32::from_rgb(0x78, 0x77, 0x74);
+pub const GRID_NATURAL: Color32 = Color32::from_rgb(0xE6, 0xE4, 0xDF);
+pub const GRID_SHARP: Color32 = Color32::from_rgb(0xF0, 0xEE, 0xEA);
+pub const GRID_C: Color32 = Color32::from_rgb(0xD2, 0xCF, 0xC8);
+
+/// Semantic accents: (text/line color, pale background).
+pub const GOOD: (Color32, Color32) =
+    (Color32::from_rgb(0x34, 0x65, 0x38), Color32::from_rgb(0xED, 0xF3, 0xEC));
+pub const NEAR: (Color32, Color32) =
+    (Color32::from_rgb(0x95, 0x64, 0x00), Color32::from_rgb(0xFB, 0xF3, 0xDB));
+pub const OFF: (Color32, Color32) =
+    (Color32::from_rgb(0x9F, 0x2F, 0x2D), Color32::from_rgb(0xFD, 0xEB, 0xEC));
+pub const INFO: (Color32, Color32) =
+    (Color32::from_rgb(0x1F, 0x6C, 0x9F), Color32::from_rgb(0xE1, 0xF3, 0xFE));
+
+pub const RADIUS: CornerRadius = CornerRadius::same(8);
+
+/// Cents thresholds for the color of the pitch line and the cents readout.
+pub const IN_TUNE_CENTS: f32 = 15.0;
+pub const CLOSE_CENTS: f32 = 30.0;
+
+/// Color for a deviation from the nearest note.
+pub fn cents_color(cents: f32) -> Color32 {
+    let c = cents.abs();
+    if c <= IN_TUNE_CENTS {
+        GOOD.0
+    } else if c <= CLOSE_CENTS {
+        NEAR.0
+    } else {
+        OFF.0
+    }
+}
+
+pub fn bold_family() -> FontFamily {
+    FontFamily::Name("bold".into())
+}
+
+pub fn font(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Proportional)
+}
+
+pub fn bold(size: f32) -> FontId {
+    FontId::new(size, bold_family())
+}
+
+pub fn mono(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Monospace)
+}
+
+pub fn card() -> egui::Frame {
+    egui::Frame::new().fill(SURFACE).stroke(Stroke::new(1.0, BORDER)).corner_radius(RADIUS).inner_margin(20)
+}
+
+/// Installs fonts (Noto Sans if the system has it, egui defaults otherwise) and the light theme.
+pub fn install(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+    let load = |path: &str| std::fs::read(path).ok().map(|b| Arc::new(FontData::from_owned(b)));
+    let regular = load("/usr/share/fonts/noto/NotoSans-Regular.ttf");
+    let heavy = load("/usr/share/fonts/noto/NotoSans-Bold.ttf");
+    if let Some(r) = regular {
+        fonts.font_data.insert("noto".into(), r);
+        fonts.families.entry(FontFamily::Proportional).or_default().insert(0, "noto".into());
+    }
+    let bold_fonts = match heavy {
+        Some(b) => {
+            fonts.font_data.insert("noto-bold".into(), b);
+            vec!["noto-bold".to_string()]
+        }
+        None => fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default(),
+    };
+    let mut bold_list = bold_fonts;
+    bold_list.extend(fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
+    fonts.families.insert(bold_family(), bold_list);
+    ctx.set_fonts(fonts);
+
+    let mut v = egui::Visuals::light();
+    v.panel_fill = CANVAS;
+    v.window_fill = SURFACE;
+    v.window_stroke = Stroke::new(1.0, BORDER);
+    v.extreme_bg_color = SURFACE;
+    v.faint_bg_color = CANVAS;
+    v.override_text_color = Some(TEXT);
+    v.window_shadow = egui::epaint::Shadow::NONE;
+    v.popup_shadow = egui::epaint::Shadow::NONE;
+    for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
+        w.corner_radius = CornerRadius::same(6);
+    }
+    v.widgets.inactive.weak_bg_fill = TEXT;
+    v.widgets.inactive.bg_fill = TEXT;
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, SURFACE);
+    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x33, 0x33, 0x33);
+    v.widgets.hovered.bg_fill = Color32::from_rgb(0x33, 0x33, 0x33);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0, SURFACE);
+    v.widgets.active.weak_bg_fill = Color32::from_rgb(0x11, 0x11, 0x11);
+    v.widgets.active.fg_stroke = Stroke::new(1.0, SURFACE);
+    ctx.set_theme(egui::Theme::Light);
+    ctx.set_visuals_of(egui::Theme::Light, v);
+    ctx.all_styles_mut(|s| {
+        s.text_styles.insert(egui::TextStyle::Body, font(16.0));
+        s.text_styles.insert(egui::TextStyle::Button, font(15.0));
+        s.text_styles.insert(egui::TextStyle::Small, font(13.0));
+        s.text_styles.insert(egui::TextStyle::Monospace, mono(13.0));
+        s.spacing.button_padding = egui::vec2(14.0, 8.0);
+    });
+}

@@ -15,6 +15,7 @@ repository = "https://github.com/MiladBahariQaragoz/ClaudeHelpMeSing"
 # Internal crates are added here as code starts using them (see docs/plan.md 4.1 for the intended graph).
 vc-core = { path = "crates/vc-core" }
 vc-dsp = { path = "crates/vc-dsp" }
+vc-audio = { path = "crates/vc-audio" }
 proptest = "1"
 
 [workspace.lints.rust]

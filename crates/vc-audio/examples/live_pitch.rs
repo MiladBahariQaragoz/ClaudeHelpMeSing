@@ -10,10 +10,9 @@ use std::io::Write;
 use std::time::{Duration, Instant};
 use vc_audio::{Capture, CaptureConfig, list_inputs, select_input};
 use vc_core::Note;
-use vc_dsp::filter::{InputCleaner, detect_mains_hum};
-use vc_dsp::level::rms_dbfs;
 use vc_dsp::pitch::PitchTracker;
 use vc_dsp::pitch::mpm::{Mpm, MpmConfig};
+use vc_dsp::setup::analyze_silence;
 
 fn arg(args: &[String], flag: &str) -> Option<String> {
     args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned())
@@ -47,26 +46,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     buf.clear();
     std::thread::sleep(Duration::from_secs(2));
     reader.read(&mut buf);
-    let median_db = |x: &[f32]| {
-        let mut f: Vec<f32> = x.chunks(480).map(rms_dbfs).collect();
-        f.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        f.get(f.len() / 2).copied().unwrap_or(-90.0)
-    };
-    let raw_floor = median_db(&buf);
-    let hum = detect_mains_hum(&buf, 48_000);
-    let mut cleaner = InputCleaner::new(48_000, hum.map(|h| h.mains_hz));
-    let mut cleaned = buf.clone();
-    cleaner.process(&mut cleaned);
-    let floor = median_db(&cleaned[cleaned.len() / 4..]); // skip filter start-up
-    let gate = floor + 10.0;
-    match hum {
+    let (room, mut cleaner) = analyze_silence(&buf, 48_000);
+    let gate = room.gate_dbfs();
+    match room.hum {
         Some(h) => println!(
             "\n  mains hum {:.0} Hz at {:.1} dBFS ({:.0} dB above its surroundings) → removed",
             h.mains_hz, h.level_dbfs, h.prominence_db
         ),
         None => println!("\n  no mains hum"),
     }
-    println!("  noise floor {raw_floor:.1} dBFS raw, {floor:.1} dBFS cleaned → gate {gate:.1} dBFS");
+    println!(
+        "  noise floor {:.1} dBFS raw, {:.1} dBFS cleaned → gate {gate:.1} dBFS",
+        room.raw_floor_dbfs, room.cleaned_floor_dbfs
+    );
+    if !room.is_steady() {
+        println!(
+            "  WARNING: the room was not quiet (levels varied by {:.0} dB); the gate may be too high.",
+            room.spread_db
+        );
+    }
     println!("Sing! ({seconds} s; Ctrl+C to stop early)\n");
 
     let mut tracker = Mpm::new(MpmConfig { gate_dbfs: gate, ..MpmConfig::default() });
