@@ -9,6 +9,11 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+pitch-core = "0.1"
+realfft = "3.5"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+hound = "3.5"
