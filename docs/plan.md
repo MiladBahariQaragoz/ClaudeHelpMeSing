@@ -167,8 +167,8 @@ relative to the neutral calibration (0 = neutral).
 
 ### 5.4 SQLite index (`coach.db`)
 
-Tables: `sessions`, `takes`, `take_metrics` (take_id, name, value, unit), `ratings`, `plans`,
-`schema_meta`. The JSON files are the source of truth; the database is an index that can be rebuilt
+Tables: `sessions`, `takes`, `take_metrics` (take_id, name, value, unit), `ratings`, `plans`
+(with P1-27), `schema_meta`; columns in `docs/schema/v1.md`. The JSON files are the source of truth; the database is an index that can be rebuilt
 from them (`vcoach reindex`, phase 2).
 
 ### 5.5 Plan file (`plan/current.json`)
@@ -233,7 +233,7 @@ check. Spikes S1–S5 come first and may change the tasks below.
 | Task | Work | Done when |
 |---|---|---|
 | P1-13 | `vc-log` schema v1 types + writer thread: session.json, take JSON, audio CSV, FLAC | Golden-file test of a synthetic session; files match the schema doc  *Done:* schema in `docs/schema/v1.md`; `SessionLog` (folder created with the first take, atomic rewrites of session.json after every take) and `LogWriter` thread (keeps the last 60 s of raw mic audio, cuts each take's window to 24-bit FLAC); frame CSV gained a `stage` column (listen/gap/sing/done) because listen/gap frames are mostly speaker leak; golden files in `crates/vc-log/tests/golden/` (regenerate with `UPDATE_GOLDEN=1`); the app logs devices, setup and every take; `record_audio` setting (default on) |
-| P1-14 | SQLite index (`coach.db`) written alongside files | Index rows match JSON after a session; rebuild test from files |
+| P1-14 | SQLite index (`coach.db`) written alongside files | Index rows match JSON after a session; rebuild test from files  *Done:* `vc-log::index` (`rusqlite`, bundled SQLite) with `sessions`, `takes`, `take_metrics`, `ratings`, `schema_meta`; every `session.json` write replaces that session's rows in one transaction (an index error is reported, never fails the save); a missing index or a new table layout (`index_version`) is filled from the files on open; unreadable or other-version sessions are skipped and reported; `plans` table comes with the plan file (P1-27); tests compare every row with the JSON and a rebuild with the live index; layout in `docs/schema/v1.md` |
 | P1-15 | Session start form (context: sleep, water, voice use, illness, energy) and per-take ratings (effort, ease, cue clicked) | Values appear in session.json |
 | P1-16 | Phonation time counter per take and per session | Matches the voiced-frame total in the CSVs |
 
