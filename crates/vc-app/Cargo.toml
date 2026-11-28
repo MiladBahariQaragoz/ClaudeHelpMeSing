@@ -19,6 +19,7 @@ vc-dsp.workspace = true
 vc-synth.workspace = true
 vc-drills.workspace = true
 vc-log.workspace = true
+vc-vision.workspace = true
 jiff = "1.0.3"
 eframe = "0.37"
 serde = { version = "1.0.229", features = ["derive"] }

@@ -9,6 +9,11 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+v4l = "0.14"
+zune-jpeg = "0.4"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+vc-audio.workspace = true

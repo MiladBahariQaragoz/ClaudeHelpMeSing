@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use vc_core::{Note, SessionId};
 use vc_dsp::setup::SilenceReport;
 use vc_log::{LogWriter, SessionLog, round};
+use vc_vision::{CameraFeed, CameraStatus};
 
 /// How long the last note stays on the readout after the voice stops.
 const HOLD_S: f64 = 0.6;
@@ -57,6 +58,11 @@ pub struct VocalCoachApp {
     /// Phonation time in the singing windows of this session's takes (the logged
     /// `phonation_seconds`), seconds.
     sung_s: f64,
+    camera: CameraFeed,
+    /// Audio-clock nanoseconds of `now`, to place camera frames on the session clock.
+    now_ns: Option<u128>,
+    /// Session time of the newest camera frame, seconds.
+    camera_t: Option<f64>,
     /// Session log; declared after `engine` so the engine (and its audio feed) stops first.
     log: Option<SessionLogger>,
 }
@@ -67,6 +73,8 @@ struct SessionLogger {
     session_id: String,
     takes: u32,
     devices_logged: bool,
+    /// Camera last written to the log (name).
+    camera_logged: Option<String>,
 }
 
 impl VocalCoachApp {
@@ -81,6 +89,7 @@ impl VocalCoachApp {
                 session_id,
                 takes: 0,
                 devices_logged: false,
+                camera_logged: None,
             }
         });
         let audio = log.as_ref().and_then(|l| l.writer.audio_sink());
@@ -101,6 +110,12 @@ impl VocalCoachApp {
             drill: DrillView::new(),
             autostart: opts.drill.clone(),
             sung_s: 0.0,
+            camera: match opts.camera.as_deref() {
+                Some("off") => CameraFeed::off(),
+                wanted => CameraFeed::start(wanted.map(str::to_string)),
+            },
+            now_ns: None,
+            camera_t: None,
             log,
         }
     }
@@ -142,8 +157,9 @@ impl VocalCoachApp {
                     self.level_note = Some(level_note(&r));
                 }
                 Event::Input(db) => self.level_dbfs = db,
-                Event::Frames { frames, now, clipped } => {
+                Event::Frames { frames, now, now_ns, clipped } => {
                     self.now = now;
+                    self.now_ns = now_ns;
                     self.now_at = Instant::now();
                     self.clock_live = self.phase == Phase::Listening;
                     if clipped {
@@ -171,6 +187,26 @@ impl VocalCoachApp {
     fn log_update(&self, f: impl FnOnce(&mut vc_log::Session) + Send + 'static) {
         if let Some(l) = &self.log {
             l.writer.update(f);
+        }
+    }
+
+    /// Takes the newest camera frame and places it on the session clock. (Face analysis, P1-18,
+    /// will consume the frames.)
+    fn poll_camera(&mut self) {
+        if let (Some(f), Some(ns)) = (self.camera.latest(), self.now_ns) {
+            self.camera_t = Some(vc_vision::camera::session_time(f.ns, self.now, ns));
+        }
+        let Some(log) = &mut self.log else { return };
+        let stats = self.camera.stats();
+        if let CameraStatus::Running { name, width, height } = self.camera.status()
+            && log.camera_logged.as_ref() != Some(&name)
+            // After a few seconds the measured rate is the steady one.
+            && stats.frames >= 90
+        {
+            log.camera_logged = Some(name.clone());
+            let camera =
+                vc_log::Camera { name, resolution: [width, height], fps: round(f64::from(stats.fps), 1) };
+            log.writer.update(move |s| s.devices.camera = Some(camera));
         }
     }
 
@@ -234,6 +270,14 @@ impl VocalCoachApp {
                     ui.add_space(6.0);
                     theme::pill(ui, "TOO LOUD — CLIPPING", theme::OFF);
                 }
+                let cam = match self.camera.status() {
+                    CameraStatus::Running { name, .. } => format!("Cam: {}", short_name(&name)),
+                    CameraStatus::Unavailable { name, .. } => format!("Cam: {} (busy)", short_name(&name)),
+                    CameraStatus::Searching => "No camera".into(),
+                    CameraStatus::Off => "Camera off".into(),
+                };
+                ui.add_space(8.0);
+                ui.label(egui::RichText::new(cam).color(theme::MUTED));
                 if let Ok(p) = self.engine.player() {
                     ui.add_space(8.0);
                     ui.label(
@@ -365,6 +409,15 @@ impl VocalCoachApp {
                 let out_errors = self.engine.player().map_or(0, |p| p.stats().stream_errors);
                 parts.push(format!("dropouts {}", s.dropped_samples + s.stream_errors + out_errors));
             }
+            if matches!(self.camera.status(), CameraStatus::Running { .. }) {
+                let c = self.camera.stats();
+                // How far the newest frame trails the audio: the camera's own delay, ~30 ms.
+                let lag = self.camera_t.map(|t| (self.now - t) * 1000.0);
+                parts.push(match lag {
+                    Some(ms) => format!("cam {:.0} fps, {ms:.0} ms", c.fps),
+                    None => format!("cam {:.0} fps", c.fps),
+                });
+            }
             ui.label(egui::RichText::new(parts.join("  ·  ")).font(theme::mono(12.0)).color(theme::MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let enabled = self.phase == Phase::Listening && !self.drill.is_open();
@@ -454,6 +507,7 @@ impl VocalCoachApp {
 impl eframe::App for VocalCoachApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.handle_events();
+        self.poll_camera();
         let bar = egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin::symmetric(24, 14));
 
         egui::Panel::top("top").frame(bar).show_separator_line(false).show(ui, |ui| self.top_bar(ui));
@@ -621,4 +675,9 @@ fn level_meter(ui: &mut egui::Ui, level: f32, room: Option<&SilenceReport>) {
         p.vline(x(r.gate_dbfs()), rect.expand(3.0).y_range(), Stroke::new(2.0, theme::GOOD.0));
     }
     p.rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.0, theme::BORDER), StrokeKind::Inside);
+}
+
+/// "Integrated Camera: Integrated C" → "Integrated Camera" (V4L2 names repeat the card name).
+fn short_name(name: &str) -> &str {
+    name.split(':').next().unwrap_or(name).trim()
 }

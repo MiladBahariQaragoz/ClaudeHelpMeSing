@@ -19,6 +19,7 @@ vc-audio = { path = "crates/vc-audio" }
 vc-synth = { path = "crates/vc-synth" }
 vc-drills = { path = "crates/vc-drills" }
 vc-log = { path = "crates/vc-log" }
+vc-vision = { path = "crates/vc-vision" }
 proptest = "1"
 
 [workspace.lints.rust]
@@ -32,3 +33,7 @@ todo = "warn"
 
 [profile.release]
 debug = "line-tables-only"
+
+# The JPEG decoder takes ~70 ms per camera frame unoptimized (30 fps needs < 33 ms); ~1 ms optimized.
+[profile.dev.package.zune-jpeg]
+opt-level = 3
