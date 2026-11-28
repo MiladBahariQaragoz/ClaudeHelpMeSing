@@ -352,3 +352,9 @@ All five spikes are done; details in `docs/spikes/`.
 - Mic level (P1-07): the app leaves the system mic volume at the level it chose instead of restoring
   the old one on exit (a restore would be skipped on Ctrl-C or a crash, so it could not be relied on).
   The level check runs on first use of a mic and on request, never silently in the background.
+
+## 12. Known issues
+
+| Found | Issue | Suspects (unverified) |
+|---|---|---|
+| 2026-11-28, user | Very low sung notes are not captured on the pitch lane | (1) `MpmConfig::fmin` is 60 Hz and the 2048-sample window holds only ~2.5 periods near that, so the NSDF peak is weak; (2) the laptop mic rolls off the bass, so the fundamental is faint; (3) low notes are softer and may fall under the voicing gate; (4) the bottom of the range often turns into vocal fry, which has no stable period; (5) `clarity_min` 0.6 may be too strict there. Next step: record a slow descending slide with `live_pitch`, compare against offline pYIN, and check which frames are dropped and why. |
