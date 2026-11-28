@@ -24,20 +24,61 @@ const SR: u32 = 48_000;
 
 // ---------------------------------------------------------------- devices
 
+/// Device choice from `--in <text>` / `--out <text>` (substring of the PipeWire node name or description).
+static SELECT: std::sync::OnceLock<(Option<String>, Option<String>)> = std::sync::OnceLock::new();
+
 fn host() -> cpal::Host {
-    cpal::default_host()
+    // Native PipeWire host: devices are real PipeWire nodes, so we can name and pick the exact mic.
+    cpal::host_from_id(cpal::HostId::PipeWire).unwrap_or_else(|_| cpal::default_host())
+}
+
+fn dev_id(d: &Device) -> String {
+    d.id().map(|i| i.to_string()).unwrap_or_else(|_| "?".into())
 }
 
 fn dev_name(d: &Device) -> String {
-    d.description().map(|x| x.name().to_string()).unwrap_or_else(|_| "?".into())
+    let desc = d.description().map(|x| x.name().to_string()).unwrap_or_else(|_| "?".into());
+    format!("{desc} [{}]", dev_id(d))
+}
+
+fn matches(d: &Device, want: &str) -> bool {
+    let w = want.to_lowercase();
+    dev_name(d).to_lowercase().contains(&w)
 }
 
 fn input_device() -> Device {
-    host().default_input_device().expect("no input device")
+    let h = host();
+    let want = SELECT.get().and_then(|s| s.0.clone());
+    let devs: Vec<Device> = h.input_devices().expect("inputs").collect();
+    let chosen = match want {
+        Some(w) => devs.into_iter().find(|d| matches(d, &w)).unwrap_or_else(|| panic!("no input matches '{w}'; run `devices`")),
+        // Default: the laptop's built-in analog mic, never a Bluetooth headset mic.
+        None => devs
+            .iter()
+            .find(|d| { let n = dev_name(d); n.contains("alsa_input") && n.contains("analog") })
+            .cloned()
+            .or_else(|| h.default_input_device())
+            .expect("no input device"),
+    };
+    chosen
 }
 
 fn output_device() -> Device {
-    host().default_output_device().expect("no output device")
+    let h = host();
+    match SELECT.get().and_then(|s| s.1.clone()) {
+        Some(w) => h.output_devices().expect("outputs").find(|d| matches(d, &w)).unwrap_or_else(|| panic!("no output matches '{w}'; run `devices`")),
+        None => h.default_output_device().expect("no output device"),
+    }
+}
+
+/// Prints the exact devices in use and warns about Bluetooth headset mics.
+fn announce() {
+    let (i, o) = (input_device(), output_device());
+    println!("Input : {}", dev_name(&i));
+    println!("Output: {} (system default unless --out is given)", dev_name(&o));
+    if dev_name(&i).to_lowercase().contains("bluez") {
+        println!("WARNING: the input is a Bluetooth headset mic (low bandwidth, codec artifacts). Results are not valid for tone or pitch analysis.");
+    }
 }
 
 fn config_for(d: &Device, input: bool) -> StreamConfig {
@@ -54,8 +95,8 @@ fn cmd_devices() {
     for d in h.output_devices().expect("outputs") {
         println!("  out: {}  default {:?}", dev_name(&d), d.default_output_config().ok());
     }
-    println!("Default input : {}", dev_name(&input_device()));
-    println!("Default output: {}", dev_name(&output_device()));
+    println!("Selected input : {}", dev_name(&input_device()));
+    println!("Selected output: {}", dev_name(&output_device()));
 }
 
 // ---------------------------------------------------------------- capture helper
@@ -125,6 +166,8 @@ fn start_capture() -> Capture {
         )
         .expect("build input stream");
     stream.play().expect("play input");
+    // A suspended PipeWire source delivers silence for a moment after it starts; give it time.
+    std::thread::sleep(Duration::from_millis(800));
     Capture { _stream: stream, rx, stats, chunk_times }
 }
 
@@ -393,7 +436,8 @@ fn load_wav(path: &str) -> Vec<f32> {
 // ---------------------------------------------------------------- commands
 
 fn cmd_duplex(secs: u64) {
-    println!("Duplex test for {secs} s: input {} / output {}", dev_name(&input_device()), dev_name(&output_device()));
+    println!("Duplex test for {secs} s");
+    announce();
     println!("Nothing is recorded or saved. Output plays silence.");
     let mut cap = start_capture();
     let pb = start_playback(Box::new(|_| 0.0));
@@ -415,8 +459,8 @@ fn cmd_duplex(secs: u64) {
 }
 
 fn cmd_latency() {
-    let out = dev_name(&output_device());
-    println!("Click latency test. Output: {out}");
+    println!("Click latency test.");
+    announce();
     println!("Use the LAPTOP SPEAKERS for this test (Bluetooth earbuds cannot be heard by the mic).");
     println!("Keep the room quiet; 20 clicks follow, one every 0.5 s.");
     prompt("Ready?");
@@ -476,8 +520,8 @@ fn cmd_latency() {
 }
 
 fn cmd_tap(count: usize) {
-    let out = dev_name(&output_device());
-    println!("Tap-along test. Output: {out}");
+    println!("Tap-along test.");
+    announce();
     println!("A click plays every 0.75 s. Press Enter exactly on each click, {count} times.");
     println!("Run this once on the laptop speakers and once on the AirPods; the difference is the Bluetooth delay.");
     prompt("Ready?");
@@ -519,15 +563,19 @@ fn cmd_tap(count: usize) {
 }
 
 fn cmd_leak() {
-    println!("Speaker leak test. Input: {} / output: {}", dev_name(&input_device()), dev_name(&output_device()));
+    println!("Speaker leak test.");
+    announce();
+    announce();
     println!("Set the system volume to the level you would practice with. Use the laptop speakers.");
     println!("Audio is analyzed in memory only; nothing is saved.");
     prompt("Step 1: stay silent for 3 s to measure the noise floor.");
     let mut cap = start_capture();
     let floor = cap.record(3.0);
-    let mut fd = frame_db(&floor, 480);
+    let fd_all = frame_db(&floor, 480);
+    let zero_frames = fd_all.iter().filter(|d| **d < -150.0).count();
+    let mut fd: Vec<f32> = fd_all.into_iter().filter(|d| *d >= -150.0).collect();
     let floor_db = pct(&mut fd, 0.5);
-    println!("  noise floor (median 10 ms frames): {floor_db:.1} dBFS");
+    println!("  noise floor (median 10 ms frames): {floor_db:.1} dBFS ({zero_frames} digitally silent frames ignored)");
 
     let notes = [45.0f32, 57.0, 69.0]; // A2, A3, A4
     let pb = start_playback(Box::new(|_| 0.0));
@@ -597,6 +645,7 @@ fn cmd_leak() {
 fn cmd_sing() {
     let dir = recordings_dir();
     println!("Guided recordings for the real-voice pitch check (S2 on real audio) and the AGC check.");
+    announce();
     println!("Files are saved to {} — local only, never committed.", dir.display());
     let mut cap = start_capture();
     let takes: [(&str, &str, f32); 5] = [
@@ -674,7 +723,15 @@ fn cmd_analyze(paths: &[String]) {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut take = |flag: &str| {
+        let i = args.iter().position(|a| a == flag)?;
+        let v = args.get(i + 1).cloned();
+        args.drain(i..(i + 2).min(args.len()));
+        v
+    };
+    let (inp, out) = (take("--in"), take("--out"));
+    SELECT.set((inp, out)).ok();
     match args.first().map(String::as_str) {
         Some("devices") => cmd_devices(),
         Some("duplex") => cmd_duplex(args.get(1).and_then(|s| s.parse().ok()).unwrap_or(600)),
