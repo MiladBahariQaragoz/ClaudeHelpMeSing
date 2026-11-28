@@ -2,16 +2,20 @@
 //! level, footer.
 
 use crate::drill::DrillView;
+use crate::engine::SAMPLE_RATE;
 use crate::engine::{
     Command, Engine, Event, Frame, LevelOutcome, LevelResult, LevelStep, MAX_ROUNDS, Phase, StartOptions,
 };
 use crate::lane::{PitchLane, SPAN_S};
+use crate::record;
+use crate::settings::Settings;
 use crate::theme;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
-use vc_core::Note;
+use vc_core::{Note, SessionId};
 use vc_dsp::setup::SilenceReport;
+use vc_log::{LogWriter, SessionLog, round};
 
 /// How long the last note stays on the readout after the voice stops.
 const HOLD_S: f64 = 0.6;
@@ -50,13 +54,35 @@ pub struct VocalCoachApp {
     drill: DrillView,
     /// Drill to start once listening (`--drill`).
     autostart: Option<String>,
+    /// Session log; declared after `engine` so the engine (and its audio feed) stops first.
+    log: Option<SessionLogger>,
+}
+
+/// The session log and what the app needs to fill it.
+struct SessionLogger {
+    writer: LogWriter,
+    session_id: String,
+    takes: u32,
+    devices_logged: bool,
 }
 
 impl VocalCoachApp {
     pub fn new(cc: &eframe::CreationContext<'_>, opts: &StartOptions) -> Self {
         theme::install(&cc.egui_ctx);
+        let log = vc_log::paths::data_dir().map(|root| {
+            let session_id = SessionId::random().to_string();
+            let started = jiff::ZonedDateTime::now();
+            let log = SessionLog::new(root, &session_id, &started, env!("CARGO_PKG_VERSION"), SAMPLE_RATE);
+            SessionLogger {
+                writer: LogWriter::spawn(log, Settings::load().record_audio),
+                session_id,
+                takes: 0,
+                devices_logged: false,
+            }
+        });
+        let audio = log.as_ref().and_then(|l| l.writer.audio_sink());
         Self {
-            engine: Engine::start(cc.egui_ctx.clone(), opts),
+            engine: Engine::start(cc.egui_ctx.clone(), opts, audio),
             phase: Phase::Starting,
             room: None,
             history: VecDeque::new(),
@@ -71,6 +97,7 @@ impl VocalCoachApp {
             level_note: None,
             drill: DrillView::new(),
             autostart: opts.drill.clone(),
+            log,
         }
     }
 
@@ -91,9 +118,25 @@ impl VocalCoachApp {
                     }
                     self.phase = p;
                 }
-                Event::Room(r) => self.room = Some(r),
-                Event::MicVolume(v) => self.mic_volume = Some(v),
-                Event::Level(r) => self.level_note = Some(level_note(&r)),
+                Event::Room(r) => {
+                    self.room = Some(r);
+                    self.log_update(move |s| {
+                        s.setup.noise_floor_dbfs = Some(round(f64::from(r.cleaned_floor_dbfs), 1));
+                        s.setup.gate_dbfs = Some(round(f64::from(r.gate_dbfs()), 1));
+                        s.setup.room_steady = Some(r.is_steady());
+                        s.setup.hum_hz = r.hum.map(|h| f64::from(h.mains_hz));
+                    });
+                }
+                Event::MicVolume(v) => {
+                    self.mic_volume = Some(v);
+                    self.log_update(move |s| s.setup.mic_volume = Some(round(f64::from(v), 3)));
+                }
+                Event::Level(r) => {
+                    if let Some(peak) = r.take.map(|t| round(f64::from(t.peak_dbfs), 1)) {
+                        self.log_update(move |s| s.setup.loud_peak_dbfs = Some(peak));
+                    }
+                    self.level_note = Some(level_note(&r));
+                }
                 Event::Input(db) => self.level_dbfs = db,
                 Event::Frames { frames, now, clipped } => {
                     self.now = now;
@@ -118,6 +161,42 @@ impl VocalCoachApp {
                     }
                 }
             }
+        }
+    }
+
+    fn log_update(&self, f: impl FnOnce(&mut vc_log::Session) + Send + 'static) {
+        if let Some(l) = &self.log {
+            l.writer.update(f);
+        }
+    }
+
+    /// Logs the devices once both are known, and every finished take.
+    fn log_takes(&mut self) {
+        let finished = self.drill.drain_finished();
+        let Some(log) = &mut self.log else { return };
+        if !log.devices_logged && self.phase == Phase::Listening {
+            log.devices_logged = true;
+            let input = self.engine.input().map(|i| vc_log::InputDevice {
+                name: i.description.clone(),
+                node: i.node_name.clone(),
+                sample_rate: SAMPLE_RATE,
+                bluetooth: i.is_bluetooth(),
+            });
+            let output = self.engine.player().ok().map(|p| vc_log::OutputDevice {
+                name: p.output().description.clone(),
+                node: p.output().node_name.clone(),
+                bluetooth: p.output().is_bluetooth(),
+                reported_latency_ms: round(p.stats().latest_latency_us as f64 / 1000.0, 1),
+                measured_latency_ms: None,
+            });
+            log.writer.update(move |s| {
+                s.devices.input = input;
+                s.devices.output = output;
+            });
+        }
+        for t in finished {
+            log.takes += 1;
+            log.writer.take(record::take_record(log.takes, &log.session_id, &t));
         }
     }
 
@@ -357,6 +436,7 @@ impl eframe::App for VocalCoachApp {
             self.drill.start_now(clock, &mut self.engine);
         }
         self.drill.update(clock, &mut self.engine);
+        self.log_takes();
         let mut command = None;
         egui::Panel::bottom("footer")
             .frame(bar)

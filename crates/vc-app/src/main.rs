@@ -4,6 +4,7 @@ mod app;
 mod drill;
 mod engine;
 mod lane;
+mod record;
 mod settings;
 mod theme;
 

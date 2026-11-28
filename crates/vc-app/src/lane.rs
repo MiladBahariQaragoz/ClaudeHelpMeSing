@@ -224,7 +224,7 @@ mod tests {
     fn frames(hz: &[Option<f32>]) -> VecDeque<Frame> {
         hz.iter()
             .enumerate()
-            .map(|(i, &f0_hz)| Frame { t: i as f64 * 0.01, f0_hz, level_dbfs: -20.0 })
+            .map(|(i, &f0_hz)| Frame { t: i as f64 * 0.01, f0_hz, clarity: 0.9, level_dbfs: -20.0 })
             .collect()
     }
 

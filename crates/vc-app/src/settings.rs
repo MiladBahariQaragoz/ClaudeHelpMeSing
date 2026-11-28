@@ -5,11 +5,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Settings {
     /// Mic volume (fraction, 0.5 = 50%) chosen by the level check, per PipeWire node name.
     #[serde(default)]
     pub mic_volume: BTreeMap<String, f32>,
+    /// Save each take's mic audio as FLAC (on by default; recordings stay on this computer).
+    #[serde(default = "yes")]
+    pub record_audio: bool,
     /// Last choices in the pitch-matching setup.
     #[serde(default)]
     pub pitch_match: Option<PitchMatchSettings>,
@@ -22,6 +25,16 @@ pub struct PitchMatchSettings {
     pub high: String,
     /// Hide the pitch line until each result.
     pub blind: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { mic_volume: BTreeMap::new(), record_audio: true, pitch_match: None }
+    }
 }
 
 impl Settings {
