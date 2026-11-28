@@ -77,8 +77,18 @@ pub fn reference_tone(hz: f32, dur_s: f32, sample_rate: u32, speaker: Speaker) -
 /// A short click for timing measurements: a 2 ms Hann-windowed burst at 3 kHz, where laptop
 /// speakers are loud and the onset is sharp.
 pub fn click(sample_rate: u32) -> Vec<f32> {
+    click_of(sample_rate, 0.002)
+}
+
+/// A longer (8 ms) click for Bluetooth speakers, whose codecs and processing soften very short
+/// sounds. The onset is as sharp; it only lasts longer.
+pub fn long_click(sample_rate: u32) -> Vec<f32> {
+    click_of(sample_rate, 0.008)
+}
+
+fn click_of(sample_rate: u32, dur_s: f32) -> Vec<f32> {
     let sr = sample_rate as f32;
-    let len = (0.002 * sr).round() as usize;
+    let len = (dur_s * sr).round() as usize;
     (0..len)
         .map(|i| {
             let w = 0.5 - 0.5 * (TAU * i as f32 / (len - 1) as f32).cos();
