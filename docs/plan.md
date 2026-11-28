@@ -204,7 +204,7 @@ check. Spikes S1–S5 come first and may change the tasks below.
 | Task | Work | Done when |
 |---|---|---|
 | P1-01 | Cargo workspace with the crates from 4.1 (empty libs), `rust-toolchain.toml`, `rustfmt.toml`, clippy settings | `cargo build`, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test` pass |
-| P1-02 | GitHub Actions CI: fmt, clippy, test on Ubuntu (with ALSA/V4L dev packages) | CI green on a pull request |
+| P1-02 | ~~GitHub Actions CI~~ — dropped by decision (2026-11-28): no CI/CD for now; `make check` (fmt, clippy, test) runs locally before every commit | — |
 | P1-03 | `vc-core`: note names ↔ Hz ↔ MIDI ↔ cents, session clock, ids | Property tests: round trips within 0.01 cents |
 
 ### Milestone M1 — hear me

@@ -6,7 +6,7 @@ coaching skill that reads those logs and writes practice plans back.
 
 ## Status
 
-Planning phase. No code yet. Read `docs/research.md` (section 15 lists the decisions already made) and
+Phase 1 in progress (workspace skeleton exists; spikes done). Read `docs/research.md` (section 15 lists the decisions already made) and
 `docs/plan.md` (build order, schemas, phase 1 tasks) before working on anything.
 
 GitHub: https://github.com/MiladBahariQaragoz/ClaudeHelpMeSing
@@ -38,5 +38,7 @@ GitHub: https://github.com/MiladBahariQaragoz/ClaudeHelpMeSing
 - Code, comments, docs and commit messages in English.
 - Commit messages: `type: what and why` (`feat`, `fix`, `refactor`, `chore`).
 - Branches: `<type>/<short-kebab-description>`; never commit directly to `main`.
-- Before committing (once code exists): `cargo fmt --check`, `cargo clippy -- -D warnings`,
-  `cargo test`.
+- Before committing: `make check` (cargo fmt --check, clippy with `-D warnings`, tests). No CI/CD by
+  decision; the local check is the gate.
+- Internal crate dependencies are added only when code uses them (Cargo warns on unused ones); the
+  intended crate graph is in `docs/plan.md` section 4.1.
