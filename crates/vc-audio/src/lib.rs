@@ -1,1 +1,16 @@
 //! Audio capture and playback for Vocal Coach (cpal on PipeWire), ring buffers, device selection.
+//!
+//! Lessons from spike S1 built into this crate:
+//! - Use `cpal`'s native PipeWire host so devices are real PipeWire nodes with stable names.
+//! - Never follow the system default input blindly: connecting AirPods once switched it to a
+//!   Bluetooth headset mic (12 kHz bandwidth, gated silence). Bluetooth inputs are only used when
+//!   named explicitly.
+//! - The audio callback only copies samples into a lock-free ring buffer.
+
+pub mod capture;
+pub mod devices;
+mod error;
+
+pub use capture::{Capture, CaptureConfig, CaptureReader, CaptureStats, ChunkTime};
+pub use devices::{InputInfo, list_inputs, select_input};
+pub use error::AudioError;
