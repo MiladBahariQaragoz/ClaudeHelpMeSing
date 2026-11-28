@@ -1,1 +1,10 @@
 //! Frame analysis for Vocal Coach: pitch tracking, loudness, voicing, note segmentation.
+//!
+//! No audio, camera or GUI dependencies: everything here works on plain `f32` sample slices so it can
+//! be tested with synthetic signals.
+
+pub mod level;
+pub mod pitch;
+pub mod testsignals;
+
+pub use pitch::{PitchFrame, PitchTracker};
