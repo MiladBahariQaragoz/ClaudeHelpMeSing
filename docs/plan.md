@@ -141,7 +141,8 @@ sessions/2026-12-03T19-05-12_a1b2c3/
     "output": {"name": "Built-in Audio Analog Stereo", "latency_ms": 38},
     "camera": {"name": "Integrated Camera", "resolution": [640, 480], "fps": 25}
   },
-  "setup": {"noise_floor_dbfs": -62.5, "neutral_face_recorded": true},
+  "setup": {"noise_floor_dbfs": -62.5, "mic_volume": 0.26, "loud_peak_dbfs": -4.2,
+            "neutral_face_recorded": true},
   "context": {"sleep_hours": 7, "water": "normal", "voice_use_today": "light",
               "illness": false, "energy_0_10": 6, "note": ""},
   "plan_id": "plan-2026-12-03",
@@ -214,7 +215,7 @@ check. Spikes S1–S5 come first and may change the tasks below.
 | P1-04 | `vc-audio` capture via `cpal`'s **native PipeWire host**: device list by node name, explicit mic choice (default: built-in analog mic), **never follow a default that switches to a Bluetooth headset mic**, warn on Bluetooth or ≤16 kHz input; request 256–512-frame buffers; ring buffer to analysis thread | 10-minute capture with no dropouts; the chosen node name is shown and logged |
 | P1-05 | `vc-dsp` pitch: `PitchTracker` trait; **own McLeod (MPM) implementation for live use** (2048 window, 10 ms hop) with an **octave-error check** (autocorrelation at twice the lag, odd-harmonic energy, continuity) and a **noise-floor-relative loudness gate**; pYIN from `pitch-core` for the logged track after each take; loudness (dBFS), voicing | S2 synthetic suite passes (±5 cents, no false voicing on fan/room noise), plus a new dominant-2nd-harmonic case with no octave errors; on local real recordings, agreement with pYIN ≥95% including the siren |
 | P1-06 | `vc-app` first window: live scrolling pitch lane (note grid, current note + cents), input meter | Singing shows a stable line; CPU under 15% of one core on the laptop |
-| P1-07 | Setup check: noise floor (5 s silence) and a loud-singing test; **the app sets the PipeWire source volume itself** so peaks land near −6 dBFS, then keeps it fixed for the session (no automatic gain control); clipping warning | Volume, floor and peak stored in session.json; no clipping on a loud test phrase at the chosen gain |
+| P1-07 | Setup check: noise floor (5 s silence) and a loud-singing test; **the app sets the PipeWire source volume itself** so peaks land near −6 dBFS, then keeps it fixed for the session (no automatic gain control); clipping warning | Volume, floor and peak stored in session.json; no clipping on a loud test phrase at the chosen gain. *Done:* up to 3 loud takes (4 s each) via `pactl`, saved per mic in `~/.config/vocal-coach/settings.toml` and re-applied at start; `--set-level` forces a new check; session.json fields follow with P1-13 |
 
 ### Milestone M2 — first drill
 
@@ -348,3 +349,6 @@ All five spikes are done; details in `docs/spikes/`.
 - License: dual MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`), the Rust ecosystem convention.
   Downloaded model files keep their own licenses (spike S5).
 - Audio recording is on by default and stays local; video is never stored.
+- Mic level (P1-07): the app leaves the system mic volume at the level it chose instead of restoring
+  the old one on exit (a restore would be skipped on Ctrl-C or a crash, so it could not be relied on).
+  The level check runs on first use of a mic and on request, never silently in the background.

@@ -1,10 +1,11 @@
 //! The main window: top bar (app name, mic, status), pitch lane, note readout, input level, footer.
 
-use crate::engine::{Engine, Event, Frame, Phase};
+use crate::engine::{Command, Engine, Event, Frame, LevelOutcome, LevelResult, LevelStep, MAX_ROUNDS, Phase};
 use crate::lane::{PitchLane, SPAN_S};
 use crate::theme;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 use vc_core::Note;
 use vc_dsp::setup::SilenceReport;
 
@@ -12,6 +13,19 @@ use vc_dsp::setup::SilenceReport;
 const HOLD_S: f64 = 0.6;
 /// Level meter range in dBFS.
 const METER_MIN_DB: f32 = -70.0;
+/// How long the clipping warning stays up after the last clipped sample.
+const CLIP_HOLD_S: f64 = 2.0;
+/// How long a successful level-check message stays up.
+const NOTE_HOLD: Duration = Duration::from_secs(8);
+
+type Colors = (Color32, Color32);
+
+/// A message about the last level check, shown above the pitch lane.
+struct LevelNote {
+    text: String,
+    colors: Colors,
+    expires: Option<Instant>,
+}
 
 pub struct VocalCoachApp {
     engine: Engine,
@@ -22,13 +36,16 @@ pub struct VocalCoachApp {
     lane: PitchLane,
     last_voiced: Option<(f64, f32)>,
     level_dbfs: f32,
+    mic_volume: Option<f32>,
+    last_clip: Option<f64>,
+    level_note: Option<LevelNote>,
 }
 
 impl VocalCoachApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, mic: Option<String>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, mic: Option<String>, check_level: bool) -> Self {
         theme::install(&cc.egui_ctx);
         Self {
-            engine: Engine::start(cc.egui_ctx.clone(), mic.as_deref()),
+            engine: Engine::start(cc.egui_ctx.clone(), mic.as_deref(), check_level),
             phase: Phase::Starting,
             room: None,
             history: VecDeque::new(),
@@ -36,6 +53,9 @@ impl VocalCoachApp {
             lane: PitchLane::default(),
             last_voiced: None,
             level_dbfs: METER_MIN_DB,
+            mic_volume: None,
+            last_clip: None,
+            level_note: None,
         }
     }
 
@@ -46,12 +66,22 @@ impl VocalCoachApp {
                     if p == Phase::MeasuringRoom {
                         self.history.clear();
                         self.last_voiced = None;
+                        self.last_clip = None;
+                    }
+                    if matches!(p, Phase::CheckingLevel(_)) {
+                        self.level_note = None;
                     }
                     self.phase = p;
                 }
                 Event::Room(r) => self.room = Some(r),
-                Event::Frames { frames, now } => {
+                Event::MicVolume(v) => self.mic_volume = Some(v),
+                Event::Level(r) => self.level_note = Some(level_note(&r)),
+                Event::Input(db) => self.level_dbfs = db,
+                Event::Frames { frames, now, clipped } => {
                     self.now = now;
+                    if clipped {
+                        self.last_clip = Some(now);
+                    }
                     for f in frames {
                         self.level_dbfs = f.level_dbfs;
                         if let Some(hz) = f.f0_hz {
@@ -73,11 +103,17 @@ impl VocalCoachApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (text, colors) = match &self.phase {
                     Phase::Starting => ("STARTING".to_string(), theme::INFO),
+                    Phase::NeedsLevel => ("SET MIC LEVEL".to_string(), theme::INFO),
+                    Phase::CheckingLevel(_) => ("SETTING MIC LEVEL".to_string(), theme::NEAR),
                     Phase::MeasuringRoom => ("MEASURING ROOM — STAY QUIET".to_string(), theme::NEAR),
                     Phase::Listening => ("LISTENING".to_string(), theme::GOOD),
                     Phase::Failed(_) => ("NO MICROPHONE".to_string(), theme::OFF),
                 };
                 pill(ui, &text, colors);
+                if self.last_clip.is_some_and(|t| self.now - t < CLIP_HOLD_S) {
+                    ui.add_space(6.0);
+                    pill(ui, "TOO LOUD — CLIPPING", theme::OFF);
+                }
                 if let Some(i) = self.engine.input() {
                     ui.add_space(8.0);
                     ui.label(egui::RichText::new(&i.description).color(theme::MUTED));
@@ -144,41 +180,103 @@ impl VocalCoachApp {
         });
     }
 
-    fn footer(&self, ui: &mut egui::Ui) -> bool {
-        let mut remeasure = false;
+    fn footer(&self, ui: &mut egui::Ui) -> Option<Command> {
+        let mut command = None;
         ui.horizontal(|ui| {
             let mut parts = Vec::new();
+            if let Some(v) = self.mic_volume {
+                parts.push(format!("mic {:.0}%", v * 100.0));
+            }
             if let Some(r) = &self.room {
-                parts.push(format!("floor {:.1} dBFS", r.cleaned_floor_dbfs));
-                parts.push(format!("gate {:.1} dBFS", r.gate_dbfs()));
-                parts.push(match r.hum {
-                    Some(h) => format!("hum {:.0} Hz removed", h.mains_hz),
-                    None => "no hum".into(),
-                });
+                parts.push(format!("floor {:.0} · gate {:.0} dBFS", r.cleaned_floor_dbfs, r.gate_dbfs()));
+                if let Some(h) = r.hum {
+                    parts.push(format!("{:.0} Hz hum removed", h.mains_hz));
+                }
             }
             if let Some(s) = self.engine.stats() {
-                parts.push(format!(
-                    "buffer {}",
-                    self.engine.buffer_frames().map_or("default".to_string(), |b| b.to_string())
-                ));
-                parts.push(format!("input latency {:.1} ms", s.reported_latency_us as f64 / 1000.0));
+                parts.push(format!("latency {:.0} ms", s.reported_latency_us as f64 / 1000.0));
                 parts.push(format!("dropouts {}", s.dropped_samples + s.stream_errors));
             }
             ui.label(egui::RichText::new(parts.join("  ·  ")).font(theme::mono(12.0)).color(theme::MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let enabled = self.phase == Phase::Listening;
-                if ui
-                    .add_enabled(
-                        enabled,
-                        egui::Button::new(egui::RichText::new("Measure room again").color(theme::SURFACE)),
-                    )
-                    .clicked()
-                {
-                    remeasure = true;
+                if ui.add_enabled(enabled, primary_button("Measure room again")).clicked() {
+                    command = Some(Command::MeasureRoom);
+                }
+                if ui.add_enabled(enabled, primary_button("Set mic level")).clicked() {
+                    command = Some(Command::CheckLevel);
                 }
             });
         });
-        remeasure
+        command
+    }
+
+    /// The level check screen, in place of the pitch lane.
+    fn level_panel(&self, ui: &mut egui::Ui) -> Option<Command> {
+        let mut command = None;
+        let (title, body, big): (&str, String, Option<String>) = match &self.phase {
+            Phase::NeedsLevel => (
+                "Set the mic level",
+                "First time with this microphone. Sing a long, loud “ah” for four seconds — as loud as \
+                 you would ever sing while practicing, like calling to a friend across a big hall. The \
+                 app sets the mic so your loudest singing never distorts and soft singing still \
+                 registers, and remembers it for this mic."
+                    .into(),
+                None,
+            ),
+            Phase::CheckingLevel(LevelStep::GetReady { round, left_s }) => (
+                "Get ready",
+                if *round == 1 {
+                    "Take a breath. When the count ends, sing a long, loud “ah”.".into()
+                } else {
+                    format!("Once more at the new level (round {round} of {MAX_ROUNDS}). Same loud “ah”.")
+                },
+                Some(format!("{}", left_s.ceil().max(1.0))),
+            ),
+            Phase::CheckingLevel(LevelStep::Singing { round, left_s }) => (
+                "Sing loud: “ahhh…”",
+                format!("Keep going until the count ends. Round {round} of {MAX_ROUNDS}."),
+                Some(format!("{}", left_s.ceil().max(1.0))),
+            ),
+            Phase::CheckingLevel(LevelStep::Adjusting { .. }) => {
+                ("Adjusting the mic…", "You can rest for a moment.".into(), None)
+            }
+            _ => return None,
+        };
+        ui.add_space((ui.available_height() * 0.18).max(0.0));
+        ui.vertical_centered(|ui| {
+            ui.set_max_width(560.0);
+            theme::card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.vertical_centered(|ui| {
+                    ui.label(egui::RichText::new(title).font(theme::bold(28.0)).color(theme::TEXT));
+                    ui.add_space(10.0);
+                    ui.label(egui::RichText::new(body).font(theme::font(16.0)).color(theme::MUTED));
+                    if let Some(n) = big {
+                        ui.add_space(8.0);
+                        ui.label(egui::RichText::new(n).font(theme::bold(88.0)).color(theme::TEXT));
+                    }
+                    if self.phase == Phase::NeedsLevel {
+                        ui.add_space(18.0);
+                        ui.horizontal(|ui| {
+                            // Center the two buttons.
+                            ui.add_space((ui.available_width() - 250.0).max(0.0) / 2.0);
+                            if ui.add(primary_button("Start").min_size(Vec2::new(120.0, 34.0))).clicked() {
+                                command = Some(Command::CheckLevel);
+                            }
+                            ui.add_space(10.0);
+                            if ui
+                                .add(secondary_button("Skip for now").min_size(Vec2::new(120.0, 34.0)))
+                                .clicked()
+                            {
+                                command = Some(Command::SkipLevel);
+                            }
+                        });
+                    }
+                });
+            });
+        });
+        command
     }
 }
 
@@ -188,11 +286,11 @@ impl eframe::App for VocalCoachApp {
         let bar = egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin::symmetric(24, 14));
 
         egui::Panel::top("top").frame(bar).show_separator_line(false).show(ui, |ui| self.top_bar(ui));
-        let mut remeasure = false;
+        let mut command = None;
         egui::Panel::bottom("footer")
             .frame(bar)
             .show_separator_line(false)
-            .show(ui, |ui| remeasure = self.footer(ui));
+            .show(ui, |ui| command = self.footer(ui));
         egui::Panel::right("readout")
             .exact_size(300.0)
             .resizable(false)
@@ -211,6 +309,14 @@ impl eframe::App for VocalCoachApp {
                     banner(ui, msg, theme::OFF);
                     return;
                 }
+                if matches!(self.phase, Phase::NeedsLevel | Phase::CheckingLevel(_)) {
+                    command = command.or(self.level_panel(ui));
+                    return;
+                }
+                if let Some(n) = self.level_note.as_ref().filter(|n| n.expires.is_none_or(|t| Instant::now() < t)) {
+                    banner(ui, &n.text, n.colors);
+                    ui.add_space(10.0);
+                }
                 if let Some(r) = self.room.filter(|r| !r.is_steady()) {
                     banner(
                         ui,
@@ -224,8 +330,8 @@ impl eframe::App for VocalCoachApp {
                 }
                 self.lane.show(ui, &self.history, self.now);
             });
-        if remeasure {
-            self.engine.request_remeasure();
+        if let Some(c) = command {
+            self.engine.send(c);
         }
         // Keep animating smoothly while listening; otherwise only on events.
         if self.phase == Phase::Listening {
@@ -234,7 +340,71 @@ impl eframe::App for VocalCoachApp {
     }
 }
 
-fn pill(ui: &mut egui::Ui, text: &str, (fg, bg): (Color32, Color32)) {
+fn primary_button(text: &str) -> egui::Button<'_> {
+    egui::Button::new(egui::RichText::new(text).color(theme::SURFACE))
+}
+
+fn secondary_button(text: &str) -> egui::Button<'_> {
+    egui::Button::new(egui::RichText::new(text).color(theme::TEXT))
+        .fill(theme::SURFACE)
+        .stroke(Stroke::new(1.0, theme::BORDER))
+}
+
+/// Plain-language message for a finished level check.
+fn level_note(r: &LevelResult) -> LevelNote {
+    let pct = |v: Option<f32>| v.map_or("?".to_string(), |v| format!("{:.0}%", v * 100.0));
+    let peak = r.take.map_or(String::new(), |t| format!("{:.0} dBFS", t.peak_dbfs));
+    let (text, colors, expires) = match &r.outcome {
+        LevelOutcome::Set => (
+            format!(
+                "Mic level set to {}. Your loudest singing peaks at {peak}, with room to spare.",
+                pct(r.after)
+            ),
+            theme::GOOD,
+            Some(Instant::now() + NOTE_HOLD),
+        ),
+        LevelOutcome::AtMaximum => (
+            format!(
+                "The mic is at its highest level and your loud singing only reaches {peak}. Sit closer to \
+                 the laptop or sing out more, then set the level again."
+            ),
+            theme::NEAR,
+            None,
+        ),
+        LevelOutcome::AtMinimum => (
+            "Even at the lowest mic level your voice distorts. Move further from the laptop, then set the \
+             level again."
+                .to_string(),
+            theme::NEAR,
+            None,
+        ),
+        LevelOutcome::NotVerified => (
+            format!(
+                "Mic level changed to {}, but there was no round left to confirm it. Set the level again to \
+                 check.",
+                pct(r.after)
+            ),
+            theme::NEAR,
+            None,
+        ),
+        LevelOutcome::NoVoice => (
+            format!(
+                "No singing was heard, so the mic level stayed at {}. Try again with a long, loud “ah”.",
+                pct(r.after)
+            ),
+            theme::NEAR,
+            None,
+        ),
+        LevelOutcome::Unavailable(e) => (
+            format!("Could not change the mic volume ({e}). Set it by hand in the system sound settings."),
+            theme::OFF,
+            None,
+        ),
+    };
+    LevelNote { text, colors, expires }
+}
+
+fn pill(ui: &mut egui::Ui, text: &str, (fg, bg): Colors) {
     egui::Frame::new()
         .fill(bg)
         .corner_radius(CornerRadius::same(255))
@@ -242,7 +412,7 @@ fn pill(ui: &mut egui::Ui, text: &str, (fg, bg): (Color32, Color32)) {
         .show(ui, |ui| ui.label(egui::RichText::new(text).font(theme::bold(11.0)).color(fg)));
 }
 
-fn banner(ui: &mut egui::Ui, text: &str, (fg, bg): (Color32, Color32)) {
+fn banner(ui: &mut egui::Ui, text: &str, (fg, bg): Colors) {
     egui::Frame::new().fill(bg).corner_radius(theme::RADIUS).inner_margin(14).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(egui::RichText::new(text).color(fg));

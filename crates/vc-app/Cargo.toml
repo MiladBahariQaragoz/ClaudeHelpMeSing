@@ -17,6 +17,8 @@ vc-core.workspace = true
 vc-audio.workspace = true
 vc-dsp.workspace = true
 eframe = "0.37"
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.3"
 
 [lints]
 workspace = true
