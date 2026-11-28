@@ -13,6 +13,7 @@ fn main() -> eframe::Result {
     // `--out <text>` picks the speakers or headphones; otherwise the system default output.
     // `--set-level` starts with a mic level check even if a level is saved for this mic.
     // `--drill pitch-match` starts pitch matching as soon as the mic is ready.
+    // `--camera <text>` picks a webcam by name (or `/dev/videoN`); `--camera off` runs without one.
     let args: Vec<String> = std::env::args().collect();
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned());
     let opts = engine::StartOptions {
@@ -20,6 +21,7 @@ fn main() -> eframe::Result {
         out: value("--out"),
         check_level: args.iter().any(|a| a == "--set-level"),
         drill: value("--drill"),
+        camera: value("--camera"),
     };
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()

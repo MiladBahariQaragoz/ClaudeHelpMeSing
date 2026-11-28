@@ -110,6 +110,9 @@ pub enum Event {
     Frames {
         frames: Vec<Frame>,
         now: f64,
+        /// When the sample at `now` was captured, `CLOCK_MONOTONIC` nanoseconds: places camera
+        /// frames on the session clock.
+        now_ns: Option<u128>,
         clipped: bool,
     },
 }
@@ -134,6 +137,8 @@ pub struct StartOptions {
     pub check_level: bool,
     /// Start this drill as soon as the mic is ready (only "pitch-match" so far).
     pub drill: Option<String>,
+    /// Webcam name to match, or "off"; otherwise the first webcam.
+    pub camera: Option<String>,
 }
 
 pub struct Engine {
@@ -483,7 +488,8 @@ impl Worker {
                 })
                 .collect();
             let now = self.sample_index() as f64 / sr;
-            self.send(Event::Frames { frames, now, clipped: std::mem::take(&mut clipped) });
+            let now_ns = self.reader.timeline().ns_at(self.sample_index());
+            self.send(Event::Frames { frames, now, now_ns, clipped: std::mem::take(&mut clipped) });
         }
     }
 }

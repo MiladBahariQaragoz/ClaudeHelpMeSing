@@ -19,6 +19,7 @@ vc-audio = { path = "crates/vc-audio" }
 vc-synth = { path = "crates/vc-synth" }
 vc-drills = { path = "crates/vc-drills" }
 vc-log = { path = "crates/vc-log" }
+vc-vision = { path = "crates/vc-vision" }
 proptest = "1"
 
 [workspace.lints.rust]

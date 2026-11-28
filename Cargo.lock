@@ -4757,6 +4757,7 @@ dependencies = [
  "vc-dsp",
  "vc-log",
  "vc-synth",
+ "vc-vision",
 ]
 
 [[package]]
