@@ -211,17 +211,17 @@ check. Spikes S1–S5 come first and may change the tasks below.
 
 | Task | Work | Done when |
 |---|---|---|
-| P1-04 | `vc-audio` capture: device list, open default input at 48 kHz, ring buffer to analysis thread | 10-minute capture with no dropouts (logged xruns = 0) |
-| P1-05 | `vc-dsp` pitch: `PitchTracker` trait, pYIN implementation from `pitch-core`, loudness (dBFS), voicing | Synthetic tests: sine/saw/vibrato 70–1,100 Hz within ±5 cents when voiced; silence and noise marked unvoiced |
+| P1-04 | `vc-audio` capture via `cpal`'s **native PipeWire host**: device list by node name, explicit mic choice (default: built-in analog mic), **never follow a default that switches to a Bluetooth headset mic**, warn on Bluetooth or ≤16 kHz input; request 256–512-frame buffers; ring buffer to analysis thread | 10-minute capture with no dropouts; the chosen node name is shown and logged |
+| P1-05 | `vc-dsp` pitch: `PitchTracker` trait; **own McLeod (MPM) implementation for live use** (2048 window, 10 ms hop) with an **octave-error check** (autocorrelation at twice the lag, odd-harmonic energy, continuity) and a **noise-floor-relative loudness gate**; pYIN from `pitch-core` for the logged track after each take; loudness (dBFS), voicing | S2 synthetic suite passes (±5 cents, no false voicing on fan/room noise), plus a new dominant-2nd-harmonic case with no octave errors; on local real recordings, agreement with pYIN ≥95% including the siren |
 | P1-06 | `vc-app` first window: live scrolling pitch lane (note grid, current note + cents), input meter | Singing shows a stable line; CPU under 15% of one core on the laptop |
-| P1-07 | Setup check: noise floor (5 s silence), input level guidance ("too quiet / good / clipping") | Values shown and stored in setup state |
+| P1-07 | Setup check: noise floor (5 s silence) and a loud-singing test; **the app sets the PipeWire source volume itself** so peaks land near −6 dBFS, then keeps it fixed for the session (no automatic gain control); clipping warning | Volume, floor and peak stored in session.json; no clipping on a loud test phrase at the chosen gain |
 
 ### Milestone M2 — first drill
 
 | Task | Work | Done when |
 |---|---|---|
 | P1-08 | `vc-synth` reference tones (piano-like additive, harmonic-rich for weak laptop bass) + playback via `cpal`; choose FLAC encoder | A2–C6 tones audible on laptop speakers; no clicks at start/end |
-| P1-09 | Output latency calibration: speaker click → mic detection; AirPods: tap-along fallback | Repeated runs agree within ±5 ms on speakers |
+| P1-09 | Output latency: use the backend's reported playback/capture timestamps (S1: speakers 4.4 ms acoustic delay, stable); **re-read Bluetooth latency every session** (it changed from 166 to 235 ms between connections); optional tap-along calibration for timing drills | Speaker timing within ±5 ms of a click test; Bluetooth latency logged per session |
 | P1-10 | `vc-dsp` note segmentation: onset/offset, glide vs. stable part, per-note cents error and steadiness | Fixture tests with scooped and gliding notes: glides excluded from note score |
 | P1-11 | `vc-drills` engine: drill definitions from `data/drills/*.toml`, call-and-response state machine (listen → gap → sing → result), staged tolerance (±50/±30/±20/±15) | Unit tests drive a drill with synthetic audio frames to a correct score |
 | P1-12 | Pitch-matching drill (seen and blind variants) in the app, take result card with score + one cue | I can do 10 takes; blind variant hides the line until the result |
@@ -239,9 +239,9 @@ check. Spikes S1–S5 come first and may change the tasks below.
 
 | Task | Work | Done when |
 |---|---|---|
-| P1-17 | `vc-vision` capture thread with `nokhwa`; camera optional and hot-pluggable | App runs with camera unplugged; camera frames time-stamped on the session clock |
-| P1-18 | Face detector + landmark model via `ort` (models from S5, fetched by `vcoach models fetch` with SHA-256 check) | ≥20 fps on the laptop; face-lost state handled |
-| P1-19 | Face metrics: mouth-open ratio, jaw drop, lip width, brow raise, eye squint, lip-corner pull, head pitch/yaw; normalized by face size | Recorded test clips: closed → wide "ah" gives a monotonic rise; brow raise detects deliberate raises |
+| P1-17 | `vc-vision` capture thread with `nokhwa` (needs `clang`, now installed; fallback: a small V4L2/ffmpeg reader as in spike S3); camera optional and hot-pluggable | App runs with camera unplugged; 30 fps at 640×480 MJPEG; frames time-stamped on the session clock |
+| P1-18 | Face detector + landmark model + **blendshape model** via `ort` with **telemetry disabled** (models from S5, fetched by `vcoach models fetch` with SHA-256 check); port the S3 pipeline (anchors, rotated crop) | ≥25 fps on the laptop (S3: 30 fps, camera-limited); face-lost state handled |
+| P1-19 | Face metrics normalized by eye-corner distance: **mouth opening (primary)**, lip width, eye squint, lip-corner pull, **head pitch/roll/yaw** (catches chin lift), brows from **blendshapes** (landmark distance was too weak in S3: +11%), jaw drop as secondary (not monotonic in S3) | Guided check as in S3: mouth opening monotonic; brows-up and squint each change their metric by ≥30% from neutral |
 | P1-20 | Neutral calibration (3 s relaxed face) + framing/lighting check | Values near 0 at rest after calibration; warnings for dark or off-center face |
 | P1-21 | UI: small camera preview (optional), face meters next to the pitch lane; per-take "face vs. pitch" summary (correlation of brow raise and mouth opening with pitch) | Visible during drills; summary in take JSON; face.csv written |
 
@@ -329,7 +329,20 @@ randomization and analysis in the skill.
 Pitch discrimination staircase, interval and melody sing-back, interval identification, drone
 intonation, scale degrees, chord quality; spaced repetition per item; "imagine first" variant.
 
-## 10. Decisions for phase 1 (2026-11-28)
+## 10. Spike outcomes (2026-11-28)
+
+All five spikes are done; details in `docs/spikes/`.
+
+| Spike | Outcome | Plan change |
+|---|---|---|
+| S1 audio | Stable through PipeWire (0 errors, 0 drops); speaker timing 4.4 ms and trustworthy; Bluetooth latency reported but changes per connection; AirPods silently took over the default input once | Native PipeWire host, explicit mic by node name, Bluetooth-input warning (P1-04); per-session Bluetooth latency (P1-09) |
+| S2 pitch | McLeod best for live use on synthetic voices; on real voice it makes octave-up errors when the 2nd harmonic dominates | Own MPM + octave check + relative gate; pYIN for logged tracks (P1-05) |
+| S3 camera | 30 fps, face found 100%, mouth opening monotonic; brows weak via landmarks; jaw drop not monotonic | Blendshapes for brows, head pitch for chin lift, mouth opening as primary (P1-18, P1-19) |
+| S4 leak | Speaker tones as loud as the voice in the mic | Call-and-response stays the default; sing-along only with headphones (echo canceller in phase 4) |
+| S5 licenses | Apache-2.0 MediaPipe ONNX files pinned with hashes | `vcoach models fetch` uses the pinned list |
+| Gain | 27% too quiet, 100% clips, 50% close | App sets and fixes the mic gain in setup (P1-07) |
+
+## 11. Decisions for phase 1 (2026-11-28)
 
 - App name in the UI: "Vocal Coach" for now (repo is `ClaudeHelpMeSing`); CLI stays `vcoach`.
 - License: dual MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`), the Rust ecosystem convention.

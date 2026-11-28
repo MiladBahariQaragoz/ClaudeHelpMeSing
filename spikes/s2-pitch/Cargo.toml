@@ -1,0 +1,8 @@
+[package]
+name = "s2-pitch"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+pitch-core = "0.1"
+pitch-detection = "0.3"
