@@ -239,7 +239,7 @@ check. Spikes S1–S5 come first and may change the tasks below.
 
 | Task | Work | Done when |
 |---|---|---|
-| P1-17 | `vc-vision` capture thread with `nokhwa` (needs `clang`, now installed; fallback: a small V4L2/ffmpeg reader as in spike S3); camera optional and hot-pluggable | App runs with camera unplugged; 30 fps at 640×480 MJPEG; frames time-stamped on the session clock |
+| P1-17 | `vc-vision` capture thread with `nokhwa` (needs `clang`, now installed; fallback: a small V4L2/ffmpeg reader as in spike S3); camera optional and hot-pluggable | App runs with camera unplugged; 30 fps at 640×480 MJPEG; frames time-stamped on the session clock |  *Done:* `vc-vision::camera` with the `v4l` crate instead of `nokhwa` (section 11): MJPEG 640×480 at 30 fps decoded by `zune-jpeg` on a camera thread, newest frame only; the driver's capture timestamp is on the audio clock (`CLOCK_MONOTONIC`), and `session_time` places frames on the session clock (frames reach the app 31–34 ms after capture, steady); the thread looks for a camera every second and reopens after a failure (verified: busy camera picked up within a second of being freed); `--camera <name>` / `--camera off`; top bar shows the camera, footer its fps and delay; `devices.camera` logged; `camera_check` example; the JPEG decoder is optimized in debug builds too (70 ms → 4 ms per frame)
 | P1-18 | Face detector + landmark model + **blendshape model** via `ort` with **telemetry disabled** (models from S5, fetched by `vcoach models fetch` with SHA-256 check); port the S3 pipeline (anchors, rotated crop) | ≥25 fps on the laptop (S3: 30 fps, camera-limited); face-lost state handled |
 | P1-19 | Face metrics normalized by eye-corner distance: **mouth opening (primary)**, lip width, eye squint, lip-corner pull, **head pitch/roll/yaw** (catches chin lift), brows from **blendshapes** (landmark distance was too weak in S3: +11%), jaw drop as secondary (not monotonic in S3) | Guided check as in S3: mouth opening monotonic; brows-up and squint each change their metric by ≥30% from neutral |
 | P1-20 | Neutral calibration (3 s relaxed face) + framing/lighting check | Values near 0 at rest after calibration; warnings for dark or off-center face |
@@ -362,6 +362,10 @@ All five spikes are done; details in `docs/spikes/`.
   timing drills. Laptop speakers: trust the timestamps (+4.4 ms acoustic). Bluetooth: the reported
   delay is too low by 50–70 ms and changes per stream, so timing drills must run the click test (if
   the mic can hear the output) or a tap-along calibration at the start of the session.
+- Camera capture (P1-17): the `v4l` crate (V4L2) instead of `nokhwa`, because `nokhwa` does not
+  hand out the driver's per-frame capture timestamps, and those share the audio clock, which lines
+  face and pitch up to the millisecond. It also avoids `nokhwa`'s C JPEG library; `zune-jpeg` (pure
+  Rust) decodes a 640×480 frame in about 1 ms (release). Linux only, like the rest of phase 1.
 - No session start form (2026-11-28): the app does not ask about sleep, water, voice use, illness or
   energy before a session. The `context` key and its index columns were removed. Without that
   context, the coach separates real change from a bad day by the personal noise band alone.
