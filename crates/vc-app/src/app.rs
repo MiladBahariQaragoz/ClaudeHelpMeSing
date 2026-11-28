@@ -54,6 +54,9 @@ pub struct VocalCoachApp {
     drill: DrillView,
     /// Drill to start once listening (`--drill`).
     autostart: Option<String>,
+    /// Phonation time in the singing windows of this session's takes (the logged
+    /// `phonation_seconds`), seconds.
+    sung_s: f64,
     /// Session log; declared after `engine` so the engine (and its audio feed) stops first.
     log: Option<SessionLogger>,
 }
@@ -97,6 +100,7 @@ impl VocalCoachApp {
             level_note: None,
             drill: DrillView::new(),
             autostart: opts.drill.clone(),
+            sung_s: 0.0,
             log,
         }
     }
@@ -173,6 +177,12 @@ impl VocalCoachApp {
     /// Logs the devices once both are known, and every finished take.
     fn log_takes(&mut self) {
         let output = self.drill.drain_output();
+        for o in &output {
+            if let DrillOutput::Take(t) = o {
+                // Rounded per take like the session file, so the two always agree.
+                self.sung_s = round(self.sung_s + round(f64::from(t.result.voiced_s), 2), 2);
+            }
+        }
         let Some(log) = &mut self.log else { return };
         if !log.devices_logged && self.phase == Phase::Listening {
             log.devices_logged = true;
@@ -313,6 +323,15 @@ impl VocalCoachApp {
             let enabled = self.phase == Phase::Listening && self.clock_live;
             if ui.add_enabled(enabled, theme::primary_button("Pitch matching")).clicked() {
                 self.drill.open();
+            }
+            if self.sung_s > 0.0 {
+                ui.add_space(10.0);
+                let s = self.sung_s.round() as u64;
+                ui.label(
+                    egui::RichText::new(format!("Sung this session  {}:{:02}", s / 60, s % 60))
+                        .font(theme::mono(13.0))
+                        .color(theme::MUTED),
+                );
             }
         });
     }
