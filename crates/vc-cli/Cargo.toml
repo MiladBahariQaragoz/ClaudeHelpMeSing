@@ -1,0 +1,18 @@
+[package]
+name = "vc-cli"
+description = "vcoach: command-line access to Vocal Coach logs, digests and plans."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "vcoach"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true
