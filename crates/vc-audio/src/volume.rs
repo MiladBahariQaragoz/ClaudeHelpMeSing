@@ -37,7 +37,8 @@ pub fn set_source_volume(node: &str, fraction: f32) -> Result<(), AudioError> {
     Ok(())
 }
 
-fn pactl(args: &[&str]) -> Result<String, AudioError> {
+/// Runs `pactl` (PipeWire's PulseAudio interface) with a fixed locale and returns its output.
+pub(crate) fn pactl(args: &[&str]) -> Result<String, AudioError> {
     let out = Command::new("pactl")
         .args(args)
         .env("LC_ALL", "C")

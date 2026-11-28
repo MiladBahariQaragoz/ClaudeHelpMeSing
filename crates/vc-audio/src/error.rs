@@ -7,7 +7,9 @@ pub enum AudioError {
     HostUnavailable(String),
     /// No usable microphone was found (Bluetooth inputs are not chosen automatically).
     NoSuitableInput,
-    /// No input matched the requested name.
+    /// No playback device was found.
+    NoSuitableOutput,
+    /// No device matched the requested name.
     NoMatch(String),
     /// Building or starting a stream failed.
     Stream(String),
@@ -23,7 +25,8 @@ impl fmt::Display for AudioError {
                 f,
                 "no built-in or wired microphone found (Bluetooth headset mics are only used when chosen by name)"
             ),
-            Self::NoMatch(w) => write!(f, "no microphone matches {w:?}"),
+            Self::NoSuitableOutput => write!(f, "no speakers or headphones found"),
+            Self::NoMatch(w) => write!(f, "no audio device matches {w:?}"),
             Self::Stream(e) => write!(f, "audio stream failed: {e}"),
             Self::Volume(e) => write!(f, "microphone volume: {e}"),
         }

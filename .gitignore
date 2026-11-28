@@ -28,3 +28,6 @@ models/
 .DS_Store
 .idea/
 .vscode/
+
+# Local code-graph cache (graphify)
+graphify-out/

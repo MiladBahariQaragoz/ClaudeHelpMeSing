@@ -10,5 +10,9 @@ publish = false
 
 [dependencies]
 
+[dev-dependencies]
+vc-core.workspace = true
+vc-dsp.workspace = true
+
 [lints]
 workspace = true

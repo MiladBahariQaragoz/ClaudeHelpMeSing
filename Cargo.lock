@@ -4413,6 +4413,7 @@ dependencies = [
  "rtrb",
  "vc-core",
  "vc-dsp",
+ "vc-synth",
 ]
 
 [[package]]
@@ -4446,6 +4447,10 @@ version = "0.1.0"
 [[package]]
 name = "vc-synth"
 version = "0.1.0"
+dependencies = [
+ "vc-core",
+ "vc-dsp",
+]
 
 [[package]]
 name = "vc-vision"

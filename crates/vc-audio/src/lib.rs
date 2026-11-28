@@ -8,12 +8,18 @@
 //! - The audio callback only copies samples into a lock-free ring buffer.
 //! - A fixed system mic volume either clipped loud singing or buried soft singing in noise, so the
 //!   app sets the volume itself from a loud test take ([`volume`]).
+//! - Playback mixes pre-rendered sounds in the callback without allocating or locking
+//!   ([`playback`]).
 
 pub mod capture;
 pub mod devices;
 mod error;
+pub mod playback;
 pub mod volume;
 
 pub use capture::{Capture, CaptureConfig, CaptureReader, CaptureStats, ChunkTime};
-pub use devices::{InputInfo, list_inputs, select_input};
+pub use devices::{
+    InputInfo, OutputInfo, list_inputs, list_outputs, select_input, select_output, system_default_output,
+};
 pub use error::AudioError;
+pub use playback::{PlaybackConfig, PlaybackStats, Player, Sound};

@@ -221,7 +221,7 @@ check. Spikes S1–S5 come first and may change the tasks below.
 
 | Task | Work | Done when |
 |---|---|---|
-| P1-08 | `vc-synth` reference tones (piano-like additive, harmonic-rich for weak laptop bass) + playback via `cpal`; choose FLAC encoder | A2–C6 tones audible on laptop speakers; no clicks at start/end |
+| P1-08 | `vc-synth` reference tones (piano-like additive, harmonic-rich for weak laptop bass) + playback via `cpal`; choose FLAC encoder | A2–C6 tones audible on laptop speakers; no clicks at start/end. *Done:* strictly harmonic tones (no piano stretch, so the reference is never sharp) with a laptop voicing that thins partials below 220 Hz; all 40 notes track within 3 cents in tests, and through laptop speakers → mic within 1 cent (`play_tones --verify`); raised-cosine attack/release, 10 ms fade on stop; output follows the system default sink, resolved to a fixed node at start; FLAC: `flacenc` (see section 11) |
 | P1-09 | Output latency: use the backend's reported playback/capture timestamps (S1: speakers 4.4 ms acoustic delay, stable); **re-read Bluetooth latency every session** (it changed from 166 to 235 ms between connections); optional tap-along calibration for timing drills | Speaker timing within ±5 ms of a click test; Bluetooth latency logged per session |
 | P1-10 | `vc-dsp` note segmentation: onset/offset, glide vs. stable part, per-note cents error and steadiness | Fixture tests with scooped and gliding notes: glides excluded from note score |
 | P1-11 | `vc-drills` engine: drill definitions from `data/drills/*.toml`, call-and-response state machine (listen → gap → sing → result), staged tolerance (±50/±30/±20/±15) | Unit tests drive a drill with synthetic audio frames to a correct score |
@@ -352,3 +352,16 @@ All five spikes are done; details in `docs/spikes/`.
 - Mic level (P1-07): the app leaves the system mic volume at the level it chose instead of restoring
   the old one on exit (a restore would be skipped on Ctrl-C or a crash, so it could not be relied on).
   The level check runs on first use of a mic and on request, never silently in the background.
+- FLAC encoder (P1-08): `flacenc` 0.5 (pure Rust, Apache-2.0). 10 s of 48 kHz 24-bit mono encodes in
+  ~6 ms to ~60% of raw size. Its STREAMINFO reports the short last block as the minimum block size,
+  which makes libFLAC warn that the file is not seekable; set both block sizes to the encoder's block
+  size before writing (`stream_info_mut().set_block_sizes(bs, bs)`), after which `flac -t` passes.
+- Playback output (P1-08): the system default sink at session start (where the user expects sound),
+  opened by node name so the device and its delay stay known; `--out` overrides. Laptop speakers get
+  the laptop voicing; anything else gets full-range tones.
+
+## 12. Known issues
+
+| Found | Issue | Suspects (unverified) |
+|---|---|---|
+| 2026-11-28, user | Very low sung notes are not captured on the pitch lane | (1) `MpmConfig::fmin` is 60 Hz and the 2048-sample window holds only ~2.5 periods near that, so the NSDF peak is weak; (2) the laptop mic rolls off the bass, so the fundamental is faint; (3) low notes are softer and may fall under the voicing gate; (4) the bottom of the range often turns into vocal fry, which has no stable period; (5) `clarity_min` 0.6 may be too strict there. Next step: record a slow descending slide with `live_pitch`, compare against offline pYIN, and check which frames are dropped and why. |
