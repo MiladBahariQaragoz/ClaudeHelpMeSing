@@ -58,7 +58,6 @@ impl SessionLog {
                 app_version: app_version.to_string(),
                 devices: Devices::default(),
                 setup: Setup::default(),
-                context: None,
                 plan_id: None,
                 takes: Vec::new(),
                 phonation_seconds: 0.0,
@@ -72,7 +71,7 @@ impl SessionLog {
         &self.session
     }
 
-    /// Changes session-level data (devices, setup, context). Saved with the next take, or now if
+    /// Changes session-level data (devices, setup). Saved with the next take, or now if
     /// the folder exists.
     pub fn update(&mut self, f: impl FnOnce(&mut Session)) -> io::Result<()> {
         f(&mut self.session);

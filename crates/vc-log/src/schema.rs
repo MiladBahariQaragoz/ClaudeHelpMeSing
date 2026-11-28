@@ -22,8 +22,6 @@ pub struct Session {
     pub app_version: String,
     pub devices: Devices,
     pub setup: Setup,
-    /// The session start form (P1-15); `null` until it exists.
-    pub context: Option<Context>,
     /// Plan the session followed, if any.
     pub plan_id: Option<String>,
     pub takes: Vec<TakeSummary>,
@@ -83,17 +81,6 @@ pub struct Setup {
     /// Loudest peaks in the last level check, dBFS.
     pub loud_peak_dbfs: Option<f64>,
     pub neutral_face_recorded: Option<bool>,
-}
-
-/// Session start form (P1-15).
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Context {
-    pub sleep_hours: Option<f64>,
-    pub water: Option<String>,
-    pub voice_use_today: Option<String>,
-    pub illness: Option<bool>,
-    pub energy_0_10: Option<u8>,
-    pub note: String,
 }
 
 /// One take as listed in `session.json`; details are in its own file.

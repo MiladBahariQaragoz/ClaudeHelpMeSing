@@ -28,14 +28,6 @@ fn write_sessions(root: &Path) {
         });
         s.setup.noise_floor_dbfs = Some(-37.0);
         s.setup.room_steady = Some(false);
-        s.context = Some(Context {
-            sleep_hours: Some(6.5),
-            water: Some("some".into()),
-            voice_use_today: None,
-            illness: Some(false),
-            energy_0_10: Some(7),
-            note: "after work".into(),
-        });
     })
     .unwrap();
     log.write_take(take(1), None).unwrap();
@@ -91,7 +83,7 @@ fn row(
             .iter()
             .enumerate()
             .map(|(i, n)| {
-                let bool_column = n.ends_with("bluetooth") || n == "room_steady" || n == "illness";
+                let bool_column = n.ends_with("bluetooth") || n == "room_steady";
                 (n.clone(), as_json(r.get(i).unwrap(), bool_column))
             })
             .collect())
@@ -147,8 +139,7 @@ fn index_rows_match_the_json_files() {
 
         // Session columns against the JSON keys they come from.
         let devices = &json["devices"];
-        let context = &json["context"];
-        let pairs: [(&str, &Value); 24] = [
+        let pairs: [(&str, &Value); 18] = [
             ("folder", &Value::from(dir.file_name().unwrap().to_str().unwrap())),
             ("started_at", &json["started_at"]),
             ("ended_at", &json["ended_at"]),
@@ -164,12 +155,6 @@ fn index_rows_match_the_json_files() {
             ("gate_dbfs", &json["setup"]["gate_dbfs"]),
             ("room_steady", &json["setup"]["room_steady"]),
             ("mic_volume", &json["setup"]["mic_volume"]),
-            ("sleep_hours", &context["sleep_hours"]),
-            ("water", &context["water"]),
-            ("voice_use_today", &context["voice_use_today"]),
-            ("illness", &context["illness"]),
-            ("energy_0_10", &context["energy_0_10"]),
-            ("context_note", &context["note"]),
             ("plan_id", &json["plan_id"]),
             ("take_count", &Value::from(json["takes"].as_array().unwrap().len())),
             ("phonation_seconds", &json["phonation_seconds"]),
