@@ -8,5 +8,6 @@ pub mod level;
 pub mod pitch;
 pub mod setup;
 pub mod testsignals;
+pub mod timing;
 
 pub use pitch::{PitchFrame, PitchTracker};
