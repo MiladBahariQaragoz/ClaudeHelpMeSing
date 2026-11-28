@@ -14,39 +14,31 @@ part of the main workspace build. Results live in `docs/spikes/`.
 Nothing in these spikes uploads anything. Recordings from `s1-audio sing` are saved under
 `~/.local/share/vocal-coach/spike-recordings/` and are never committed. Camera frames are never saved.
 
-## How to run the pending parts (about 15 minutes)
+## How to run the pending parts (about 10 minutes)
 
-Build once:
-
-```bash
-cd spikes/s1-audio && cargo build --release
-cd ../s3-face && ./fetch-models.sh && cargo build --release
-```
-
-**Laptop speakers as output** (switch from the AirPods in the sound settings first):
+The audio tool uses the native PipeWire backend and always records from the laptop's built-in mic
+(never a Bluetooth headset mic). It prints the exact input and output at the start of every test.
+`--out <text>` picks the output by name; run `./target/release/s1-audio devices` to see the names.
 
 ```bash
-cd spikes/s1-audio
-./target/release/s1-audio duplex 600     # 10 min dropout test; you can do other things meanwhile
-./target/release/s1-audio latency        # 20 clicks; stay quiet
-./target/release/s1-audio tap 16         # press Enter on each click
-./target/release/s1-audio leak           # silent while tones play, then sing three notes back
-./target/release/s1-audio sing           # five short guided recordings
+cd ~/Github/vocal-coach/spikes/s1-audio
+cargo build --release
+
+# Laptop speakers (volume at your normal practice level)
+./target/release/s1-audio latency --out Built-in     # 20 clicks; stay quiet
+./target/release/s1-audio leak    --out Built-in     # silent during 3 tones, then sing each back
+./target/release/s1-audio sing    --out Built-in     # 5 short guided recordings
 ./target/release/s1-audio analyze ~/.local/share/vocal-coach/spike-recordings/*.wav
+
+# AirPods: tap test only (the difference from the speaker run is the Bluetooth delay)
+./target/release/s1-audio tap 16 --out AirPods
 ```
 
-**AirPods as output** (switch back):
+Camera (sit facing the laptop in normal light):
 
 ```bash
-./target/release/s1-audio tap 16         # the difference from the speaker run is the Bluetooth delay
-```
-
-**Camera** (sit in normal light, face the laptop):
-
-```bash
-cd spikes/s3-face
-./target/release/s3-face guided          # 7 faces, 4 s each: closed, small/medium/wide "ah", brows up, squint, relaxed
-./target/release/s3-face live 20         # optional: watch the numbers move
+cd ~/Github/vocal-coach/spikes/s3-face
+./target/release/s3-face guided
 ```
 
 Paste the outputs back into the chat.
