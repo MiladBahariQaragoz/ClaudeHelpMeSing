@@ -16,6 +16,8 @@ path = "src/main.rs"
 vc-core.workspace = true
 vc-audio.workspace = true
 vc-dsp.workspace = true
+vc-synth.workspace = true
+vc-drills.workspace = true
 eframe = "0.37"
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.2.3"

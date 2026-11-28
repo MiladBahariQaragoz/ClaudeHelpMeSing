@@ -4402,7 +4402,9 @@ dependencies = [
  "toml",
  "vc-audio",
  "vc-core",
+ "vc-drills",
  "vc-dsp",
+ "vc-synth",
 ]
 
 [[package]]

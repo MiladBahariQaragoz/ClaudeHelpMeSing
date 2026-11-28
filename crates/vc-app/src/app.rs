@@ -1,5 +1,7 @@
-//! The main window: top bar (app name, mic, status), pitch lane, note readout, input level, footer.
+//! The main window: top bar (app name, mic, status), pitch lane, note readout or drill card, input
+//! level, footer.
 
+use crate::drill::DrillView;
 use crate::engine::{
     Command, Engine, Event, Frame, LevelOutcome, LevelResult, LevelStep, MAX_ROUNDS, Phase, StartOptions,
 };
@@ -34,13 +36,20 @@ pub struct VocalCoachApp {
     phase: Phase,
     room: Option<SilenceReport>,
     history: VecDeque<Frame>,
+    /// Capture time of the newest frame, seconds, and when it arrived.
     now: f64,
+    now_at: Instant,
+    /// Frames have arrived since listening started (the clock is live).
+    clock_live: bool,
     lane: PitchLane,
     last_voiced: Option<(f64, f32)>,
     level_dbfs: f32,
     mic_volume: Option<f32>,
     last_clip: Option<f64>,
     level_note: Option<LevelNote>,
+    drill: DrillView,
+    /// Drill to start once listening (`--drill`).
+    autostart: Option<String>,
 }
 
 impl VocalCoachApp {
@@ -52,12 +61,16 @@ impl VocalCoachApp {
             room: None,
             history: VecDeque::new(),
             now: 0.0,
+            now_at: Instant::now(),
+            clock_live: false,
             lane: PitchLane::default(),
             last_voiced: None,
             level_dbfs: METER_MIN_DB,
             mic_volume: None,
             last_clip: None,
             level_note: None,
+            drill: DrillView::new(),
+            autostart: opts.drill.clone(),
         }
     }
 
@@ -73,6 +86,9 @@ impl VocalCoachApp {
                     if matches!(p, Phase::CheckingLevel(_)) {
                         self.level_note = None;
                     }
+                    if p != Phase::Listening {
+                        self.clock_live = false;
+                    }
                     self.phase = p;
                 }
                 Event::Room(r) => self.room = Some(r),
@@ -81,11 +97,17 @@ impl VocalCoachApp {
                 Event::Input(db) => self.level_dbfs = db,
                 Event::Frames { frames, now, clipped } => {
                     self.now = now;
+                    self.now_at = Instant::now();
+                    self.clock_live = self.phase == Phase::Listening;
                     if clipped {
                         self.last_clip = Some(now);
                     }
+                    self.drill.feed(&frames);
+                    // The reference tone heard through the mic is not the singer's line.
+                    let hide = self.drill.hides_frames();
                     for f in frames {
                         self.level_dbfs = f.level_dbfs;
+                        let f = if hide { Frame { f0_hz: None, ..f } } else { f };
                         if let Some(hz) = f.f0_hz {
                             self.last_voiced = Some((f.t, hz));
                         }
@@ -111,10 +133,10 @@ impl VocalCoachApp {
                     Phase::Listening => ("LISTENING".to_string(), theme::GOOD),
                     Phase::Failed(_) => ("NO MICROPHONE".to_string(), theme::OFF),
                 };
-                pill(ui, &text, colors);
+                theme::pill(ui, &text, colors);
                 if self.last_clip.is_some_and(|t| self.now - t < CLIP_HOLD_S) {
                     ui.add_space(6.0);
-                    pill(ui, "TOO LOUD — CLIPPING", theme::OFF);
+                    theme::pill(ui, "TOO LOUD — CLIPPING", theme::OFF);
                 }
                 if let Ok(p) = self.engine.player() {
                     ui.add_space(8.0);
@@ -126,7 +148,7 @@ impl VocalCoachApp {
                     ui.add_space(8.0);
                     ui.label(egui::RichText::new(format!("Mic: {}", i.description)).color(theme::MUTED));
                     if i.is_bluetooth() {
-                        pill(ui, "BLUETOOTH MIC — PITCH ONLY", theme::OFF);
+                        theme::pill(ui, "BLUETOOTH MIC — PITCH ONLY", theme::OFF);
                     }
                 }
             });
@@ -173,7 +195,9 @@ impl VocalCoachApp {
                 }
             }
         });
-        ui.add_space(12.0);
+    }
+
+    fn input_card(&self, ui: &mut egui::Ui) {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(egui::RichText::new("INPUT").font(theme::font(12.0)).color(theme::MUTED));
@@ -185,6 +209,25 @@ impl VocalCoachApp {
                     .font(theme::mono(14.0))
                     .color(theme::MUTED),
             );
+        });
+    }
+
+    /// The capture clock right now: the newest frame's time plus the time since it arrived. Drill
+    /// timing must use this, not the newest frame's time, which goes stale between measurements.
+    fn clock(&self) -> f64 {
+        self.now + self.now_at.elapsed().as_secs_f64()
+    }
+
+    /// Card offering the drills, under the input card.
+    fn practice_card(&mut self, ui: &mut egui::Ui) {
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(egui::RichText::new("PRACTICE").font(theme::font(12.0)).color(theme::MUTED));
+            ui.add_space(8.0);
+            let enabled = self.phase == Phase::Listening && self.clock_live;
+            if ui.add_enabled(enabled, theme::primary_button("Pitch matching")).clicked() {
+                self.drill.open();
+            }
         });
     }
 
@@ -219,11 +262,11 @@ impl VocalCoachApp {
             }
             ui.label(egui::RichText::new(parts.join("  ·  ")).font(theme::mono(12.0)).color(theme::MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let enabled = self.phase == Phase::Listening;
-                if ui.add_enabled(enabled, primary_button("Measure room again")).clicked() {
+                let enabled = self.phase == Phase::Listening && !self.drill.is_open();
+                if ui.add_enabled(enabled, theme::primary_button("Measure room again")).clicked() {
                     command = Some(Command::MeasureRoom);
                 }
-                if ui.add_enabled(enabled, primary_button("Set mic level")).clicked() {
+                if ui.add_enabled(enabled, theme::primary_button("Set mic level")).clicked() {
                     command = Some(Command::CheckLevel);
                 }
             });
@@ -281,12 +324,15 @@ impl VocalCoachApp {
                         ui.horizontal(|ui| {
                             // Center the two buttons.
                             ui.add_space((ui.available_width() - 250.0).max(0.0) / 2.0);
-                            if ui.add(primary_button("Start").min_size(Vec2::new(120.0, 34.0))).clicked() {
+                            if ui
+                                .add(theme::primary_button("Start").min_size(Vec2::new(120.0, 34.0)))
+                                .clicked()
+                            {
                                 command = Some(Command::CheckLevel);
                             }
                             ui.add_space(10.0);
                             if ui
-                                .add(secondary_button("Skip for now").min_size(Vec2::new(120.0, 34.0)))
+                                .add(theme::secondary_button("Skip for now").min_size(Vec2::new(120.0, 34.0)))
                                 .clicked()
                             {
                                 command = Some(Command::SkipLevel);
@@ -306,13 +352,18 @@ impl eframe::App for VocalCoachApp {
         let bar = egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin::symmetric(24, 14));
 
         egui::Panel::top("top").frame(bar).show_separator_line(false).show(ui, |ui| self.top_bar(ui));
+        let clock = self.clock();
+        if self.clock_live && self.autostart.take().is_some_and(|d| d == "pitch-match") {
+            self.drill.start_now(clock, &mut self.engine);
+        }
+        self.drill.update(clock, &mut self.engine);
         let mut command = None;
         egui::Panel::bottom("footer")
             .frame(bar)
             .show_separator_line(false)
             .show(ui, |ui| command = self.footer(ui));
         egui::Panel::right("readout")
-            .exact_size(300.0)
+            .exact_size(330.0)
             .resizable(false)
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin {
@@ -321,7 +372,19 @@ impl eframe::App for VocalCoachApp {
                 top: 0,
                 bottom: 0,
             }))
-            .show(ui, |ui| self.readout(ui));
+            .show(ui, |ui| {
+                if self.drill.is_open() && self.phase == Phase::Listening {
+                    self.drill.panel(ui, clock, &mut self.engine);
+                    ui.add_space(12.0);
+                    self.input_card(ui);
+                } else {
+                    self.readout(ui);
+                    ui.add_space(12.0);
+                    self.input_card(ui);
+                    ui.add_space(12.0);
+                    self.practice_card(ui);
+                }
+            });
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin { left: 24, right: 16, top: 0, bottom: 0 }))
             .show(ui, |ui| {
@@ -348,7 +411,7 @@ impl eframe::App for VocalCoachApp {
                     );
                     ui.add_space(10.0);
                 }
-                self.lane.show(ui, &self.history, self.now);
+                self.lane.show(ui, &self.history, self.now, &self.drill.overlay());
             });
         if let Some(c) = command {
             self.engine.send(c);
@@ -358,16 +421,6 @@ impl eframe::App for VocalCoachApp {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
         }
     }
-}
-
-fn primary_button(text: &str) -> egui::Button<'_> {
-    egui::Button::new(egui::RichText::new(text).color(theme::SURFACE))
-}
-
-fn secondary_button(text: &str) -> egui::Button<'_> {
-    egui::Button::new(egui::RichText::new(text).color(theme::TEXT))
-        .fill(theme::SURFACE)
-        .stroke(Stroke::new(1.0, theme::BORDER))
 }
 
 /// Plain-language message for a finished level check.
@@ -422,14 +475,6 @@ fn level_note(r: &LevelResult) -> LevelNote {
         ),
     };
     LevelNote { text, colors, expires }
-}
-
-fn pill(ui: &mut egui::Ui, text: &str, (fg, bg): Colors) {
-    egui::Frame::new()
-        .fill(bg)
-        .corner_radius(CornerRadius::same(255))
-        .inner_margin(egui::Margin::symmetric(10, 4))
-        .show(ui, |ui| ui.label(egui::RichText::new(text).font(theme::bold(11.0)).color(fg)));
 }
 
 fn banner(ui: &mut egui::Ui, text: &str, (fg, bg): Colors) {
