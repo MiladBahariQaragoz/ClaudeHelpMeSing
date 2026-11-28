@@ -6,6 +6,7 @@
 pub mod filter;
 pub mod level;
 pub mod pitch;
+pub mod setup;
 pub mod testsignals;
 
 pub use pitch::{PitchFrame, PitchTracker};
