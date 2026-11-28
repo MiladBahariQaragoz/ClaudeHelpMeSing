@@ -485,7 +485,10 @@ fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: O
         }
     }
     let target = Note::from_midi(res.target_midi.round() as i32).map_or(String::new(), |n| n.to_string());
-    ui.label(egui::RichText::new(format!("Target {target}")).font(theme::mono(13.0)).color(theme::MUTED));
+    let sung = if res.voiced_s > 0.0 { format!("  ·  sung {:.1} s", res.voiced_s) } else { String::new() };
+    ui.label(
+        egui::RichText::new(format!("Target {target}{sung}")).font(theme::mono(13.0)).color(theme::MUTED),
+    );
     ui.add_space(10.0);
     ui.label(egui::RichText::new(cue).font(theme::font(16.0)).color(theme::TEXT));
     if let Some(c) = tolerance_change {
