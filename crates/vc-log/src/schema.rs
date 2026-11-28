@@ -100,7 +100,7 @@ pub struct TakeSummary {
     pub feedback_level: String,
     pub cue: Option<Cue>,
     pub summary: TakeMetrics,
-    /// Per-take ratings (P1-15); `null` until rated.
+    /// The singer's ratings; `null` when none were given.
     pub ratings: Option<Ratings>,
 }
 
@@ -137,12 +137,21 @@ pub struct TakeMetrics {
     pub phonation_s: f64,
 }
 
-/// Per-take ratings (P1-15).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// Per-take ratings by the singer, each 0–10 or `null` when skipped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ratings {
+    /// How hard the take felt (0 = no effort, 10 = maximum).
     pub effort: Option<u8>,
+    /// How free and easy it felt (0 = stuck, 10 = effortless).
     pub ease: Option<u8>,
+    /// How much the cue in effect during this take helped (0 = not at all, 10 = it clicked).
     pub cue_clicked: Option<u8>,
+}
+
+impl Ratings {
+    pub fn is_empty(&self) -> bool {
+        self.effort.is_none() && self.ease.is_none() && self.cue_clicked.is_none()
+    }
 }
 
 /// `takes/NNN_<drill>.json`: everything about one take.

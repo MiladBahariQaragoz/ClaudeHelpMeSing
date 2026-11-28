@@ -269,3 +269,34 @@ fn a_second_write_of_a_session_replaces_its_rows() {
     assert_eq!(count("SELECT count(*) FROM take_metrics"), 3 * 9);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn ratings_given_after_the_take_reach_the_file_and_the_index() {
+    let root = temp_root("index-ratings");
+    let mut log =
+        SessionLog::new(root.clone(), "a1b2c3", &at("2026-12-03T19:05:12+01:00[+01:00]"), "0.1.0", 48_000);
+    log.write_take(take(1), None).unwrap();
+    log.write_take(take(2), None).unwrap();
+    // Changed while the result is on screen: the last value wins.
+    log.rate(2, Ratings { effort: Some(3), ease: None, cue_clicked: None }).unwrap();
+    log.rate(2, Ratings { effort: Some(4), ease: Some(8), cue_clicked: None }).unwrap();
+    log.rate(9, Ratings { effort: Some(1), ease: None, cue_clicked: None }).unwrap(); // no such take
+
+    let dir = log.dir().unwrap().to_path_buf();
+    let s: Session =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("session.json")).unwrap()).unwrap();
+    assert_eq!(s.takes[0].ratings, None);
+    assert_eq!(s.takes[1].ratings, Some(Ratings { effort: Some(4), ease: Some(8), cue_clicked: None }));
+
+    let index = Index::open(&root).unwrap();
+    let rows: Vec<(i64, Option<i64>, Option<i64>, Option<i64>)> = index
+        .conn()
+        .prepare("SELECT t.idx, r.effort, r.ease, r.cue_clicked FROM ratings r JOIN takes t USING (take_id)")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(rows, vec![(2, Some(4), Some(8), None)]);
+    std::fs::remove_dir_all(root).unwrap();
+}
