@@ -1,0 +1,14 @@
+[package]
+name = "vc-audio"
+description = "Audio capture and playback for Vocal Coach (cpal on PipeWire), ring buffers, device selection."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+workspace = true

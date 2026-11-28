@@ -1,0 +1,17 @@
+[package]
+name = "vc-core"
+description = "Shared types for Vocal Coach: notes, frequencies and cents, session clock, ids."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
