@@ -4,7 +4,7 @@
 use crate::flac;
 use crate::index::Index;
 use crate::paths::{session_folder, take_base};
-use crate::schema::{Devices, FrameRow, SCHEMA_VERSION, Session, Setup, TakeDetail, TakeSummary};
+use crate::schema::{Devices, FrameRow, Ratings, SCHEMA_VERSION, Session, Setup, TakeDetail, TakeSummary};
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::io;
@@ -117,6 +117,14 @@ impl SessionLog {
         self.write_session()
     }
 
+    /// Sets the ratings of take `index` (they come after the take is written, and may change while
+    /// the result is on screen). All ratings cleared reads as not rated. An unknown index is ignored.
+    pub fn rate(&mut self, index: u32, ratings: Ratings) -> io::Result<()> {
+        let Some(t) = self.session.takes.iter_mut().find(|t| t.index == index) else { return Ok(()) };
+        t.ratings = (!ratings.is_empty()).then_some(ratings);
+        self.write_session()
+    }
+
     /// Records the end time. Does nothing if no take was written (no folder).
     pub fn finish(&mut self, ended: &jiff::ZonedDateTime) -> io::Result<()> {
         self.session.ended_at = Some(rfc3339(ended));
@@ -190,6 +198,7 @@ enum Msg {
     Audio { first_sample: u64, samples: Vec<f32> },
     Update(Box<dyn FnOnce(&mut Session) + Send>),
     Take(Box<TakeRecord>),
+    Rate(u32, Ratings),
 }
 
 /// Sends mic audio to the writer. Cheap to clone; lives on the audio analysis thread.
@@ -239,6 +248,11 @@ impl LogWriter {
 
     pub fn take(&self, take: TakeRecord) {
         self.send(Msg::Take(Box::new(take)));
+    }
+
+    /// Sets the ratings of take `index` (see [`SessionLog::rate`]).
+    pub fn rate(&self, index: u32, ratings: Ratings) {
+        self.send(Msg::Rate(index, ratings));
     }
 
     fn send(&self, m: Msg) {
@@ -292,6 +306,7 @@ fn run(mut log: SessionLog, rx: Receiver<Msg>) {
                 });
                 report("a take", log.write_take(*take, clip.as_deref()));
             }
+            Msg::Rate(index, ratings) => report("the ratings", log.rate(index, ratings)),
         }
     }
     report("the session end", log.finish(&jiff::ZonedDateTime::now()));

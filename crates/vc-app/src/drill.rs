@@ -1,5 +1,6 @@
 //! Pitch-matching drill in the window (P1-12): setup card, the running take, the result card with
-//! one cue, and a summary after the last take. The drill logic itself lives in `vc-drills`.
+//! one cue and the singer's ratings (P1-15), and a summary after the last take. The drill logic
+//! itself lives in `vc-drills`.
 
 use crate::engine::{Engine, Frame};
 use crate::lane::Overlay;
@@ -14,6 +15,7 @@ use vc_drills::{
     DrillDef, DrillEvent, Feedback, Outcome, Params, PitchMatch, Stage, TakeEvent, TakeResult, cue,
 };
 use vc_dsp::notes::PitchPoint;
+use vc_log::Ratings;
 use vc_synth::{Speaker, reference_tone};
 
 /// Notes offered in the range pickers.
@@ -26,6 +28,14 @@ enum State {
     Setup,
     Running(Box<Running>),
     Summary { hits: usize, takes: usize, median_abs_cents: Option<f32>, tolerance_cents: f32 },
+}
+
+/// What the drill hands to the session log, in order.
+#[derive(Clone, Debug)]
+pub enum DrillOutput {
+    Take(Box<FinishedTake>),
+    /// New ratings for the most recent take (sent on every change).
+    Rated(Ratings),
 }
 
 /// A scored take with everything the session log needs.
@@ -56,6 +66,10 @@ struct Running {
     /// Last scored take and its cue.
     result: Option<(TakeResult, String)>,
     tolerance_change: Option<f32>,
+    /// The cue shown after the previous take: the one this take tried out.
+    cue_in_effect: Option<String>,
+    /// The singer's ratings of the take on screen.
+    ratings: Ratings,
 }
 
 pub struct DrillView {
@@ -65,7 +79,7 @@ pub struct DrillView {
     high: Note,
     blind: bool,
     tones: HashMap<(i32, u32), Sound>,
-    finished: Vec<FinishedTake>,
+    output: Vec<DrillOutput>,
 }
 
 impl DrillView {
@@ -78,7 +92,7 @@ impl DrillView {
             note(saved.as_ref().map(|p| p.high.as_str()), def.defaults.high),
         );
         let blind = saved.map_or(def.defaults.feedback == Feedback::AfterTake, |p| p.blind);
-        Self { def, state: State::Closed, low, high, blind, tones: HashMap::new(), finished: Vec::new() }
+        Self { def, state: State::Closed, low, high, blind, tones: HashMap::new(), output: Vec::new() }
     }
 
     pub fn is_open(&self) -> bool {
@@ -107,9 +121,9 @@ impl DrillView {
         }
     }
 
-    /// Takes scored since the last call, for the session log.
-    pub fn drain_finished(&mut self) -> Vec<FinishedTake> {
-        std::mem::take(&mut self.finished)
+    /// Takes scored and ratings given since the last call, for the session log.
+    pub fn drain_output(&mut self) -> Vec<DrillOutput> {
+        std::mem::take(&mut self.output)
     }
 
     /// Feeds new pitch frames to the running take.
@@ -160,6 +174,8 @@ impl DrillView {
             target: self.low.midi() as f32,
             result: None,
             tolerance_change: None,
+            cue_in_effect: None,
+            ratings: Ratings::default(),
         }));
         self.next(now, engine);
     }
@@ -181,8 +197,9 @@ impl DrillView {
                     r.index = index;
                     r.target = target_midi;
                     r.frames.clear();
-                    r.result = None;
+                    r.cue_in_effect = r.result.take().map(|(_, cue)| cue);
                     r.tolerance_change = None;
+                    r.ratings = Ratings::default();
                 }
                 DrillEvent::Take(TakeEvent::PlayTone { midi, dur_s }) => {
                     let sound = self.tone(midi, dur_s, engine);
@@ -203,7 +220,7 @@ impl DrillView {
             && let (Some(take), Some((result, cue))) = (r.drill.take(), &r.result)
         {
             let (sing_from_s, sing_to_s) = take.sing_window();
-            self.finished.push(FinishedTake {
+            self.output.push(DrillOutput::Take(Box::new(FinishedTake {
                 drill_id: self.def.id.clone(),
                 params: *r.drill.params(),
                 result: result.clone(),
@@ -216,7 +233,7 @@ impl DrillView {
                 scored_at_s: now,
                 output_delay_s: take.output_delay_s(),
                 frames: std::mem::take(&mut r.frames),
-            });
+            })));
         }
     }
 
@@ -326,8 +343,8 @@ impl DrillView {
         action
     }
 
-    fn running_ui(&self, ui: &mut egui::Ui) -> Option<Action> {
-        let State::Running(r) = &self.state else { return None };
+    fn running_ui(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let State::Running(r) = &mut self.state else { return None };
         let mut action = None;
         ui.horizontal(|ui| {
             caption(ui, &format!("TAKE {} OF {}", r.index, r.drill.params().reps));
@@ -338,7 +355,15 @@ impl DrillView {
         });
         ui.add_space(8.0);
         match (r.stage, &r.result) {
-            (Stage::Done, Some((res, cue))) => result_ui(ui, res, cue, r.tolerance_change),
+            (Stage::Done, Some((res, cue))) => {
+                result_ui(ui, res, cue, r.tolerance_change);
+                // Nothing to rate when nothing was sung.
+                if res.outcome != Outcome::Silent
+                    && ratings_ui(ui, &mut r.ratings, r.cue_in_effect.as_deref())
+                {
+                    self.output.push(DrillOutput::Rated(r.ratings));
+                }
+            }
             (stage, _) => {
                 let (title, body) = match stage {
                     Stage::Listen => ("Listen", "Hear the note. Don't sing yet."),
@@ -472,4 +497,62 @@ fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: O
         };
         ui.label(egui::RichText::new(text).color(theme::INFO.0));
     }
+}
+
+/// "How did it feel?": effort, ease and (when a tip was in effect) whether the tip helped, each a
+/// row of 0–10 cells. Optional; clicking the chosen value again clears it. Returns true on a change.
+fn ratings_ui(ui: &mut egui::Ui, ratings: &mut Ratings, tip: Option<&str>) -> bool {
+    ui.add_space(18.0);
+    caption(ui, "HOW DID IT FEEL?  (OPTIONAL)");
+    ui.add_space(2.0);
+    let mut changed = rating_row(ui, "Effort", "0 none · 10 max", &mut ratings.effort);
+    changed |= rating_row(ui, "Ease", "0 stuck · 10 free", &mut ratings.ease);
+    if let Some(tip) = tip {
+        changed |= rating_row(ui, "Last tip helped", "0 no · 10 clicked", &mut ratings.cue_clicked);
+        ui.label(
+            egui::RichText::new(format!("\u{201C}{tip}\u{201D}")).font(theme::font(12.0)).color(theme::MUTED),
+        );
+    }
+    changed
+}
+
+fn rating_row(ui: &mut egui::Ui, label: &str, anchors: &str, value: &mut Option<u8>) -> bool {
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(label).font(theme::font(13.0)).color(theme::TEXT));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(egui::RichText::new(anchors).font(theme::font(11.0)).color(theme::MUTED));
+        });
+    });
+    let gap = 3.0;
+    let cell = ((ui.available_width() - 10.0 * gap) / 11.0).floor();
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        for v in 0..=10u8 {
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(cell, 24.0), egui::Sense::click());
+            let chosen = *value == Some(v);
+            let (fill, stroke, text) = if chosen {
+                (theme::INFO.1, theme::INFO.0, theme::INFO.0)
+            } else if resp.hovered() {
+                (theme::GRID_NATURAL, theme::BORDER, theme::TEXT)
+            } else {
+                (theme::SURFACE, theme::BORDER, theme::MUTED)
+            };
+            let p = ui.painter();
+            p.rect(
+                rect,
+                egui::CornerRadius::same(4),
+                fill,
+                egui::Stroke::new(1.0, stroke),
+                egui::StrokeKind::Inside,
+            );
+            p.text(rect.center(), egui::Align2::CENTER_CENTER, v.to_string(), theme::mono(12.0), text);
+            if resp.clicked() {
+                *value = if chosen { None } else { Some(v) };
+                changed = true;
+            }
+        }
+    });
+    changed
 }

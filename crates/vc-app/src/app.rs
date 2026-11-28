@@ -1,7 +1,7 @@
 //! The main window: top bar (app name, mic, status), pitch lane, note readout or drill card, input
 //! level, footer.
 
-use crate::drill::DrillView;
+use crate::drill::{DrillOutput, DrillView};
 use crate::engine::SAMPLE_RATE;
 use crate::engine::{
     Command, Engine, Event, Frame, LevelOutcome, LevelResult, LevelStep, MAX_ROUNDS, Phase, StartOptions,
@@ -172,7 +172,7 @@ impl VocalCoachApp {
 
     /// Logs the devices once both are known, and every finished take.
     fn log_takes(&mut self) {
-        let finished = self.drill.drain_finished();
+        let output = self.drill.drain_output();
         let Some(log) = &mut self.log else { return };
         if !log.devices_logged && self.phase == Phase::Listening {
             log.devices_logged = true;
@@ -194,9 +194,16 @@ impl VocalCoachApp {
                 s.devices.output = output;
             });
         }
-        for t in finished {
-            log.takes += 1;
-            log.writer.take(record::take_record(log.takes, &log.session_id, &t));
+        for o in output {
+            match o {
+                DrillOutput::Take(t) => {
+                    log.takes += 1;
+                    log.writer.take(record::take_record(log.takes, &log.session_id, &t));
+                }
+                // Ratings always belong to the take on screen: the last one logged.
+                DrillOutput::Rated(r) if log.takes > 0 => log.writer.rate(log.takes, r),
+                DrillOutput::Rated(_) => {}
+            }
         }
     }
 

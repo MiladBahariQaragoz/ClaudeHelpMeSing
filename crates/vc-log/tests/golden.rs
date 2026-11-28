@@ -108,6 +108,7 @@ fn writer_thread_cuts_take_audio_from_the_stream() {
     let mut t = take(1);
     t.audio_window = Some((144_000, 192_000)); // 3.0–4.0 s
     writer.take(t);
+    writer.rate(1, Ratings { effort: Some(5), ease: Some(7), cue_clicked: Some(6) });
     drop(sink);
     drop(writer); // joins: everything is written
     let dir = root.join("sessions/2026-12-03T20-00-00_b2c3d4");
@@ -119,5 +120,6 @@ fn writer_thread_cuts_take_audio_from_the_stream() {
     let s: Session =
         serde_json::from_str(&std::fs::read_to_string(dir.join("session.json")).unwrap()).unwrap();
     assert!(s.ended_at.is_some(), "end time written when the writer stops");
+    assert_eq!(s.takes[0].ratings, Some(Ratings { effort: Some(5), ease: Some(7), cue_clicked: Some(6) }));
     std::fs::remove_dir_all(root).unwrap();
 }
