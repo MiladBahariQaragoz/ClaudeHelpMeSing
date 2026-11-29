@@ -8,6 +8,7 @@
 
 use crate::catalog::{Catalog, CueType};
 use crate::def::{self, DrillDef, DrillKind, Feedback, Params};
+use crate::quiz::{Answer, Family};
 use crate::theory::{Degrees, Directions, IntervalSet};
 use serde_json::{Map, Value};
 use std::fmt;
@@ -56,6 +57,46 @@ pub struct Block {
     pub note: Option<String>,
     /// The problem this block tests, and which side of the comparison it is.
     pub probe: Option<Probe>,
+    /// A listening block (the ear check or a quiz): nothing is sung. `params.reps` is the number
+    /// of questions and `params.low`/`high` the range of the stimuli.
+    pub listen: Option<Listen>,
+}
+
+/// Listening drills a plan may name besides the sung ones (phase 5).
+pub const LISTEN_DRILLS: [&str; 4] =
+    ["pitch-discrimination", "interval-names", "chord-quality", "scale-degrees"];
+/// Questions in a quiz block when the plan gives no `reps`.
+pub const QUIZ_TRIALS: u32 = 30;
+/// Typical length of the ear check, which ends by itself, seconds.
+const EAR_CHECK_S: f32 = 180.0;
+
+/// What a listening block runs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Listen {
+    /// The ear check (pitch discrimination); it ends by itself after eight reversals.
+    Discrimination,
+    /// A listening quiz; `answers` fixes the answer set instead of growing it.
+    Quiz { family: Family, answers: Option<Vec<Answer>> },
+}
+
+impl Listen {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Listen::Discrimination => "Ear check",
+            Listen::Quiz { family, .. } => family.name(),
+        }
+    }
+}
+
+/// Display name of a block's drill (sung or listening).
+pub fn drill_name(drill_id: &str) -> String {
+    if drill_id == "pitch-discrimination" {
+        return Listen::Discrimination.name().into();
+    }
+    if let Some(f) = Family::from_id(drill_id) {
+        return f.name().into();
+    }
+    def::find(drill_id).map_or(drill_id.to_string(), |d| d.name)
 }
 
 /// A probe block: one arm of a comparison that tests a problem. The `plain` arm sings the drill as
@@ -127,7 +168,7 @@ pub const PROBE_PROBLEMS: [&str; 12] = [
     "vibrato",
 ];
 const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
-pub const PARAM_KEYS: [&str; 10] = [
+pub const PARAM_KEYS: [&str; 11] = [
     "low",
     "high",
     "tolerance_cents",
@@ -138,6 +179,7 @@ pub const PARAM_KEYS: [&str; 10] = [
     "max_leap",
     "imagine_s",
     "degrees",
+    "answers",
 ];
 pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
 /// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
@@ -308,10 +350,15 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
         c.err(path, format!("must be an object, not {}", kind(v)));
         return None;
     };
+    if let Some(id) = b.get("drill_id").and_then(Value::as_str)
+        && LISTEN_DRILLS.contains(&id)
+    {
+        return listen_block(c, path, id, b, drills);
+    }
     let before = c.errors.len();
     c.keys(path, b, &BLOCK_KEYS);
     let at = |k: &str| format!("{path}.{k}");
-    let ids: Vec<&str> = drills.iter().map(|d| d.id.as_str()).collect();
+    let ids: Vec<&str> = drills.iter().map(|d| d.id.as_str()).chain(LISTEN_DRILLS).collect();
     let def = match b.get("drill_id") {
         None => {
             c.err(&at("drill_id"), format!("required (one of: {})", ids.join(", ")));
@@ -405,6 +452,7 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
             };
             only(c, "imagine_s", kind_of != Some(DrillKind::Hiss), "drills with a reference (not s-z)");
             only(c, "degrees", kind_of == Some(DrillKind::Drone), "the drone drill");
+            only(c, "answers", false, "quiz drills (interval-names, chord-quality, scale-degrees)");
             let degrees = match p.get("degrees") {
                 None => None,
                 Some(v) => match serde_json::from_value::<Degrees>(v.clone()) {
@@ -488,7 +536,99 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
     if c.errors.len() > before {
         return None;
     }
-    Some(Block { drill_id: def?.id.clone(), params: params?, cue, note, probe })
+    Some(Block { drill_id: def?.id.clone(), params: params?, cue, note, probe, listen: None })
+}
+
+/// A listening block: the ear check or a quiz. Only `reps` (quizzes), the range and the answer set
+/// apply; cues, feedback levels and probes are for sung drills.
+fn listen_block(
+    c: &mut Check,
+    path: &str,
+    id: &str,
+    b: &Map<String, Value>,
+    drills: &[DrillDef],
+) -> Option<Block> {
+    let before = c.errors.len();
+    let at = |k: &str| format!("{path}.{k}");
+    c.keys(path, b, &BLOCK_KEYS);
+    for k in ["cue", "feedback_level", "probe"] {
+        if b.get(k).is_some_and(|v| !v.is_null()) {
+            c.err(&at(k), "not used by listening drills (nothing is sung)");
+        }
+    }
+    let family = Family::from_id(id);
+    let mut params = drills.iter().find(|d| d.id == "pitch-match").map(|d| d.defaults)?;
+    params.reps = QUIZ_TRIALS;
+    match (family, c.int(&at("reps"), b.get("reps"), 1..=MAX_REPS)) {
+        (Some(_), Some(n)) => params.reps = n as u32,
+        (None, Some(_)) => {
+            c.err(&at("reps"), "the ear check ends by itself (eight reversals, at most 60 pairs)")
+        }
+        (_, None) => {}
+    }
+    let mut answers = None;
+    match b.get("params") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(p)) => {
+            let pp = at("params");
+            c.keys(&pp, p, &PARAM_KEYS);
+            for k in p.keys().filter(|k| PARAM_KEYS.contains(&k.as_str())) {
+                if !["low", "high", "answers"].contains(&k.as_str()) {
+                    c.err(&format!("{pp}.{k}"), "not used by listening drills (low, high and answers are)");
+                }
+            }
+            if let Some(n) = c.note(&format!("{pp}.low"), p.get("low")) {
+                params.low = n;
+            }
+            if let Some(n) = c.note(&format!("{pp}.high"), p.get("high")) {
+                params.high = n;
+            }
+            match (p.get("answers"), family) {
+                (None, _) => {}
+                (Some(_), None) => c.err(&format!("{pp}.answers"), "only for quiz drills"),
+                (Some(v), Some(f)) => answers = quiz_answers(c, &format!("{pp}.answers"), v, f),
+            }
+        }
+        Some(other) => c.err(&at("params"), format!("must be an object, not {}", kind(other))),
+    }
+    if params.low > params.high {
+        c.err(&at("params"), format!("low ({}) is above high ({})", params.low, params.high));
+    }
+    let note = c.opt_text(&at("note"), b.get("note"), 300);
+    if c.errors.len() > before {
+        return None;
+    }
+    let listen = match family {
+        Some(family) => Listen::Quiz { family, answers },
+        None => Listen::Discrimination,
+    };
+    Some(Block { drill_id: id.into(), params, cue: None, note, probe: None, listen: Some(listen) })
+}
+
+/// A quiz's fixed answer set: 2 or more different answers of the family, by short form.
+fn quiz_answers(c: &mut Check, path: &str, v: &Value, family: Family) -> Option<Vec<Answer>> {
+    let known = family.ladder().iter().map(|a| a.key()).collect::<Vec<_>>().join(", ");
+    let Some(list) = v.as_array() else {
+        c.err(path, format!("must be a list of answers ({known})"));
+        return None;
+    };
+    let mut out: Vec<Answer> = Vec::new();
+    for (i, x) in list.iter().enumerate() {
+        match x.as_str().and_then(|k| family.answer(k)) {
+            Some(a) if out.contains(&a) => {
+                c.err(&format!("{path}[{i}]"), format!("{} is listed twice", a.key()))
+            }
+            Some(a) => out.push(a),
+            None => {
+                c.err(&format!("{path}[{i}]"), format!("{x} is not an answer of {} ({known})", family.id()))
+            }
+        }
+    }
+    if list.len() < 2 {
+        c.err(path, "needs at least 2 answers to choose from");
+        return None;
+    }
+    (out.len() == list.len()).then_some(out)
 }
 
 fn probe(c: &mut Check, path: &str, q: &Map<String, Value>) -> Option<Probe> {
@@ -587,8 +727,22 @@ fn plan_cue(
 impl Block {
     /// One line for lists: drill, takes, range, feedback, cue.
     pub fn describe(&self) -> String {
-        let name = def::find(&self.drill_id).map_or(self.drill_id.clone(), |d| d.name);
         let p = &self.params;
+        let range = if p.low == p.high { p.low.to_string() } else { format!("{}–{}", p.low, p.high) };
+        match &self.listen {
+            Some(Listen::Discrimination) => {
+                return format!("Ear check: until it settles (about 3 minutes), {range}, nothing to sing");
+            }
+            Some(Listen::Quiz { family, answers }) => {
+                let set = match answers {
+                    Some(a) => format!("answers {}", a.iter().map(|a| a.key()).collect::<Vec<_>>().join(" ")),
+                    None => "answer set grows with you".into(),
+                };
+                return format!("{}: {} questions, {range}, {set}, nothing to sing", family.name(), p.reps);
+            }
+            None => {}
+        }
+        let name = drill_name(&self.drill_id);
         let takes = if p.reps == 1 { "1 take".to_string() } else { format!("{} takes", p.reps) };
         // One note (a sustain or swell) reads as the note, not as a range.
         let notes = if p.low == p.high { p.low.to_string() } else { format!("{}–{}", p.low, p.high) };
@@ -628,6 +782,13 @@ impl Plan {
         self.blocks
             .iter()
             .filter_map(|b| {
+                match &b.listen {
+                    Some(Listen::Discrimination) => return Some(f64::from(EAR_CHECK_S)),
+                    Some(Listen::Quiz { family, .. }) => {
+                        return Some(f64::from(family.trial_s()) * f64::from(b.params.reps));
+                    }
+                    None => {}
+                }
                 let d = def::find(&b.drill_id)?;
                 let t = d.take_timing(&b.params);
                 // Battery turns end when the sound stops; their long windows are a ceiling.
@@ -642,6 +803,7 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theory::Interval;
 
     fn one_block(block: &str) -> Result<Plan, Vec<PlanError>> {
         parse(&format!(
@@ -805,5 +967,69 @@ mod tests {
         assert!(e[0].starts_with("plan_id: use only letters"), "{e:?}");
         assert!(errors("[1, 2")[0].starts_with("not valid JSON (line 1"));
         assert_eq!(errors("{}").len(), 6, "{:?}", errors("{}"));
+    }
+
+    #[test]
+    fn listening_blocks_mix_with_sung_ones() {
+        let p = parse(
+            r#"{"schema_version": 1, "plan_id": "plan-ear", "written_by": "t", "written_at": "2026-12-01T10:00:00Z",
+                "focus": "Hear the thirds", "blocks": [
+                {"drill_id": "pitch-discrimination", "note": "How fine is your hearing today?"},
+                {"drill_id": "interval-names", "reps": 20, "params": {"answers": ["m3", "M3"], "low": "C3", "high": "C4"}},
+                {"drill_id": "chord-quality"},
+                {"drill_id": "interval-echo", "reps": 4, "params": {"intervals": ["m3", "M3"]}}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(p.blocks[0].listen, Some(Listen::Discrimination));
+        let thirds = vec![Answer::Interval(Interval::MinorThird), Answer::Interval(Interval::MajorThird)];
+        assert_eq!(
+            p.blocks[1].listen,
+            Some(Listen::Quiz { family: Family::IntervalNames, answers: Some(thirds) })
+        );
+        assert_eq!((p.blocks[1].params.reps, p.blocks[1].params.low.to_string().as_str()), (20, "C3"));
+        assert_eq!(p.blocks[2].params.reps, QUIZ_TRIALS);
+        assert_eq!(p.blocks[3].listen, None);
+        assert!(p.blocks[1].describe().starts_with("Name the interval: 20 questions, C3–C4, answers m3 M3"));
+        assert!(p.blocks[2].describe().contains("answer set grows"));
+        // Ear check about 3 min, 20 + 30 questions at about 4.6 and 4.4 s, plus four sung takes.
+        let m = p.minutes();
+        assert!((7.0..10.0).contains(&m), "{m}");
+        assert_eq!(drill_name("scale-degrees"), "Scale degrees");
+    }
+
+    #[test]
+    fn listening_blocks_refuse_what_only_singing_uses() {
+        let errors =
+            |b: &str| one_block(b).unwrap_err().into_iter().map(|e| e.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            errors(r#"{"drill_id": "pitch-discrimination", "reps": 10}"#),
+            ["blocks[0].reps: the ear check ends by itself (eight reversals, at most 60 pairs)"]
+        );
+        let e = errors(
+            r#"{"drill_id": "chord-quality", "feedback_level": "live", "params": {"tolerance_cents": 20}}"#,
+        );
+        assert_eq!(e.len(), 2, "{e:?}");
+        assert!(e[0].contains("feedback_level: not used by listening drills"), "{e:?}");
+        assert!(e[1].contains("tolerance_cents: not used by listening drills"), "{e:?}");
+        let e = errors(r#"{"drill_id": "chord-quality", "params": {"answers": ["major", "P5", "major"]}}"#);
+        assert_eq!(e.len(), 2, "{e:?}");
+        assert!(
+            e[0].starts_with("blocks[0].params.answers[1]: \"P5\" is not an answer of chord-quality"),
+            "{e:?}"
+        );
+        assert!(e[1].contains("major is listed twice"), "{e:?}");
+        assert!(
+            errors(r#"{"drill_id": "scale-degrees", "params": {"answers": ["5"]}}"#)[0]
+                .contains("at least 2")
+        );
+        assert!(
+            errors(r#"{"drill_id": "pitch-discrimination", "params": {"answers": ["m3", "M3"]}}"#)[0]
+                .contains("only for quiz drills")
+        );
+        assert!(
+            errors(r#"{"drill_id": "pitch-match", "params": {"answers": ["m3", "M3"]}}"#)[0]
+                .contains("only for quiz drills")
+        );
     }
 }

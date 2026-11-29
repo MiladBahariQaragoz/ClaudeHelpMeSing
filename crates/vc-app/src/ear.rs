@@ -37,10 +37,13 @@ struct Running {
 }
 
 /// A finished check, for the session log.
+#[derive(Clone, Debug)]
 pub struct Finished {
     pub staircase: Staircase,
     pub started_s: f64,
     pub ended_s: f64,
+    /// Block of today's plan the check ran in (from 1).
+    pub plan_block: Option<u32>,
 }
 
 #[derive(Default)]
@@ -50,6 +53,8 @@ pub struct EarCheck {
     last: Option<Option<f64>>,
     open: bool,
     finished: Option<Finished>,
+    /// Block of today's plan this check runs in (from 1).
+    plan_block: Option<u32>,
 }
 
 impl EarCheck {
@@ -60,6 +65,17 @@ impl EarCheck {
     pub fn open(&mut self) {
         self.open = true;
         self.last = None;
+    }
+
+    /// Opens the check as block `block` of today's plan.
+    pub fn open_block(&mut self, block: u32) {
+        self.open();
+        self.plan_block = Some(block);
+    }
+
+    /// Ends a running check (its answers are kept for the log).
+    pub fn stop(&mut self, now: f64) {
+        self.finish(now);
     }
 
     /// A finished check to log, once.
@@ -135,8 +151,12 @@ impl EarCheck {
         if let Some(r) = self.running.take() {
             self.last = Some(r.staircase.threshold());
             if !r.staircase.answered.is_empty() {
-                self.finished =
-                    Some(Finished { staircase: r.staircase, started_s: r.started_s, ended_s: now });
+                self.finished = Some(Finished {
+                    staircase: r.staircase,
+                    started_s: r.started_s,
+                    ended_s: now,
+                    plan_block: self.plan_block,
+                });
             }
         }
     }
@@ -231,6 +251,22 @@ impl EarCheck {
     }
 }
 
+#[cfg(test)]
+impl EarCheck {
+    /// Starts the check and answers every pair right down to 20 cents, then guesses "higher",
+    /// without audio (for tests).
+    pub(crate) fn answer_all(&mut self, range: (f64, f64)) {
+        self.start(range.0, range.1, 0.0);
+        let mut now = 1.0;
+        while let Some(r) = self.running.as_mut() {
+            let Some(t) = r.staircase.trial() else { break };
+            r.stage = Stage::Playing { answer_from: now };
+            self.answer(if t.cents >= 20.0 { t.second_higher } else { true }, now);
+            now += 3.0;
+        }
+    }
+}
+
 fn fraction(cents: f64) -> &'static str {
     match cents {
         c if c < 15.0 => "small fraction",
@@ -275,7 +311,7 @@ pub fn take_record(index: u32, session_id: &str, f: &Finished) -> TakeRecord {
             discrimination_cents: threshold,
             ..TakeMetrics::default()
         },
-        plan_block: None,
+        plan_block: f.plan_block,
         probe: None,
         imagine_s: None,
         ratings: None,
@@ -333,7 +369,7 @@ mod tests {
         while let Some(t) = s.trial() {
             s.answer(if t.cents >= 20.0 { t.second_higher } else { true });
         }
-        let f = Finished { staircase: s, started_s: 100.0, ended_s: 260.0 };
+        let f = Finished { staircase: s, started_s: 100.0, ended_s: 260.0, plan_block: Some(2) };
         let r = take_record(4, "a1b2c3", &f);
         let d = r.detail.discrimination.as_ref().unwrap();
         let t = d.threshold_cents.unwrap();
@@ -341,6 +377,7 @@ mod tests {
         assert_eq!(r.summary.summary.discrimination_cents, Some(t));
         assert_eq!(d.trials.len() as u32, r.summary.summary.notes);
         assert_eq!(d.trials[0].cents, 100.0);
+        assert_eq!(r.summary.plan_block, Some(2));
         assert_eq!((r.summary.drill_id.as_str(), r.summary.summary.outcome.as_str()), (DRILL_ID, "done"));
     }
 

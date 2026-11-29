@@ -46,6 +46,25 @@ every note sung, every step going the right way, and at least 7 of 9 steps withi
 | `drone` | Drone | A drone on the tonic plays under the whole take; the degrees (`params.degrees`, default 1-3-5-3-1, 0.6 s each) play once over it, then the singer sings them against it. Each note is judged against equal temperament (the hit) and against the pure interval over the drone. **Needs headphones**: the app refuses it on the laptop speakers, and a take where the mic hears the drone in the gap is marked `drone_leak` and should be ignored. | A2–A3 | 3 | about 18 s |
 | `melody-echo` | Melody echo | Hear a short tune in a major key (`params.length` notes, default 4, 0.55 s each; mostly steps, at most one leap up to `params.max_leap` semitones), then sing it back. The result says how many notes were kept and whether the shape was right. | A2–A3 | 6 | about 14 s |
 
+### Listening drills (phase 5): nothing is sung
+
+The app plays a stimulus and the singer answers with the keyboard or buttons. The pitch line is
+hidden while they run (the mic hears the stimulus). They take only `reps` (quizzes), `params.low`,
+`params.high`, `params.answers` (quizzes) and `note`; a cue, feedback level or probe is refused.
+
+| `drill_id` | Name | What it asks | Default | Time |
+|---|---|---|---|---|
+| `pitch-discrimination` | Ear check | Two tones: was the second higher or lower? A staircase finds the smallest difference heard about 71% of the time (`discrimination_cents`). Ends by itself, so it takes no `reps`. | A2–A3 | about 3 min |
+| `interval-names` | Name the interval | Two notes one after the other: name the interval. | 30 questions | about 4.6 s each |
+| `chord-quality` | Chord quality | One chord: major, minor, diminished or augmented. | 30 questions | about 4.4 s each |
+| `scale-degrees` | Scale degrees | Four chords (I–IV–V–I) set a major key, then one note: which degree (1–7)? | 30 questions | about 7 s each |
+
+A quiz's answer set starts with two answers that sound very different and grows by the next one
+when the last eight questions on it were at least 80% right (shrinks below 50%). Give
+`params.answers` to fix the set instead, for example `["m3", "M3"]` to work on telling the thirds
+apart; the set then never changes. Quiz takes log every question (`quiz` block) and the share right
+as `within_tolerance_pct`; compare accuracy only between takes with the same answer set.
+
 ## The battery
 
 `vcoach battery` makes the diagnostic battery today's plan (`vcoach battery --print` only prints
@@ -98,8 +117,8 @@ result with care, and repeat the probe in another session before acting on it.
 
 | Key | Values | Default | Notes |
 |---|---|---|---|
-| `drill_id` | `pitch-match`, `five-note-scale`, `siren`, `sustain`, `max-sustain`, `s-z`, `vowel-ladder`, `messa-di-voce`, `interval-echo`, `interval-sing`, `melody-echo`, `drone` | required | |
-| `reps` | 1–50 | per drill (above) | Takes in the block |
+| `drill_id` | `pitch-match`, `five-note-scale`, `siren`, `sustain`, `max-sustain`, `s-z`, `vowel-ladder`, `messa-di-voce`, `interval-echo`, `interval-sing`, `melody-echo`, `drone`, and the listening drills `pitch-discrimination`, `interval-names`, `chord-quality`, `scale-degrees` | required | |
+| `reps` | 1–50 | per drill (above) | Takes in the block; questions in a quiz. Not for `pitch-discrimination` |
 | `params.low`, `params.high` | Note names C2–C6 (`A2`, `F#3`, `Bb3`) | A2, A3 | `low` must not be above `high`. A siren needs at least 5 semitones between them. |
 | `params.tolerance_cents` | 5–100, or `null` | `null` (the staged ladder) | A fixed tolerance for the block. Leave it out to let the ladder adapt (50 → 30 → 20 → 15). |
 | `params.summary_every` | 2–20 | 5 | Only with `feedback_level` `summary` |
@@ -108,6 +127,7 @@ result with care, and repeat the probe in another session before acting on it.
 | `params.length` | 2–8 | 4 | `melody-echo` only: notes per melody |
 | `params.max_leap` | 2–12 | 7 | `melody-echo` only: largest jump, semitones (never a tritone) |
 | `params.degrees` | list of 1–8 scale degrees (8 = octave), up to 8 | `[1, 3, 5, 3, 1]` | `drone` only |
+| `params.answers` | 2–12 answers of the quiz's family: intervals `m2` … `P8`; `major` `minor` `diminished` `augmented`; degrees `"1"` … `"7"` | grows with the singer | Quiz drills only: a fixed answer set |
 | `params.imagine_s` | 1–5 seconds | none | "Imagine first": after the reference, a silent pause with "Hear it again in your head", then the turn. Any drill with a reference (not `s-z`). Logged on each take as `imagine_s` |
 | `feedback_level` | `live`, `after-take`, `summary`, `none` | `live` | See below |
 | `cue` | See `cues.md`, or `null` | `null` | The cue tried in every take of the block |

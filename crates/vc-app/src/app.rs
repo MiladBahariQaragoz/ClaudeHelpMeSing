@@ -396,6 +396,14 @@ impl VocalCoachApp {
                 }
                 DrillOutput::SaveModel(_) => {}
                 DrillOutput::PlanStarted(id) => log.writer.update(move |s| s.plan_id = Some(id)),
+                DrillOutput::Ear(f) => {
+                    log.takes += 1;
+                    log.writer.take(crate::ear::take_record(log.takes, &log.session_id, &f));
+                }
+                DrillOutput::Quiz(f) => {
+                    log.takes += 1;
+                    log.writer.take(crate::quiz::take_record(log.takes, &log.session_id, &f));
+                }
             }
         }
     }
@@ -813,7 +821,8 @@ impl eframe::App for VocalCoachApp {
                     self.face_setup.check_view(ui);
                     return;
                 }
-                if (self.ear.is_open() || self.quiz.is_open()) && self.phase == Phase::Listening {
+                let listening = self.ear.is_open() || self.quiz.is_open() || self.drill.is_listening();
+                if listening && self.phase == Phase::Listening {
                     // The mic hears the check's tones, so the pitch lane would show which one was
                     // higher (or which notes a chord had) and give the answer away. Hide it until
                     // the check or quiz is closed.

@@ -89,6 +89,21 @@ impl Family {
     pub fn start_size(self) -> usize {
         2
     }
+
+    /// Typical time per question: the stimulus, answering and the pause after it, seconds.
+    pub fn trial_s(self) -> f32 {
+        let stimulus = match self {
+            Family::IntervalNames => 2.0 * NOTE_S,
+            Family::ChordQuality => CHORD_S,
+            Family::ScaleDegrees => 4.0 * CADENCE_CHORD_S + CADENCE_GAP_S + NOTE_S + 0.2,
+        };
+        stimulus + 3.0
+    }
+
+    /// The answer of this family with short form `key` (`P5`, `minor`, `5`).
+    pub fn answer(self, key: &str) -> Option<Answer> {
+        self.ladder().into_iter().find(|a| a.key() == key)
+    }
 }
 
 /// One possible answer.
@@ -165,6 +180,8 @@ pub struct Quiz {
     rng: u64,
     pending: Option<Trial>,
     pub answered: Vec<Answered>,
+    /// A fixed answer set (a plan asked for these): it never grows or shrinks.
+    fixed: Option<Vec<Answer>>,
 }
 
 impl Quiz {
@@ -180,7 +197,21 @@ impl Quiz {
             rng: seed | 1,
             pending: None,
             answered: Vec::new(),
+            fixed: None,
         }
+    }
+
+    /// Asks only `answers` (at least two of this family), with no growing or shrinking.
+    pub fn with_answers(mut self, answers: Vec<Answer>) -> Self {
+        if answers.len() >= 2 {
+            self.fixed = Some(answers);
+        }
+        self
+    }
+
+    /// The answer set is fixed by a plan.
+    pub fn is_fixed(&self) -> bool {
+        self.fixed.is_some()
     }
 
     pub fn is_done(&self) -> bool {
@@ -189,6 +220,9 @@ impl Quiz {
 
     /// The answers offered now.
     pub fn set(&self) -> Vec<Answer> {
+        if let Some(f) = &self.fixed {
+            return f.clone();
+        }
         self.family.ladder().into_iter().take(self.set_size).collect()
     }
 
@@ -218,7 +252,7 @@ impl Quiz {
         let right = a.correct();
         self.answered.push(a);
         self.since_change += 1;
-        if self.since_change >= WINDOW {
+        if self.since_change >= WINDOW && self.fixed.is_none() {
             let last = &self.answered[self.answered.len() - WINDOW..];
             let acc = last.iter().filter(|a| a.correct()).count() as f32 / WINDOW as f32;
             let max = self.family.ladder().len();
@@ -356,5 +390,18 @@ mod tests {
         assert!((t.length_s() - (4.0 * CADENCE_CHORD_S + CADENCE_GAP_S + NOTE_S + 0.2)).abs() < 1e-5);
         assert_eq!(Family::from_id("chord-quality"), Some(Family::ChordQuality));
         assert_eq!(Answer::Degree(5).key(), "5");
+        assert_eq!(Family::IntervalNames.answer("m3"), Some(Answer::Interval(Interval::MinorThird)));
+        assert_eq!(Family::ChordQuality.answer("m3"), None);
+    }
+
+    #[test]
+    fn a_fixed_set_never_changes() {
+        let set = vec![Answer::Interval(Interval::MinorThird), Answer::Interval(Interval::MajorThird)];
+        let mut q = Quiz::new(Family::IntervalNames, 45, 57, 30, 4).with_answers(set.clone());
+        while let Some(t) = q.trial().cloned() {
+            assert_eq!(t.set, set);
+            q.answer(t.asked);
+        }
+        assert_eq!(q.set(), set);
     }
 }

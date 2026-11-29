@@ -71,6 +71,17 @@ fn the_schema_and_the_app_agree() {
         ("feedback", with(|v| v["blocks"][1]["feedback_level"] = json!("blind"))),
         ("result cue", with(|v| v["blocks"][0]["cue"]["type"] = json!("result"))),
         ("cue key", with(|v| v["blocks"][0]["cue"]["why"] = json!("x"))),
+        (
+            "quiz answer of no family",
+            with(|v| {
+                v["blocks"][3] =
+                    json!({"drill_id": "chord-quality", "params": {"answers": ["major", "loud"]}})
+            }),
+        ),
+        (
+            "one answer",
+            with(|v| v["blocks"][3] = json!({"drill_id": "interval-names", "params": {"answers": ["P5"]}})),
+        ),
         ("cue without type", with(|v| drop(v["blocks"][0]["cue"].as_object_mut().unwrap().remove("type")))),
     ];
     for (name, v) in &shape {
@@ -87,6 +98,22 @@ fn the_schema_and_the_app_agree() {
         ("self-model on a siren", with(|v| v["blocks"][0]["cue"] = json!({"type": "self-model"}))),
         ("cue with neither text nor id", with(|v| v["blocks"][0]["cue"] = json!({"type": "imagery"}))),
         ("C#6", with(|v| v["blocks"][1]["params"]["high"] = json!("C#6"))),
+        (
+            "answers of another family",
+            with(|v| {
+                v["blocks"][3] = json!({"drill_id": "chord-quality", "params": {"answers": ["m3", "M3"]}})
+            }),
+        ),
+        (
+            "reps on the ear check",
+            with(|v| v["blocks"][3] = json!({"drill_id": "pitch-discrimination", "reps": 5})),
+        ),
+        (
+            "cue on a quiz",
+            with(|v| {
+                v["blocks"][3] = json!({"drill_id": "scale-degrees", "cue": {"type": "imagery", "text": "x"}})
+            }),
+        ),
     ];
     for (name, v) in &semantic {
         assert!(!app_ok(v), "the app accepts {name}");
@@ -124,7 +151,11 @@ fn the_schema_lists_what_the_app_knows() {
     let enum_of = |v: &Value| -> Vec<String> {
         v["enum"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect()
     };
-    let drills: Vec<String> = vc_drills::def::builtin().into_iter().map(|d| d.id).collect();
+    let drills: Vec<String> = vc_drills::def::builtin()
+        .into_iter()
+        .map(|d| d.id)
+        .chain(plan::LISTEN_DRILLS.map(String::from))
+        .collect();
     let mut want = drills.clone();
     want.sort();
     let mut got = enum_of(&s["$defs"]["block"]["properties"]["drill_id"]);

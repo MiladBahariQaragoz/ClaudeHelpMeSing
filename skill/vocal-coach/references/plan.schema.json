@@ -38,8 +38,11 @@
       "additionalProperties": false,
       "required": ["drill_id"],
       "properties": {
-        "drill_id": { "enum": ["pitch-match", "siren", "five-note-scale", "sustain", "max-sustain", "s-z", "vowel-ladder", "messa-di-voce", "interval-echo", "interval-sing", "melody-echo", "drone"] },
-        "reps": { "description": "Takes in the block.", "type": "integer", "minimum": 1, "maximum": 50 },
+        "drill_id": {
+          "description": "A sung drill, or a listening drill (pitch-discrimination, interval-names, chord-quality, scale-degrees): nothing is sung in those, so they take only reps (quizzes), params low/high/answers and note.",
+          "enum": ["pitch-match", "siren", "five-note-scale", "sustain", "max-sustain", "s-z", "vowel-ladder", "messa-di-voce", "interval-echo", "interval-sing", "melody-echo", "drone", "pitch-discrimination", "interval-names", "chord-quality", "scale-degrees"]
+        },
+        "reps": { "description": "Takes in the block; for a quiz, questions (default 30). Not for pitch-discrimination, which ends by itself.", "type": "integer", "minimum": 1, "maximum": 50 },
         "params": { "$ref": "#/$defs/params" },
         "cue": {
           "description": "The cue the singer tries in every take of the block. Leave it out (or null) for the app's own after-take tips.",
@@ -93,6 +96,14 @@
           "minItems": 1,
           "maxItems": 8,
           "items": { "type": "integer", "minimum": 1, "maximum": 8 }
+        },
+        "answers": {
+          "description": "Quiz drills only: a fixed answer set instead of one that grows with the singer, by short form. interval-names: m2 M2 m3 M3 P4 TT P5 m6 M6 m7 M7 P8; chord-quality: major minor diminished augmented; scale-degrees: 1 to 7.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": { "enum": ["m2", "M2", "m3", "M3", "P4", "TT", "P5", "m6", "M6", "m7", "M7", "P8", "major", "minor", "diminished", "augmented", "1", "2", "3", "4", "5", "6", "7"] }
         }
       }
     },
