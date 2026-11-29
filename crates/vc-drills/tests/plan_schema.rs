@@ -112,6 +112,15 @@ fn the_schema_lists_what_the_app_knows() {
     assert_eq!(keys(&s["$defs"]["block"]), sorted(&BLOCK_KEYS));
     assert_eq!(keys(&s["$defs"]["params"]), sorted(&PARAM_KEYS));
     assert_eq!(keys(&s["$defs"]["cue"]), sorted(&CUE_KEYS));
+    assert_eq!(
+        s["$defs"]["probe"]["properties"]["problem"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap())
+            .collect::<Vec<_>>(),
+        plan::PROBE_PROBLEMS
+    );
     let enum_of = |v: &Value| -> Vec<String> {
         v["enum"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect()
     };

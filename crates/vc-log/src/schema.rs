@@ -125,8 +125,17 @@ pub struct TakeSummary {
     /// Block of the session's plan (`plan_id`) this take belonged to, from 1; `null` outside a plan.
     #[serde(default)]
     pub plan_block: Option<u32>,
+    /// The plan block was a probe: the problem it tests and the arm ("plain" or "helped").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<ProbeRecord>,
     /// The singer's ratings; `null` when none were given.
     pub ratings: Option<Ratings>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProbeRecord {
+    pub problem: String,
+    pub arm: String,
 }
 
 /// A cue: the after-take sentence, or a catalog cue (`data/cues/*.toml`).

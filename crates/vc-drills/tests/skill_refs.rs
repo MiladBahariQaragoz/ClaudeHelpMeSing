@@ -10,15 +10,15 @@ fn read(rel: &str) -> String {
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
-/// Cue ids written as `pitch-…` or `siren-…` in backticks.
+/// Cue ids written as `pitch-…`, `siren-…` or `probe-…` in backticks.
 fn cue_ids_in(text: &str) -> BTreeSet<String> {
     text.split('`')
         .skip(1)
         .step_by(2)
         .filter(|s| {
-            (s.starts_with("pitch-") || s.starts_with("siren-"))
+            ((s.starts_with("pitch-") || s.starts_with("siren-")) && s.matches('-').count() >= 2
+                || s.starts_with("probe-") && s.matches('-').count() >= 1)
                 && s.chars().all(|c| c.is_ascii_lowercase() || c == '-')
-                && s.matches('-').count() >= 2
         })
         .map(str::to_string)
         .collect()

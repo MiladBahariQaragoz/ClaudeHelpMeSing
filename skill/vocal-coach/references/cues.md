@@ -110,3 +110,11 @@ problems it is picked for.
 | `siren-literal-lip-trill` | siren | breaks, range | Do it as a lip trill ("brrr"), with lips loose and air steady all the way. |
 | `siren-literal-jaw` | siren | range | Keep your jaw loose and your chin level as you go up; don't reach with your head. |
 | `siren-literal-breath` | siren | volume, general | Take a full, calm breath first, so you have air left for the way back down. |
+
+### probe (literal cues for the helped arm of a probe block; never picked by the app)
+
+| id | Drills | Probe | Text |
+|---|---|---|---|
+| `probe-relaxed-face` | siren, five-note-scale, pitch-match, sustain | relaxed-face | Keep your face as soft as in your neutral photo: brows down, forehead smooth, chin level. Only the voice moves. |
+| `probe-straw` | siren, messa-di-voce, sustain, pitch-match | straw-siren | Sing it through a drinking straw (or a soft, nearly closed "oo"), with the air flowing steadily the whole way. |
+| `probe-fresh-breath` | sustain, max-sustain, five-note-scale, messa-di-voce | split-phrase | Take an easy, low breath just before you start, and sing only as long as it feels easy: stop before you run low. |

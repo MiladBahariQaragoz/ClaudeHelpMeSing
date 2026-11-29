@@ -51,6 +51,27 @@ about every two weeks, or when the user asks what to work on and there is no rec
 start with `battery-`. Do not change its blocks: write your own plan for training, and use the
 battery only to measure.
 
+## Probes
+
+A probe tests whether a problem from `vcoach problems` is what it seems: two blocks on the same
+drill and notes, one `plain` and one `helped`, where the helped block changes one thing that should
+help if the problem is real. Mark both with `"probe": {"problem": "<problem id>", "arm": "plain"}`
+(or `"helped"`), give each at least three takes, and put the plain block first. The next
+`vcoach problems` compares the arms on the problem's measure: clearly better with the help raises
+the problem's confidence one level (it is real and responds to the fix); no difference or worse
+lowers it (the cause may be elsewhere).
+
+| Probe | For | Plain block | Helped block |
+|---|---|---|---|
+| `live-line` | `inaccurate-pitch`, `scooping` | `pitch-match`, `feedback_level` `none` | the same with `feedback_level` `live` |
+| `relaxed-face` | `face-tension` | `siren` or `five-note-scale`, no cue | the same with cue `probe-relaxed-face` |
+| `straw-siren` | `register-break`, `breathy-tone`, `pressed-tone` | `siren`, no cue | the same with cue `probe-straw` |
+| `split-phrase` | `flat-endings`, `sharp-endings`, `weak-breath` | `sustain` or `five-note-scale`, no cue | the same with cue `probe-fresh-breath` |
+
+Cue blocks of a probe use the catalog id: `"cue": {"type": "literal", "id": "probe-straw"}`.
+Order effects (warming up, tiring) favour whichever arm comes second, so read a small "helped"
+result with care, and repeat the probe in another session before acting on it.
+
 ## What a plan block can set
 
 ```json

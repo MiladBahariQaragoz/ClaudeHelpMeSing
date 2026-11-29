@@ -1,0 +1,30 @@
+# Cues for the helped arm of probe blocks (P2-16). A probe compares a plain block with a helped
+# block on the same drill and notes; these are the one change the helped block makes. Their focus
+# is "probe", so the app never picks them on its own: only a plan block names them.
+#
+# Probes (see skill/vocal-coach/references/drills.md, Probes):
+#   live-line     helped arm: feedback_level "live" (no cue); plain arm: "none"
+#   relaxed-face  helped arm: probe-relaxed-face
+#   straw-siren   helped arm: probe-straw
+#   split-phrase  helped arm: probe-fresh-breath
+
+[[cue]]
+id = "probe-relaxed-face"
+type = "literal"
+drills = ["siren", "five-note-scale", "pitch-match", "sustain"]
+focus = ["probe"]
+text = "Keep your face as soft as in your neutral photo: brows down, forehead smooth, chin level. Only the voice moves."
+
+[[cue]]
+id = "probe-straw"
+type = "literal"
+drills = ["siren", "messa-di-voce", "sustain", "pitch-match"]
+focus = ["probe"]
+text = "Sing it through a drinking straw (or a soft, nearly closed \"oo\"), with the air flowing steadily the whole way."
+
+[[cue]]
+id = "probe-fresh-breath"
+type = "literal"
+drills = ["sustain", "max-sustain", "five-note-scale", "messa-di-voce"]
+focus = ["probe"]
+text = "Take an easy, low breath just before you start, and sing only as long as it feels easy: stop before you run low."
