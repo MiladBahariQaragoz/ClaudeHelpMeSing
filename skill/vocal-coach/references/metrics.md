@@ -60,7 +60,9 @@ The correlations need a moving pitch (sirens and scales). On a single held note 
 
 ## Ratings (the singer's own)
 
-After a take the singer can rate it from 0 to 10. Ratings are optional.
+After a take the singer can rate it from 0 to 10. The rating rows are off by default
+(`rate_takes = true` in the app's `settings.toml` turns them on), so most takes have no ratings.
+When they are missing, ask the singer in the conversation how the session felt instead.
 
 - `effort`: how hard it felt (0 = no effort, 10 = maximum).
 - `ease`: how free it felt (0 = stuck, 10 = effortless).

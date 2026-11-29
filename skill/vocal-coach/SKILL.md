@@ -44,7 +44,7 @@ If `vcoach` says there are no sessions, say so. Then offer a first plan that map
 - **Lead with an indirect cue**, then explain it. Give an external, imagery or analogy cue first
   ("send the note to the far wall"). Then give one sentence on what it changes ("aiming far tends to
   steady the breath, so the note stops wobbling"). Use the singer's cue profile: the cue types with the
-  best "it clicked" ratings and hit rates in the digest.
+  best hit rates (and "it clicked" ratings, when the singer rates takes) in the digest.
 - **Aim for about 70% success.** If a drill hits much more than that, make it harder: tighten
   `tolerance_cents`, widen the range, or lower the feedback level. If it hits much less, make it
   easier.
@@ -68,7 +68,8 @@ If `vcoach` says there are no sessions, say so. Then offer a first plan that map
 - Respect the caveats in `references/metrics.md`. The mic is not calibrated. Low notes sometimes
   track an octave off. Face values depend on light and camera angle.
 - When how the singer felt (effort, ease) disagrees with the numbers, say so. That disagreement is a
-  finding in its own right.
+  finding in its own right. Rating takes in the app is off by default, so usually you learn how it
+  felt by asking in the conversation.
 
 ## 5. Write the plan
 

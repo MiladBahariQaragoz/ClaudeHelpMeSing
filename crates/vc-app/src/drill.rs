@@ -172,12 +172,17 @@ pub struct DrillView {
     tones: HashMap<(i32, i32, u32), Sound>,
     output: Vec<DrillOutput>,
     plan: Option<PlanRun>,
+    /// Show the "How did it feel?" rows on result cards (`rate_takes` in settings.toml; off by
+    /// default: the user found rating every take a chore).
+    rate_takes: bool,
 }
 
 impl DrillView {
     pub fn new() -> Self {
         let def = vc_drills::def::find("pitch-match").expect("pitch-match is built in");
-        let saved = Settings::load().pitch_match;
+        let settings = Settings::load();
+        let rate_takes = settings.rate_takes;
+        let saved = settings.pitch_match;
         let note = |s: Option<&str>, d: Note| s.and_then(|s| s.parse().ok()).unwrap_or(d);
         let (low, high) = (
             note(saved.as_ref().map(|p| p.low.as_str()), def.defaults.low),
@@ -198,6 +203,7 @@ impl DrillView {
             high,
             feedback,
             models: load_models(),
+            rate_takes,
             use_models: false,
             model_status: None,
             saved_take: None,
@@ -719,7 +725,7 @@ impl DrillView {
                 }
                 // Nothing to rate when nothing was sung.
                 let tip = r.cue_in_effect.as_ref().map(|c| c.text.as_str());
-                if res.outcome != Outcome::Silent && ratings_ui(ui, &mut r.ratings, tip) {
+                if self.rate_takes && res.outcome != Outcome::Silent && ratings_ui(ui, &mut r.ratings, tip) {
                     self.output.push(DrillOutput::Rated(r.ratings));
                 }
                 // A good held note can become a model take (pitch matching; only when the result
