@@ -237,6 +237,9 @@ pub struct TakeMetrics {
     /// Vowel ladder: area of the vowel polygon in the F1–F2 plane, Hz² (from the voice analysis).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vowel_space_hz2: Option<f64>,
+    /// Pitch discrimination check: the smallest difference heard about 71% of the time, cents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discrimination_cents: Option<f64>,
 }
 
 /// Per-take ratings by the singer, each 0–10 or `null` when skipped.
@@ -298,10 +301,32 @@ pub struct TakeDetail {
     pub vowels: Option<VowelsRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub messa: Option<MessaRecord>,
+    /// Pitch discrimination check (`pitch-discrimination` takes): every trial and the threshold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discrimination: Option<DiscriminationRecord>,
     /// Voice measures from the take's audio (phase 2). Absent in older takes until `vcoach analyze`
     /// fills it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<VoiceRecord>,
+}
+
+/// A pitch discrimination check: two tones per trial, "was the second higher or lower?", with a
+/// 2-down/1-up staircase from 100 cents.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DiscriminationRecord {
+    /// Geometric mean of the last six reversals, cents (`null` if stopped before four reversals).
+    pub threshold_cents: Option<f64>,
+    /// Differences at which the staircase turned, cents.
+    pub reversals: Vec<f64>,
+    pub trials: Vec<DiscriminationTrial>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DiscriminationTrial {
+    pub base_midi: f64,
+    pub cents: f64,
+    pub second_higher: bool,
+    pub answered_higher: bool,
 }
 
 /// A sustain or longest-note take.

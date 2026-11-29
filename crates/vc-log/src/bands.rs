@@ -57,6 +57,12 @@ const MEASURES: &[Measure] = &[
         higher_is_better: Some(true),
         get: |d| d.vowel_space_hz2,
     },
+    Measure {
+        key: "discrimination_cents",
+        floor: 4.0,
+        higher_is_better: Some(false),
+        get: |d| d.discrimination_cents,
+    },
     Measure { key: "mouth_open_median", floor: 0.02, higher_is_better: None, get: |d| d.mouth_open_median },
 ];
 

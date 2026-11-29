@@ -304,6 +304,7 @@ pub fn take_record(
         hiss: None,
         vowels: None,
         messa: None,
+        discrimination: None,
         face_baseline: None,
         voice: None,
     };

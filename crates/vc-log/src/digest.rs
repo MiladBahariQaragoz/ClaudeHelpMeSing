@@ -290,6 +290,9 @@ pub struct DrillStats {
     pub cents_per_10db: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vowel_space_hz2: Option<f64>,
+    /// Ear check: median threshold, cents (smaller = finer hearing).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub discrimination_cents: Option<f64>,
     /// Ratings (means over the rated takes).
     pub effort_mean: Option<f64>,
     pub ease_mean: Option<f64>,
@@ -555,6 +558,7 @@ pub fn drill_stats(drill_id: &str, takes: &[&TakeSummary]) -> DrillStats {
     d.swell_db = m(|t| t.summary.swell_db).map(|v| round(v, 1));
     d.cents_per_10db = m(|t| t.summary.cents_per_10db).map(|v| round(v, 0));
     d.vowel_space_hz2 = m(|t| t.summary.vowel_space_hz2).map(|v| round(v, -3));
+    d.discrimination_cents = m(|t| t.summary.discrimination_cents).map(|v| round(v, 1));
     if d.cpps_db.is_some() {
         d.vibrato_takes = Some(takes.iter().filter(|t| t.summary.vibrato_rate_hz.is_some()).count() as u32);
     }
@@ -939,6 +943,9 @@ fn drill_line(d: &DrillStats) -> String {
     if let Some(sw) = d.swell_db {
         let drift = d.cents_per_10db.map_or(String::new(), |c| format!(", pitch {c:+.0} cents per 10 dB"));
         parts.push(format!("swell {sw:.0} dB{drift}"));
+    }
+    if let Some(c) = d.discrimination_cents {
+        parts.push(format!("hears differences of {c:.0} cents"));
     }
     if let Some(a) = d.vowel_space_hz2 {
         parts.push(format!("vowel space {:.0}k Hz²", a / 1000.0));
