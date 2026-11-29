@@ -188,6 +188,9 @@ pub struct Digest {
     /// Range, breaks and comfortable band over at least the last 30 days (see `with_map`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_map: Option<crate::map::VoiceMap>,
+    /// Voice type estimate from the voice map (a spread, never a verdict).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice_type: Option<crate::voicetype::VoiceTypeEstimate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -424,6 +427,7 @@ pub fn build(
         notes,
         bands,
         voice_map: None,
+        voice_type: None,
     }
 }
 
@@ -701,6 +705,9 @@ pub fn with_map(mut d: Digest, root: &Path, all: &[Loaded], since: &Since, now_s
     let sessions: Vec<&Loaded> =
         all.iter().filter(|s| since.includes(s, now_s) || window.includes(s, now_s)).collect();
     d.voice_map = crate::map::build(root, &sessions);
+    d.voice_type = d.voice_map.as_ref().and_then(|m| {
+        crate::voicetype::estimate(&crate::voicetype::Evidence::from_map(m), sessions.len() as u32)
+    });
     d
 }
 
@@ -727,6 +734,9 @@ pub fn render(d: &Digest) -> String {
     }
     if let Some(m) = &d.voice_map {
         let _ = writeln!(o, "\n{}", crate::map::render(m));
+    }
+    if let Some(v) = &d.voice_type {
+        let _ = writeln!(o, "{}", crate::voicetype::render(v));
     }
     if !d.trends.is_empty() {
         let _ = writeln!(o, "\nBy session, oldest first:");

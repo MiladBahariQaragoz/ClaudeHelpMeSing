@@ -28,6 +28,10 @@ pub struct VoiceMap {
     /// Medians of the sirens' lowest and highest notes: the usual range.
     pub range_low: Option<String>,
     pub range_high: Option<String>,
+    /// The same as MIDI numbers (fractional).
+    pub range_midi: Option<[f64; 2]>,
+    /// Median apparent vocal tract length over the analyzed takes, cm.
+    pub vtl_cm: Option<f64>,
     /// The lowest and highest notes reached in any siren.
     pub lowest: Option<String>,
     pub highest: Option<String>,
@@ -54,6 +58,11 @@ pub struct BreakCluster {
 pub struct Band {
     pub low: String,
     pub high: String,
+    pub low_midi: i32,
+    pub high_midi: i32,
+    /// The notes practised (held at least three times) span this many semitones: a band can only
+    /// sit inside what was practised.
+    pub practised_span: i32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -158,7 +167,13 @@ fn comfortable(cells: &[NoteCell]) -> Option<Band> {
         }
     }
     let (a, b) = best?;
-    Some(Band { low: cells[a].note.clone(), high: cells[b].note.clone() })
+    Some(Band {
+        low: cells[a].note.clone(),
+        high: cells[b].note.clone(),
+        low_midi: cells[a].midi,
+        high_midi: cells[b].midi,
+        practised_span: cells[cells.len() - 1].midi - cells[0].midi,
+    })
 }
 
 /// The map of the given sessions (oldest first). `None` without a single siren or held note.
@@ -168,6 +183,8 @@ pub fn build(root: &Path, sessions: &[&Loaded]) -> Option<VoiceMap> {
     let mut jumps = Vec::new();
     let mut held: std::collections::BTreeMap<i32, (Vec<f64>, Vec<f64>)> = Default::default();
     let mut sirens = 0;
+    let vtls: Vec<f64> =
+        sessions.iter().flat_map(|l| &l.session.takes).filter_map(|t| t.summary.vtl_cm).collect();
     for l in sessions {
         let dir = root.join("sessions").join(&l.folder);
         for t in &l.session.takes {
@@ -216,6 +233,8 @@ pub fn build(root: &Path, sessions: &[&Loaded]) -> Option<VoiceMap> {
     Some(VoiceMap {
         sessions: sessions.len() as u32,
         sirens,
+        range_midi: median(lows.clone()).zip(median(highs.clone())).map(|(l, h)| [l, h]),
+        vtl_cm: median(vtls).map(|v| (v * 10.0).round() / 10.0),
         range_low: median(lows.clone()).map(note_name),
         range_high: median(highs.clone()).map(note_name),
         lowest: lows.iter().copied().reduce(f64::min).map(note_name),

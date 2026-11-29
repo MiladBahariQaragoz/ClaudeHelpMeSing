@@ -26,6 +26,7 @@ pub mod schema;
 pub mod self_model;
 pub mod styles;
 pub mod voice;
+pub mod voicetype;
 pub mod writer;
 
 pub use index::{Index, RebuildReport};
