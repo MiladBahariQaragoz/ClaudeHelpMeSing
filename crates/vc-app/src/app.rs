@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use vc_core::{Note, SessionId};
 use vc_dsp::setup::SilenceReport;
 use vc_log::{LogWriter, SessionLog, round};
-use vc_vision::{CameraFeed, CameraStatus};
+use vc_vision::{CameraFeed, CameraStatus, FaceStatus, VisionFeed};
 
 /// How long the last note stays on the readout after the voice stops.
 const HOLD_S: f64 = 0.6;
@@ -58,7 +58,10 @@ pub struct VocalCoachApp {
     /// Phonation time in the singing windows of this session's takes (the logged
     /// `phonation_seconds`), seconds.
     sung_s: f64,
-    camera: CameraFeed,
+    /// Camera and face tracking.
+    vision: VisionFeed,
+    /// Whether the newest tracked frame had a face.
+    face_found: bool,
     /// Audio-clock nanoseconds of `now`, to place camera frames on the session clock.
     now_ns: Option<u128>,
     /// Session time of the newest camera frame, seconds.
@@ -110,10 +113,15 @@ impl VocalCoachApp {
             drill: DrillView::new(),
             autostart: opts.drill.clone(),
             sung_s: 0.0,
-            camera: match opts.camera.as_deref() {
-                Some("off") => CameraFeed::off(),
-                wanted => CameraFeed::start(wanted.map(str::to_string)),
+            vision: {
+                let camera = match opts.camera.as_deref() {
+                    Some("off") => CameraFeed::off(),
+                    wanted => CameraFeed::start(wanted.map(str::to_string)),
+                };
+                let models = vc_log::paths::data_dir().map(|d| vc_vision::models::models_dir(&d));
+                VisionFeed::start(camera, models)
             },
+            face_found: false,
             now_ns: None,
             camera_t: None,
             log,
@@ -190,15 +198,18 @@ impl VocalCoachApp {
         }
     }
 
-    /// Takes the newest camera frame and places it on the session clock. (Face analysis, P1-18,
-    /// will consume the frames.)
+    /// Places the newest camera frame on the session clock and takes the face results. (Face
+    /// metrics and their log come with P1-19 and P1-21.)
     fn poll_camera(&mut self) {
-        if let (Some(f), Some(ns)) = (self.camera.latest(), self.now_ns) {
+        if let (Some(f), Some(ns)) = (self.vision.frame(), self.now_ns) {
             self.camera_t = Some(vc_vision::camera::session_time(f.ns, self.now, ns));
         }
+        if let Some(s) = self.vision.samples().last() {
+            self.face_found = s.face.is_some();
+        }
         let Some(log) = &mut self.log else { return };
-        let stats = self.camera.stats();
-        if let CameraStatus::Running { name, width, height } = self.camera.status()
+        let stats = self.vision.camera_stats();
+        if let CameraStatus::Running { name, width, height } = self.vision.camera_status()
             && log.camera_logged.as_ref() != Some(&name)
             // After a few seconds the measured rate is the steady one.
             && stats.frames >= 90
@@ -270,8 +281,21 @@ impl VocalCoachApp {
                     ui.add_space(6.0);
                     theme::pill(ui, "TOO LOUD — CLIPPING", theme::OFF);
                 }
-                let cam = match self.camera.status() {
-                    CameraStatus::Running { name, .. } => format!("Cam: {}", short_name(&name)),
+                let cam = match self.vision.camera_status() {
+                    CameraStatus::Running { name, .. } => {
+                        let face = match self.vision.face_status() {
+                            FaceStatus::Ready if self.face_found => "face tracked",
+                            FaceStatus::Ready => "no face in view",
+                            FaceStatus::Loading => "loading face models",
+                            FaceStatus::Unavailable(why)
+                                if why.contains("missing") || why.contains("damaged") =>
+                            {
+                                "face models missing (vcoach models fetch)"
+                            }
+                            FaceStatus::Unavailable(_) => "no face tracking",
+                        };
+                        format!("Cam: {} · {face}", short_name(&name))
+                    }
                     CameraStatus::Unavailable { name, .. } => format!("Cam: {} (busy)", short_name(&name)),
                     CameraStatus::Searching => "No camera".into(),
                     CameraStatus::Off => "Camera off".into(),
@@ -409,14 +433,17 @@ impl VocalCoachApp {
                 let out_errors = self.engine.player().map_or(0, |p| p.stats().stream_errors);
                 parts.push(format!("dropouts {}", s.dropped_samples + s.stream_errors + out_errors));
             }
-            if matches!(self.camera.status(), CameraStatus::Running { .. }) {
-                let c = self.camera.stats();
+            if matches!(self.vision.camera_status(), CameraStatus::Running { .. }) {
+                let c = self.vision.camera_stats();
                 // How far the newest frame trails the audio: the camera's own delay, ~30 ms.
                 let lag = self.camera_t.map(|t| (self.now - t) * 1000.0);
                 parts.push(match lag {
                     Some(ms) => format!("cam {:.0} fps, {ms:.0} ms", c.fps),
                     None => format!("cam {:.0} fps", c.fps),
                 });
+                if self.vision.face_status() == FaceStatus::Ready {
+                    parts.push(format!("face {:.0} ms", self.vision.face_stats().track_ms));
+                }
             }
             ui.label(egui::RichText::new(parts.join("  ·  ")).font(theme::mono(12.0)).color(theme::MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
