@@ -306,6 +306,8 @@ Phase 2 adds the problem catalog, probes, voice type, styles and experiments to 
 
 ## 9. Phases 2–5 (outline)
 
+Phase 2 now has its own detailed plan: `docs/plan-phase2.md` (2026-11-29).
+
 ### Phase 2 — diagnosis
 Tone metrics (CPPS, SPR, HNR, H1–H2), LPC formants and apparent vocal tract length, vibrato; diagnostic
 battery (research 2.1); breath metrics (max phonation time, s/z, decay, inhale gaps); mouth opening

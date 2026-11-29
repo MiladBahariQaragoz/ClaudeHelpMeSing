@@ -1,0 +1,123 @@
+# Vocal Coach — Phase 2 Plan (diagnosis)
+
+Status: started 2026-11-29, after phase 1 passed its end-to-end check (P1-29). Based on
+`docs/research.md` sections 2, 3, 7, 14 and 15, and on what phase 1 showed with real sessions. The
+outline is in `docs/plan.md` section 9; this file replaces it for phase 2.
+
+## 1. Definition of success for phase 2
+
+At the end of phase 2 I can run a diagnostic battery of about 10 minutes, and then:
+
+1. Every take carries voice measures computed from its audio: tone (CPPS, singing power ratio,
+   H1–H2), formants (F1–F3) and apparent vocal tract length, vibrato, loudness shape and onset.
+2. The battery measures breath (longest sustain, s/z ratio, loudness decay), mouth opening from
+   sound (F1 on open vowels, vowel space) next to the camera, dynamics control (messa di voce) and
+   range with register breaks.
+3. `vcoach digest` shows a range and passaggio map, a voice type estimate with its evidence and
+   confidence, and my personal noise bands, and says when a change is outside them.
+4. `vcoach problems` ranks named problems (from the research catalog) with confidence and evidence,
+   and names the probe that would confirm each one.
+5. A coaching agent using only the skill (v1) reads the problems, plans a probe or a fix, and the app
+   runs it as Today's plan.
+
+Not in phase 2: speaking modules, speech recognition, hand and shoulder tracking, mirror mode, sing
+along on speakers, n-of-1 experiments, ear training beyond the pitch discrimination check, neural
+pitch models (see section 5).
+
+## 2. Principles carried over
+
+- Analysis crates stay free of audio, camera and GUI dependencies, and are tested with synthetic
+  signals whose answers are known.
+- Quality measures are validated against Praat (`praat-parselmouth`) on the same files; the
+  tolerance is written next to each measure. Personal trends matter more than clinical cut-offs
+  (research section 7).
+- Schema v1 grows only by adding keys; older sessions stay readable, and old takes can be analyzed
+  later from their FLAC files.
+- No sound is played while testing. Real-voice checks use the takes already recorded.
+- Every measure the coach sees is documented in `skill/vocal-coach/references/metrics.md`, with the
+  caveats that apply to it.
+
+## 3. Phase 2 tasks
+
+Tasks are ordered; each is one branch and one PR. "Done when" is the acceptance check.
+
+### Milestone M7 — hear the voice, not only the pitch
+
+| Task | Work | Done when |
+|---|---|---|
+| P2-01 | `vc-dsp::voice` basics: windowed power spectrum (`realfft`), LPC (autocorrelation + Levinson–Durbin), harmonic amplitude lookup near k·F0; a Praat comparison harness (`tools/praat_compare.py` + `examples/voice_report`) that prints our measures and Praat's side by side for any WAV | Unit tests on synthetic signals; the harness runs on the recorded takes |
+| P2-02 | Tone measures per voiced stretch: **CPPS** (Hillenbrand-style smoothed cepstral peak prominence, as in Praat's PowerCepstrogram), **singing power ratio** (strongest peak 2–4 kHz vs. 0–2 kHz, dB), **H1–H2** (dB) | CPPS falls monotonically as noise is added to a harmonic tone; on real takes CPPS tracks Praat with a stated offset and correlation ≥ 0.9; SPR and H1–H2 exact on synthetic spectra |
+| P2-03 | **Formants** F1–F3 per frame by LPC root solving on voiced frames (pre-emphasis, 10 kHz resample, order 10), and **apparent vocal tract length** from formant spacing (ΔF = c / 2L, averaged over F1–F3) | Synthetic vowels (source–filter with known formants) within 5%; real takes within 10% of Praat Burg on steady vowels |
+| P2-04 | **Vibrato** from the pitch track (rate Hz, extent cents, regularity) and **loudness shape**: onset rise time and onset type (hard / balanced / breathy), loudness steadiness, decay slope (dB/s) over a sustain | Synthetic vibrato and envelopes recovered within 5%; a straight tone reports no vibrato |
+| P2-05 | Per-take `voice` block (schema v1, additive): the log thread analyzes the take audio it already keeps (even when audio is not saved), median and spread of each measure over the scored window, per-note values for scales; `coach.db` gets the take values; `vcoach analyze [session…]` fills the block for older takes from their FLAC | Golden test of a synthetic take with a `voice` block; the user's existing sessions backfilled; digest shows tone per drill |
+
+### Milestone M8 — the battery
+
+| Task | Work | Done when |
+|---|---|---|
+| P2-06 | **Sustain** drill kind: hear a note, then hold it on a vowel. `sustain` (3 s, low/middle/high from the range: steadiness, tone, mouth vs. pitch) and `max-sustain` ("as long as is comfortable", up to 40 s, ends after 1.5 s of silence: max phonation time, decay slope) | Synthetic sustains scored; the app shows a running hold timer; logged per take |
+| P2-07 | **Hiss** drill kind for /s/ and /z/: no reference tone, a countdown, then "as long as is comfortable". Voiceless sound is detected from loudness over the noise floor and spectral flatness, so /s/ counts even though it has no pitch; `s-z` drill alternates the two | Synthetic noise bursts timed within 0.1 s; s/z ratio in the digest |
+| P2-08 | **Vowel ladder**: one note, five vowels in a row (/i e a o u/), a prompt per vowel; formants per vowel stretch, vowel space area (F1×F2 polygon), F1 of /a/ next to the camera's mouth opening | Synthetic five-vowel take gives five vowels in order with their formants; per-vowel results logged |
+| P2-09 | **Messa di voce**: one note, soft → loud → soft over about 8 s; dynamic range (dB), smoothness of the swell, pitch drift against loudness (cents per 10 dB) | Synthetic swells scored; a pitch that sags with loudness is reported |
+| P2-10 | **Battery**: `vcoach battery` installs a fixed plan (`battery-YYYY-MM-DD`) of all battery drills in a fixed order with the same notes every time (from the measured range, else defaults); the app marks battery sessions; plans and the schema accept the new drills | A battery plan validates and runs end to end with a synthetic singer; digest lists battery results side by side |
+
+### Milestone M9 — maps and profiles
+
+| Task | Work | Done when |
+|---|---|---|
+| P2-11 | **Range and passaggio map**: across sessions, siren ranges (lowest/highest reached), break notes clustered (±1 semitone, seen in ≥2 sirens), and the comfortable band (tessitura: notes with the best steadiness and CPPS); `digest` section and `--json` | Fixture week gives the expected range, one break cluster and a tessitura band |
+| P2-12 | **Personal noise bands**: per measure and drill, a baseline (median and typical session-to-session spread, from ≥5 sessions) and a flag when the latest session falls outside it; the digest says "within normal variation" otherwise | Fixture with one real jump flags it and leaves ordinary wobble alone |
+| P2-13 | **Style profiles**: `data/styles.toml` (classical, musical theatre / belt, pop, rock, R&B / soul) with resonance target (F1 near F0 or 2·F0), vibrato expectation, glide and breathiness tolerance; `style` in settings and per session (default pop); the coach reads it | Styles parse and are logged; problems use the style's tolerances |
+| P2-14 | **Voice type estimate**: probability spread over bass, baritone, tenor, alto, mezzo, soprano from range, tessitura, passaggio notes and timbre (singer's formant band, vocal tract length), with a confidence that grows with sessions and is capped while evidence is thin; never shown as a verdict; drill defaults stay with the measured range | Synthetic profiles of a low and a high voice land on the right side; one session gives low confidence |
+
+### Milestone M10 — hunt problems
+
+| Task | Work | Done when |
+|---|---|---|
+| P2-15 | **Problem rules** (`vc-log::problems`): each catalog problem from research 2.2 that phase 2 can measure (inaccurate pitch, scooping onsets, flat or sharp endings, weak breath control, mouth not opening enough, facial tension on high notes, pressed or breathy tone, register break, little ring, vibrato issues) has a rule over the digest data with thresholds, confidence (how much evidence, how far past the threshold, noise band), the evidence in words, and its probe; `vcoach problems [--json]` | Fixture sessions produce the expected problems in the expected order; each states its evidence |
+| P2-16 | **Probes**: plan blocks may carry `probe` (a problem id), logged on each take; a probe drill set (same note with and without the live line, the same phrase split in two, "relaxed face" high note, straw/lip-trill siren) in the drills and cues data; `vcoach problems` reads probe results back and raises or lowers confidence | A probe block validates, runs, logs its problem id, and changes that problem's confidence in a fixture |
+| P2-17 | **Pitch discrimination check** (research 14.1): two tones, "was the second higher or lower?", a 2-down/1-up staircase from 100 cents down to the threshold; keys and buttons, logged as a take | Simulated listener with a known threshold is recovered within a factor of 1.5 |
+| P2-18 | **Mic auto-gain check**: warn when the input is an echo-cancel or auto-gain node (PipeWire node properties), and flag when the noise floor between takes drifts with the singer's loudness (gain moving on its own); logged in `setup` | Node names with echo-cancel are flagged; a synthetic gain drift is detected |
+| P2-19 | **Skill v1**: `references/problems.md` (catalog, evidence, probes, drills, how sure to be), metrics for every new measure with caveats, battery and probe blocks in `drills.md`, voice type and style guidance in `SKILL.md`; sync tests keep it matched with the code | Sync tests pass; an agent using only the skill turns fixture problems into a valid probe plan |
+| P2-20 | **End-to-end check**: I run the battery; `vcoach problems` and the digest make sense to me; a fresh agent with the skill plans a probe and a fix; the app runs it | All five success steps (section 1) pass on my laptop |
+
+## 4. Design notes
+
+### 4.1 Where analysis runs
+
+The log thread already keeps the last minute of raw mic audio to cut out each take. It now keeps it
+whether or not audio is saved, and runs the voice analysis on the take's scored window before
+writing it. `vc-log` stays free of DSP code: the app hands the writer an analyzer function built on
+`vc-dsp`, and `vcoach analyze` uses the same function on saved FLAC files. A 10 s take analyzes in
+well under a second in release builds, so the log thread keeps up.
+
+### 4.2 Measures and their windows
+
+| Measure | Frames | Window, hop | Notes |
+|---|---|---|---|
+| CPPS | voiced | 40 ms, 10 ms; smoothed 7 frames × 11 quefrency bins | Quefrency search 2.5–16.7 ms (60–400 Hz); trend line over 1–25 ms excluded from the peak as in Praat |
+| SPR, H1–H2 | voiced, stable note parts | 40 ms, 10 ms | H1–H2 needs F0 ≥ 80 Hz to separate the harmonics; compare within the same note and vowel only |
+| Formants | voiced | 25 ms, 10 ms at 10 kHz, LPC order 10 | Unreliable when F0 is above about 350 Hz (harmonics too sparse); marked as such |
+| Vocal tract length | steady vowels | per vowel stretch | Relative measure (larynx height trend), never a real length |
+| Vibrato | stable note parts ≥ 0.6 s | pitch track | Rate 3–9 Hz searched; extent = peak-to-peak / 2 |
+| Onset | first 300 ms of each note | loudness at 5 ms | Rise time 10–90%; noise before voicing = breathy |
+
+### 4.3 Problem confidence
+
+Confidence is `low`, `medium` or `high`, never a percentage. It rises with the number of sessions
+and takes behind a finding, the margin past the threshold, agreement between two signals (audio and
+camera, or two drills), and a probe that confirms it; it falls when the latest values are inside
+the noise band or a probe did not reproduce it. The output always lists the evidence, so the coach
+can say why.
+
+## 5. Left out of phase 2, on purpose
+
+- **Neural pitch re-analysis** (CREPE and similar): after the octave fixes in phase 1, octave errors
+  are 0.2% of frames against pYIN, so a neural model adds weight without a clear gain. Revisit if
+  the low-note problem (plan section 12) needs it.
+- **Register classifier**: phase 2 maps breaks from sirens; a personal classifier needs my own
+  labeled takes first (research 14.5).
+- **Phonetogram** (loudness at every pitch): the uncalibrated mic makes it relative only; messa di
+  voce and sustains cover the useful part.
+- **HNR, jitter, shimmer**: unreliable in a normal room (research section 7); CPPS covers voice
+  quality.
