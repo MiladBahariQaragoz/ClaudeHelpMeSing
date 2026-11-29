@@ -9,6 +9,8 @@ Setup: mic Built-in Audio Analog Stereo; output Built-in Audio Analog Stereo (15
 - pitch-match: 10 takes (live); 9 hit, 0 miss, 1 silent; typical error +0 cents (centred); steadiness 13 cents; 3 scooped; tolerance 50→30; face: mouth 0.25, brows~pitch r +0.41; effort 5.0 ease 6.0 (5 rated)
 - five-note-scale: 6 takes (live); 6 hit, 0 miss; notes in tune 54/54; typical error -14 cents (flat); steadiness 11 cents; tolerance 50; face: mouth 0.21
 
+Against the usual (up to 5 earlier sessions): all 10 measures of the latest session are within normal variation.
+
 By session, oldest first:
 - siren: 6 sessions (12-01, 12-02, 12-03, 12-05, 12-06, 12-07); hit % 80, 80, 60, 80, 80, 80; top note A3, A#3, A#3, A#3, A#3, B3; breaks per take 0.4, 0.4, 0.4, 0.4, 0.4, 0.4; ease 6.0, 7.0, 8.0, 8.0, 8.0, 8.0
 - pitch-match: 6 sessions (12-01, 12-02, 12-03, 12-05, 12-06, 12-07); hit % 78, 100, 100, 100, 100, 100; median |error| cents 11, 15, 3, 8, 8, 4; ease 6.0, 6.0, 6.0, 6.0, 6.0, 6.0

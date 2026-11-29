@@ -182,6 +182,9 @@ pub struct Digest {
     pub days: Vec<DayLoad>,
     /// Things to know before reading the numbers.
     pub notes: Vec<String>,
+    /// The latest session's measures against the singer's usual session-to-session spread.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bands: Vec<crate::bands::BandCheck>,
     /// Range, breaks and comfortable band over at least the last 30 days (see `with_map`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_map: Option<crate::map::VoiceMap>,
@@ -373,6 +376,12 @@ pub fn build(
     }
 
     let latest = in_period.last().map(|s| session_digest(s));
+    // Bands: the latest session of the period against every earlier session.
+    let bands = in_period
+        .last()
+        .and_then(|l| all.iter().position(|s| std::ptr::eq(s, *l)))
+        .map(|i| crate::bands::check(&all[..=i]))
+        .unwrap_or_default();
     if let Some(l) = in_period.last() {
         let s = &l.session;
         if s.ended_at.is_none() {
@@ -411,6 +420,7 @@ pub fn build(
         best_cue: best_cue(&takes),
         days,
         notes,
+        bands,
         voice_map: None,
     }
 }
@@ -708,6 +718,9 @@ pub fn render(d: &Digest) -> String {
     if let Some(l) = &d.latest {
         o.push('\n');
         render_latest(&mut o, l);
+    }
+    if let Some(b) = crate::bands::render(&d.bands) {
+        let _ = writeln!(o, "\n{b}");
     }
     if let Some(m) = &d.voice_map {
         let _ = writeln!(o, "\n{}", crate::map::render(m));
