@@ -37,3 +37,8 @@ debug = "line-tables-only"
 # The JPEG decoder takes ~70 ms per camera frame unoptimized (30 fps needs < 33 ms); ~1 ms optimized.
 [profile.dev.package.zune-jpeg]
 opt-level = 3
+
+# Image preprocessing for the face models (two resamplings per frame) needs optimizing to keep
+# 30 fps under `cargo run`.
+[profile.dev.package.vc-vision]
+opt-level = 3
