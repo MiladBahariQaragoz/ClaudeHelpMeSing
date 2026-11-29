@@ -14,7 +14,8 @@ fn main() -> eframe::Result {
     // `--mic <text>` picks a microphone by name; otherwise the built-in mic is used.
     // `--out <text>` picks the speakers or headphones; otherwise the system default output.
     // `--set-level` starts with a mic level check even if a level is saved for this mic.
-    // `--drill pitch-match` starts pitch matching as soon as the mic is ready.
+    // `--drill <id>` (`pitch-match`, `five-note-scale`, `siren`) starts that drill as soon as the mic
+    // is ready.
     // `--camera <text>` picks a webcam by name (or `/dev/videoN`); `--camera off` runs without one.
     let args: Vec<String> = std::env::args().collect();
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned());

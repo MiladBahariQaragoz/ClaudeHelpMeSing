@@ -420,9 +420,15 @@ impl VocalCoachApp {
             ui.label(egui::RichText::new("PRACTICE").font(theme::font(12.0)).color(theme::MUTED));
             ui.add_space(8.0);
             let enabled = self.phase == Phase::Listening && self.clock_live;
-            if ui.add_enabled(enabled, theme::primary_button("Pitch matching")).clicked() {
-                self.drill.open();
-            }
+            ui.horizontal_wrapped(|ui| {
+                for (id, label) in
+                    [("pitch-match", "Pitch matching"), ("five-note-scale", "Scale"), ("siren", "Siren")]
+                {
+                    if ui.add_enabled(enabled, theme::primary_button(label)).clicked() {
+                        self.drill.open(id);
+                    }
+                }
+            });
             if self.sung_s > 0.0 {
                 ui.add_space(10.0);
                 let s = self.sung_s.round() as u64;
@@ -570,7 +576,11 @@ impl eframe::App for VocalCoachApp {
 
         egui::Panel::top("top").frame(bar).show_separator_line(false).show(ui, |ui| self.top_bar(ui));
         let clock = self.clock();
-        if self.clock_live && self.autostart.take().is_some_and(|d| d == "pitch-match") {
+        if self.clock_live
+            && let Some(id) = self.autostart.take()
+            && vc_drills::def::find(&id).is_some()
+        {
+            self.drill.open(&id);
             self.drill.start_now(clock, &mut self.engine);
         }
         self.drill.update(clock, &mut self.engine);

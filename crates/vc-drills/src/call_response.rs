@@ -7,6 +7,8 @@
 //! clock) to [`Take::tick`], feeds pitch points with [`Take::push`], and plays the tone when asked.
 
 use crate::def::Timing;
+use crate::score::{ScaleScore, SirenScore, score_scale, score_siren};
+use crate::task::{Task, Tone};
 use vc_dsp::notes::{PitchPoint, Segmentation, SungNote, segment};
 
 /// Pitch points are 10 ms apart (the live tracker's hop).
@@ -15,6 +17,10 @@ pub const HOP_S: f64 = 0.01;
 const EARLY_END_NOTE_S: f64 = 0.6;
 /// ... and the voice has then been silent this long.
 const EARLY_END_SILENCE_S: f64 = 0.6;
+/// A siren turn ends early after this much voicing ...
+const SIREN_EARLY_VOICED_S: f64 = 1.0;
+/// ... once the voice has been silent this long (sirens have short breath-like cut-outs).
+const SIREN_EARLY_SILENCE_S: f64 = 0.8;
 
 /// Where a take is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,40 +38,51 @@ pub enum Stage {
 /// What the singer did in the singing window.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
-    /// Held a note within tolerance.
+    /// Held the note within tolerance (scale: every note; siren: reached the top band).
     Hit,
-    /// Held a note outside tolerance.
+    /// Sang, but outside tolerance (scale: some notes off or missing; siren: fell short of the top).
     Miss,
-    /// Sang, but never held a steady pitch (slid around).
+    /// Sang, but never held a steady pitch (slid around). Not used for sirens.
     NoSteadyNote,
     /// No voice heard.
     Silent,
 }
 
+/// Drill-specific scoring of a take.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Detail {
+    /// Pitch matching: `note` and `cents_error` say it all.
+    Single,
+    Scale(ScaleScore),
+    Siren(SirenScore),
+}
+
 /// Result of one take.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TakeResult {
+    /// The note the take is named after ([`Task::main_target`]).
     pub target_midi: f32,
+    pub task: Task,
     pub tolerance_cents: f32,
     pub outcome: Outcome,
-    /// The note that was scored: the longest held note of the turn.
+    /// Pitch matching: the scored note, the longest held note of the turn. `None` for scales and
+    /// sirens (see `detail`).
     pub note: Option<SungNote>,
-    /// Cents from the target (positive = sharp).
+    /// Pitch matching: the scored note against the target. Scale: median error of the matched
+    /// notes. Siren: highest pitch reached against the top (negative = fell short). Cents.
     pub cents_error: Option<f32>,
     /// Seconds with a pitch in the singing window.
     pub voiced_s: f32,
     /// Everything found in the singing window, for logging and cues.
     pub segmentation: Segmentation,
+    pub detail: Detail,
 }
 
 /// Something the caller has to act on.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TakeEvent {
-    /// Play the reference now, for this long.
-    PlayTone {
-        midi: f32,
-        dur_s: f32,
-    },
+    /// Play the reference now (tone times are relative to now).
+    Play(Vec<Tone>),
     Stage(Stage),
     Scored(TakeResult),
 }
@@ -76,7 +93,7 @@ pub struct Take {
     timing: Timing,
     /// Extra wait for the sound to actually leave the speaker (Bluetooth: ~0.2 s).
     output_delay_s: f64,
-    target_midi: f32,
+    task: Task,
     tolerance_cents: f32,
     stage: Stage,
     started: f64,
@@ -84,27 +101,24 @@ pub struct Take {
 }
 
 impl Take {
-    /// Starts a take at time `now`: the tone plays immediately.
+    /// Starts a take at time `now`: the reference plays immediately.
     pub fn start(
         timing: Timing,
         output_delay_s: f64,
-        target_midi: f32,
+        task: Task,
         tolerance_cents: f32,
         now: f64,
     ) -> (Self, Vec<TakeEvent>) {
+        let events = vec![TakeEvent::Play(task.reference(timing.listen_s)), TakeEvent::Stage(Stage::Listen)];
         let take = Self {
             timing,
             output_delay_s,
-            target_midi,
+            task,
             tolerance_cents,
             stage: Stage::Listen,
             started: now,
             points: Vec::new(),
         };
-        let events = vec![
-            TakeEvent::PlayTone { midi: target_midi, dur_s: timing.listen_s },
-            TakeEvent::Stage(Stage::Listen),
-        ];
         (take, events)
     }
 
@@ -113,7 +127,11 @@ impl Take {
     }
 
     pub fn target_midi(&self) -> f32 {
-        self.target_midi
+        self.task.main_target()
+    }
+
+    pub fn task(&self) -> &Task {
+        &self.task
     }
 
     /// When the take (and its reference tone) started, seconds.
@@ -171,37 +189,85 @@ impl Take {
         events
     }
 
-    /// A note was held long enough and the singer has stopped.
+    /// The singer has done what was asked and stopped: held a note (pitch matching), sung as
+    /// many notes as the pattern has (scale), or sung a siren (siren).
     fn finished_early(&self, now: f64) -> bool {
-        let last_voiced = self.points.iter().rev().find(|p| p.midi.is_some()).map(|p| p.t);
-        match last_voiced {
-            Some(t) if now - t >= EARLY_END_SILENCE_S => {
-                segment(&self.points, HOP_S).notes.iter().any(|n| n.duration_s() >= EARLY_END_NOTE_S)
+        let Some(last) = self.points.iter().rev().find(|p| p.midi.is_some()).map(|p| p.t) else {
+            return false;
+        };
+        let silent = now - last;
+        match &self.task {
+            Task::Single { .. } => {
+                silent >= EARLY_END_SILENCE_S
+                    && segment(&self.points, HOP_S).notes.iter().any(|n| n.duration_s() >= EARLY_END_NOTE_S)
             }
-            _ => false,
+            Task::Scale { notes } => {
+                silent >= EARLY_END_SILENCE_S && segment(&self.points, HOP_S).notes.len() >= notes.len()
+            }
+            Task::Siren { .. } => {
+                let voiced = self.points.iter().filter(|p| p.midi.is_some()).count() as f64 * HOP_S;
+                silent >= SIREN_EARLY_SILENCE_S && voiced >= SIREN_EARLY_VOICED_S
+            }
         }
     }
 
     fn score(&self) -> TakeResult {
         let segmentation = segment(&self.points, HOP_S);
         let voiced_s = self.points.iter().filter(|p| p.midi.is_some()).count() as f32 * HOP_S as f32;
-        let note =
-            segmentation.notes.iter().copied().max_by(|a, b| a.duration_s().total_cmp(&b.duration_s()));
-        let cents_error = note.map(|n| n.cents_error(self.target_midi));
-        let outcome = match cents_error {
-            Some(c) if c.abs() <= self.tolerance_cents => Outcome::Hit,
-            Some(_) => Outcome::Miss,
-            None if voiced_s >= 0.2 => Outcome::NoSteadyNote,
-            None => Outcome::Silent,
+        let tol = self.tolerance_cents;
+        let sang = voiced_s >= 0.2;
+        let (outcome, note, cents_error, detail) = match &self.task {
+            Task::Single { target } => {
+                let note = segmentation
+                    .notes
+                    .iter()
+                    .copied()
+                    .max_by(|a, b| a.duration_s().total_cmp(&b.duration_s()));
+                let cents_error = note.map(|n| n.cents_error(*target));
+                let outcome = match cents_error {
+                    Some(c) if c.abs() <= tol => Outcome::Hit,
+                    Some(_) => Outcome::Miss,
+                    None if sang => Outcome::NoSteadyNote,
+                    None => Outcome::Silent,
+                };
+                (outcome, note, cents_error, Detail::Single)
+            }
+            Task::Scale { notes } => {
+                let s = score_scale(notes, &segmentation.notes, tol);
+                let mut errs: Vec<f32> = s.notes.iter().filter_map(|n| n.cents_error).collect();
+                errs.sort_by(f32::total_cmp);
+                let outcome = if s.hits() == notes.len() {
+                    Outcome::Hit
+                } else if !errs.is_empty() {
+                    Outcome::Miss
+                } else if sang {
+                    Outcome::NoSteadyNote
+                } else {
+                    Outcome::Silent
+                };
+                (outcome, None, errs.get(errs.len() / 2).copied(), Detail::Scale(s))
+            }
+            Task::Siren { top, .. } => {
+                let s = score_siren(&self.points, *top, tol, HOP_S);
+                let outcome = match (sang, s.reached) {
+                    (false, _) => Outcome::Silent,
+                    (true, true) => Outcome::Hit,
+                    (true, false) => Outcome::Miss,
+                };
+                let err = s.high_midi.filter(|_| sang).map(|h| (h - top) * 100.0);
+                (outcome, None, err, Detail::Siren(s))
+            }
         };
         TakeResult {
-            target_midi: self.target_midi,
-            tolerance_cents: self.tolerance_cents,
+            target_midi: self.task.main_target(),
+            task: self.task.clone(),
+            tolerance_cents: tol,
             outcome,
             note,
             cents_error,
             voiced_s,
             segmentation,
+            detail,
         }
     }
 }

@@ -1,6 +1,6 @@
-//! Pitch-matching drill in the window (P1-12): setup card, the running take, the result card with
-//! one cue and the singer's ratings (P1-15), and a summary after the last take. The drill logic
-//! itself lives in `vc-drills`.
+//! Drills in the window — pitch matching (P1-12), siren and five-note scale (P1-22): setup card,
+//! the running take, the result card with one cue and the singer's ratings (P1-15), and a summary
+//! after the last take. The drill logic itself lives in `vc-drills`.
 
 use crate::engine::{Engine, Frame};
 use crate::lane::Overlay;
@@ -12,11 +12,12 @@ use std::sync::Arc;
 use vc_audio::Sound;
 use vc_core::Note;
 use vc_drills::{
-    DrillDef, DrillEvent, Feedback, Outcome, Params, PitchMatch, Stage, TakeEvent, TakeResult, cue,
+    Detail, Drill, DrillDef, DrillEvent, DrillKind, Feedback, Outcome, Params, Shape, Stage, TakeEvent,
+    TakeResult, Task, Tone, cue,
 };
 use vc_dsp::notes::PitchPoint;
 use vc_log::Ratings;
-use vc_synth::{Speaker, reference_tone};
+use vc_synth::{Speaker, reference_tone, siren_tone};
 
 /// Notes offered in the range pickers.
 const PICK_LOW: i32 = 36; // C2
@@ -57,12 +58,12 @@ pub struct FinishedTake {
 }
 
 struct Running {
-    drill: PitchMatch,
+    drill: Drill,
     /// Frames of the take in progress.
     frames: Vec<Frame>,
     stage: Stage,
     index: u32,
-    target: f32,
+    task: Task,
     /// Last scored take and its cue.
     result: Option<(TakeResult, String)>,
     tolerance_change: Option<f32>,
@@ -78,7 +79,8 @@ pub struct DrillView {
     low: Note,
     high: Note,
     blind: bool,
-    tones: HashMap<(i32, u32), Sound>,
+    /// Rendered reference sounds by (low or steady MIDI, top MIDI, length in ms).
+    tones: HashMap<(i32, i32, u32), Sound>,
     output: Vec<DrillOutput>,
 }
 
@@ -99,7 +101,11 @@ impl DrillView {
         !matches!(self.state, State::Closed)
     }
 
-    pub fn open(&mut self) {
+    /// Opens the setup card of drill `id` (a built-in drill).
+    pub fn open(&mut self, id: &str) {
+        if let Some(def) = vc_drills::def::find(id) {
+            self.def = def;
+        }
         self.state = State::Setup;
     }
 
@@ -113,8 +119,13 @@ impl DrillView {
         let State::Running(r) = &self.state else { return Overlay::default() };
         let tolerance = r.take_tolerance();
         let hidden = self.blind && r.stage != Stage::Done;
+        let main = r.task.main_target();
+        let mut guides: Vec<f32> = r.task.notes().into_iter().filter(|&n| n != main).collect();
+        guides.sort_by(f32::total_cmp);
+        guides.dedup();
         Overlay {
-            target: Some((r.target, tolerance)),
+            target: Some((main, tolerance)),
+            guides,
             hide_line: hidden,
             message: (hidden && r.stage == Stage::Sing)
                 .then(|| "Pitch line hidden until the result".to_string()),
@@ -165,13 +176,13 @@ impl DrillView {
             blind: self.blind,
         });
         let seed = (now * 1000.0) as u64 ^ 0x9E37_79B9_7F4A_7C15;
-        let drill = PitchMatch::new(self.def.clone(), params, engine.output_delay_s(), seed);
+        let drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed);
         self.state = State::Running(Box::new(Running {
             drill,
             frames: Vec::new(),
             stage: Stage::Done,
             index: 0,
-            target: self.low.midi() as f32,
+            task: Task::Single { target: self.low.midi() as f32 },
             result: None,
             tolerance_change: None,
             cue_in_effect: None,
@@ -193,16 +204,16 @@ impl DrillView {
         for e in events {
             let State::Running(r) = &mut self.state else { return };
             match e {
-                DrillEvent::TakeStarted { index, target_midi } => {
+                DrillEvent::TakeStarted { index, task } => {
                     r.index = index;
-                    r.target = target_midi;
+                    r.task = task;
                     r.frames.clear();
                     r.cue_in_effect = r.result.take().map(|(_, cue)| cue);
                     r.tolerance_change = None;
                     r.ratings = Ratings::default();
                 }
-                DrillEvent::Take(TakeEvent::PlayTone { midi, dur_s }) => {
-                    let sound = self.tone(midi, dur_s, engine);
+                DrillEvent::Take(TakeEvent::Play(tones)) => {
+                    let sound = self.phrase(&tones, engine);
                     engine.play(sound);
                 }
                 DrillEvent::Take(TakeEvent::Stage(s)) => r.stage = s,
@@ -237,19 +248,43 @@ impl DrillView {
         }
     }
 
-    /// The reference tone, rendered once per pitch and length.
-    fn tone(&mut self, midi: f32, dur_s: f32, engine: &Engine) -> Sound {
+    /// The whole reference as one sound: each tone rendered once per pitch and length (cached),
+    /// then placed at its start time.
+    fn phrase(&mut self, tones: &[Tone], engine: &Engine) -> Sound {
         let Ok(player) = engine.player() else { return Arc::from(Vec::new()) };
         let speaker = if player.output().is_builtin_analog() { Speaker::Laptop } else { Speaker::FullRange };
         let sr = player.sample_rate();
-        let key = (midi.round() as i32, (dur_s * 1000.0) as u32);
-        self.tones
-            .entry(key)
-            .or_insert_with(|| {
-                let hz = 440.0 * 2f32.powf((midi - 69.0) / 12.0);
-                reference_tone(hz, dur_s, sr, speaker).into()
+        let hz = |m: f32| 440.0 * 2f32.powf((m - 69.0) / 12.0);
+        let rendered: Vec<(usize, Sound)> = tones
+            .iter()
+            .map(|t| {
+                let ms = (t.dur_s * 1000.0) as u32;
+                let sound = match t.shape {
+                    Shape::Steady(m) => self
+                        .tones
+                        .entry((m.round() as i32, m.round() as i32, ms))
+                        .or_insert_with(|| reference_tone(hz(m), t.dur_s, sr, speaker).into())
+                        .clone(),
+                    Shape::Siren { low, top } => self
+                        .tones
+                        .entry((low.round() as i32, top.round() as i32, ms))
+                        .or_insert_with(|| siren_tone(hz(low), hz(top), t.dur_s, sr, speaker).into())
+                        .clone(),
+                };
+                ((t.start_s * sr as f32).round() as usize, sound)
             })
-            .clone()
+            .collect();
+        if let [(0, only)] = rendered.as_slice() {
+            return only.clone();
+        }
+        let len = rendered.iter().map(|(at, s)| at + s.len()).max().unwrap_or(0);
+        let mut out = vec![0.0f32; len];
+        for (at, s) in &rendered {
+            for (o, v) in out[*at..].iter_mut().zip(s.iter()) {
+                *o += v;
+            }
+        }
+        out.into()
     }
 
     fn finish(&mut self) {
@@ -300,7 +335,7 @@ impl DrillView {
 
     fn setup_ui(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         let mut action = None;
-        caption(ui, "PITCH MATCHING");
+        caption(ui, &self.def.name.to_uppercase());
         ui.label(egui::RichText::new(&self.def.summary).font(theme::font(16.0)).color(theme::TEXT));
         ui.add_space(16.0);
         caption(ui, "RANGE");
@@ -326,8 +361,13 @@ impl DrillView {
         };
         ui.label(egui::RichText::new(explain).color(theme::MUTED));
         ui.add_space(14.0);
+        let t = self.def.timing;
+        let minutes = (f64::from(t.listen_s + t.gap_s + t.sing_s + 3.0) * f64::from(self.def.defaults.reps)
+            / 60.0)
+            .round()
+            .max(1.0);
         ui.label(
-            egui::RichText::new(format!("{} takes, about two minutes.", self.def.defaults.reps))
+            egui::RichText::new(format!("{} takes, about {minutes:.0} minutes.", self.def.defaults.reps))
                 .color(theme::MUTED),
         );
         ui.add_space(18.0);
@@ -365,10 +405,24 @@ impl DrillView {
                 }
             }
             (stage, _) => {
-                let (title, body) = match stage {
-                    Stage::Listen => ("Listen", "Hear the note. Don't sing yet."),
-                    Stage::Gap => ("Get ready", "Your turn is next."),
-                    _ => ("Your turn", "Sing the note back and hold it until it feels settled."),
+                let kind = self.def.kind;
+                let (title, body) = match (stage, kind) {
+                    (Stage::Listen, DrillKind::PitchMatch) => ("Listen", "Hear the note. Don't sing yet."),
+                    (Stage::Listen, DrillKind::Scale) => {
+                        ("Listen", "Hear the notes go up and back down. Don't sing yet.")
+                    }
+                    (Stage::Listen, DrillKind::Siren) => {
+                        ("Listen", "Hear the glide up and back down. Don't sing yet.")
+                    }
+                    (Stage::Gap, _) => ("Get ready", "Your turn is next."),
+                    (_, DrillKind::PitchMatch) => {
+                        ("Your turn", "Sing the note back and hold it until it feels settled.")
+                    }
+                    (_, DrillKind::Scale) => ("Your turn", "Sing the notes back, one clear step each."),
+                    (_, DrillKind::Siren) => (
+                        "Your turn",
+                        "Glide up to the top and back down, smoothly, on \"oo\" or a lip trill.",
+                    ),
                 };
                 ui.label(egui::RichText::new(title).font(theme::bold(40.0)).color(theme::TEXT));
                 ui.add_space(4.0);
@@ -398,9 +452,14 @@ impl DrillView {
             return None;
         };
         let mut action = None;
-        caption(ui, "PITCH MATCHING — DONE");
+        caption(ui, &format!("{} — DONE", self.def.name.to_uppercase()));
+        let what = match self.def.kind {
+            DrillKind::PitchMatch => "in tune",
+            DrillKind::Scale => "fully in tune",
+            DrillKind::Siren => "reached the top",
+        };
         ui.label(
-            egui::RichText::new(format!("{hits} of {takes} in tune"))
+            egui::RichText::new(format!("{hits} of {takes} {what}"))
                 .font(theme::bold(36.0))
                 .color(theme::TEXT),
         );
@@ -466,7 +525,87 @@ fn note_picker(ui: &mut egui::Ui, id: &str, note: &mut Note) {
     });
 }
 
+fn note_name(midi: f32) -> String {
+    Note::from_midi(midi.round() as i32).map_or_else(|| "?".into(), |n| n.to_string())
+}
+
 fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: Option<f32>) {
+    match &res.detail {
+        Detail::Single => single_result_ui(ui, res),
+        Detail::Scale(s) => {
+            let n = s.notes.len();
+            let colors = match res.outcome {
+                Outcome::Hit => theme::GOOD,
+                Outcome::Miss if s.hits() * 2 >= n => theme::NEAR,
+                Outcome::Miss => theme::OFF,
+                _ => theme::NEAR,
+            };
+            let headline = match res.outcome {
+                Outcome::Hit => "ALL IN TUNE".to_string(),
+                Outcome::Silent => "NOT HEARD".to_string(),
+                Outcome::NoSteadyNote => "NO CLEAR NOTES".to_string(),
+                Outcome::Miss => format!("{} OF {n} IN TUNE", s.hits()),
+            };
+            theme::pill(ui, &headline, colors);
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(format!("{}/{n}", s.hits())).font(theme::bold(40.0)).color(colors.0),
+            );
+            // Every note: name and cents, green when in tune, dash when not sung.
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(10.0, 4.0);
+                for note in &s.notes {
+                    let (text, color) = match note.cents_error {
+                        Some(c) => (
+                            format!("{} {c:+.0}", note_name(note.target_midi)),
+                            if note.hit { theme::GOOD.0 } else { theme::OFF.0 },
+                        ),
+                        None => (format!("{} –", note_name(note.target_midi)), theme::MUTED),
+                    };
+                    ui.label(egui::RichText::new(text).font(theme::mono(13.0)).color(color));
+                }
+            });
+        }
+        Detail::Siren(s) => {
+            let (headline, colors) = match res.outcome {
+                Outcome::Hit => ("REACHED THE TOP", theme::GOOD),
+                Outcome::Silent => ("NOT HEARD", theme::NEAR),
+                _ => ("SHORT OF THE TOP", theme::NEAR),
+            };
+            theme::pill(ui, headline, colors);
+            ui.add_space(6.0);
+            let high = s.high_midi.map_or_else(|| "—".to_string(), note_name);
+            ui.label(egui::RichText::new(high).font(theme::bold(40.0)).color(colors.0));
+            let range = match (s.low_midi, s.high_midi) {
+                (Some(l), Some(h)) => format!("Range {}–{}", note_name(l), note_name(h)),
+                _ => "No range".into(),
+            };
+            let breaks = match s.breaks.len() {
+                0 => "no breaks".to_string(),
+                1 => format!("1 break near {}", note_name(s.breaks[0].from_midi.min(s.breaks[0].to_midi))),
+                n => format!("{n} breaks"),
+            };
+            ui.label(
+                egui::RichText::new(format!("{range}  ·  target {}  ·  {breaks}", note_name(s.top_midi)))
+                    .font(theme::mono(13.0))
+                    .color(theme::MUTED),
+            );
+        }
+    }
+    ui.add_space(10.0);
+    ui.label(egui::RichText::new(cue).font(theme::font(16.0)).color(theme::TEXT));
+    if let Some(c) = tolerance_change {
+        ui.add_space(8.0);
+        let text = if c < res.tolerance_cents {
+            format!("Nice run. The target tightens to ±{c:.0} cents.")
+        } else {
+            format!("The target loosens to ±{c:.0} cents for now.")
+        };
+        ui.label(egui::RichText::new(text).color(theme::INFO.0));
+    }
+}
+
+fn single_result_ui(ui: &mut egui::Ui, res: &TakeResult) {
     let (headline, colors) = match res.outcome {
         Outcome::Hit => ("In tune", theme::GOOD),
         Outcome::Miss if res.cents_error.is_some_and(|c| c > 0.0) => ("Too high", theme::OFF),
@@ -489,17 +628,6 @@ fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: O
     ui.label(
         egui::RichText::new(format!("Target {target}{sung}")).font(theme::mono(13.0)).color(theme::MUTED),
     );
-    ui.add_space(10.0);
-    ui.label(egui::RichText::new(cue).font(theme::font(16.0)).color(theme::TEXT));
-    if let Some(c) = tolerance_change {
-        ui.add_space(8.0);
-        let text = if c < res.tolerance_cents {
-            format!("Nice run. The target tightens to ±{c:.0} cents.")
-        } else {
-            format!("The target loosens to ±{c:.0} cents for now.")
-        };
-        ui.label(egui::RichText::new(text).color(theme::INFO.0));
-    }
 }
 
 /// "How did it feel?": effort, ease and (when a tip was in effect) whether the tip helped, each a
@@ -558,4 +686,91 @@ fn rating_row(ui: &mut egui::Ui, label: &str, anchors: &str, value: &mut Option<
         }
     });
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{Pos2, Rect};
+    use vc_drills::{Break, BreakKind, ScaleNote, ScaleScore, SirenScore};
+    use vc_dsp::notes::Segmentation;
+
+    fn result(task: Task, outcome: Outcome, cents_error: Option<f32>, detail: Detail) -> TakeResult {
+        TakeResult {
+            target_midi: task.main_target(),
+            task,
+            tolerance_cents: 50.0,
+            outcome,
+            note: None,
+            cents_error,
+            voiced_s: 3.0,
+            segmentation: Segmentation::default(),
+            detail,
+        }
+    }
+
+    /// Texts of one headless frame of the result card.
+    fn drawn(res: &TakeResult) -> Vec<String> {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(330.0, 800.0))),
+            ..Default::default()
+        };
+        let out = ctx.run_ui(input, |ui| result_ui(ui, res, &cue::after_take(res), None));
+        let texts = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                _ => None,
+            })
+            .collect();
+        out.drop_without_applying_deltas();
+        texts
+    }
+
+    #[test]
+    fn scale_and_siren_results_show_their_details() {
+        let notes = [48.0, 50.0, 52.0];
+        let scale = ScaleScore {
+            notes: notes
+                .iter()
+                .enumerate()
+                .map(|(i, &m)| ScaleNote {
+                    target_midi: m,
+                    note: None,
+                    cents_error: (i < 2).then_some(if i == 1 { -80.0 } else { 6.0 }),
+                    hit: i == 0,
+                })
+                .collect(),
+            extra_notes: 0,
+        };
+        let t = drawn(&result(
+            Task::Scale { notes: notes.to_vec() },
+            Outcome::Miss,
+            Some(-37.0),
+            Detail::Scale(scale),
+        ));
+        for want in ["1 OF 3 IN TUNE", "1/3", "C3 +6", "D3 -80", "E3 –"] {
+            assert!(t.iter().any(|s| s == want), "{want} missing from {t:?}");
+        }
+
+        let siren = SirenScore {
+            top_midi: 57.0,
+            low_midi: Some(45.2),
+            high_midi: Some(57.1),
+            reached: true,
+            breaks: vec![Break { t: 1.0, from_midi: 52.0, to_midi: 55.0, kind: BreakKind::Jump }],
+        };
+        let t = drawn(&result(
+            Task::Siren { low: 45.0, top: 57.0 },
+            Outcome::Hit,
+            Some(10.0),
+            Detail::Siren(siren),
+        ));
+        assert!(t.iter().any(|s| s == "REACHED THE TOP"), "{t:?}");
+        assert!(t.iter().any(|s| s.contains("Range A2–A3") && s.contains("1 break near E3")), "{t:?}");
+        assert!(t.iter().any(|s| s.contains("flip near E3")), "{t:?}");
+    }
 }

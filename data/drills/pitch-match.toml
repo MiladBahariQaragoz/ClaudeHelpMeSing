@@ -1,6 +1,7 @@
 # Pitch matching: hear a note, then sing it back (call-and-response, so the speaker never plays
 # while you sing). Parameters under [defaults] can be overridden by a plan block.
 id = "pitch-match"
+kind = "pitch-match"
 name = "Pitch matching"
 summary = "Hear a note, then sing it back and hold it."
 

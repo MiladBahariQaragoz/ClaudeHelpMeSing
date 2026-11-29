@@ -257,6 +257,11 @@ fn insert_take(tx: &Transaction<'_>, session_id: &str, t: &TakeSummary) -> rusql
         ("brow_raise_vs_pitch_r", m.brow_raise_vs_pitch_r, "r"),
         ("mouth_open_vs_pitch_r", m.mouth_open_vs_pitch_r, "r"),
         ("head_pitch_vs_pitch_r", m.head_pitch_vs_pitch_r, "r"),
+        ("notes_expected", m.notes_expected.map(f64::from), "count"),
+        ("notes_hit", m.notes_hit.map(f64::from), "count"),
+        ("range_low_midi", m.range_low_midi, "midi"),
+        ("range_high_midi", m.range_high_midi, "midi"),
+        ("breaks", m.breaks.map(f64::from), "count"),
     ];
     let mut put = tx.prepare_cached("INSERT INTO take_metrics VALUES (?1, ?2, ?3, ?4)")?;
     for (name, value, unit) in metrics {

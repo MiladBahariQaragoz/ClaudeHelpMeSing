@@ -1,0 +1,26 @@
+# Five-note scale: hear do-re-mi-fa-sol-fa-mi-re-do, then sing it back. Every note is scored.
+# Parameters under [defaults] can be overridden by a plan block.
+id = "five-note-scale"
+kind = "scale"
+name = "Five-note scale"
+summary = "Hear five notes up and back down, then sing them back, one clear note each."
+
+[timing]
+# Length of the whole pattern; each note gets an equal share (here 0.45 s).
+listen_s = 4.05
+# Silence between the pattern and your turn.
+gap_s = 0.5
+# Longest time you have to sing. The turn ends early once you have sung all the notes and stopped.
+sing_s = 7.0
+
+[pattern]
+# Semitones above the starting note: a major five-note scale, up and back down.
+steps = [0, 2, 4, 5, 7, 5, 4, 2, 0]
+
+[defaults]
+# The starting note is drawn so the whole pattern stays between `low` and `high` when it fits.
+low = "A2"
+high = "A3"
+reps = 6
+feedback = "live"
+# tolerance_cents = 50

@@ -60,6 +60,11 @@ pub fn take(index: u32) -> TakeRecord {
             brow_raise_vs_pitch_r: None,
             mouth_open_vs_pitch_r: None,
             head_pitch_vs_pitch_r: None,
+            notes_expected: None,
+            notes_hit: None,
+            range_low_midi: None,
+            range_high_midi: None,
+            breaks: None,
         },
         ratings: None,
     };
@@ -91,6 +96,8 @@ pub fn take(index: u32) -> TakeRecord {
         }],
         cue: Some(cue),
         tolerance_changed_to: None,
+        pattern_notes: Vec::new(),
+        siren: None,
         face_baseline: Some("neutral".into()),
     };
     let frames = vec![

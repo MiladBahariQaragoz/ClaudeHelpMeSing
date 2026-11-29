@@ -2,7 +2,7 @@
 //! tracker, pitch points are fed as time passes, and the drill is ticked every 20 ms.
 
 use vc_drills::def::find;
-use vc_drills::{DrillEvent, Outcome, PitchMatch, Stage, TakeEvent, TakeResult};
+use vc_drills::{BreakKind, Detail, Drill, DrillEvent, Outcome, Stage, TakeEvent, TakeResult, Task};
 use vc_dsp::notes::{PitchPoint, points_from_frames};
 use vc_dsp::pitch::PitchTracker;
 use vc_dsp::pitch::mpm::{Mpm, MpmConfig};
@@ -46,7 +46,7 @@ impl Mic {
 }
 
 /// Runs the drill over the recording, starting each take when the previous one is done.
-fn run(drill: &mut PitchMatch, mic: &Mic, until: f64) -> Vec<DrillEvent> {
+fn run(drill: &mut Drill, mic: &Mic, until: f64) -> Vec<DrillEvent> {
     let points = mic.points();
     let mut fed = 0;
     let mut events = drill.next_take(T0);
@@ -82,11 +82,11 @@ fn one_take(sung: impl Fn(f32) -> f32, sing_dur: f32, leak_gain: f32) -> (f32, T
     let def = find("pitch-match").unwrap();
     let mut params = def.defaults;
     params.reps = 1;
-    let mut drill = PitchMatch::new(def.clone(), params, 0.0, 42);
+    let mut drill = Drill::new(def.clone(), params, 0.0, 42);
     let target = {
         let ev = drill.next_take(T0);
-        let Some(DrillEvent::TakeStarted { target_midi, .. }) = ev.first() else { panic!() };
-        *target_midi
+        let Some(DrillEvent::TakeStarted { task, .. }) = ev.first() else { panic!() };
+        task.main_target()
     };
     let (sing_from, _) = drill.take().unwrap().sing_window();
     let mut mic = Mic::new(10.0);
@@ -96,7 +96,7 @@ fn one_take(sung: impl Fn(f32) -> f32, sing_dur: f32, leak_gain: f32) -> (f32, T
         mic.add(sing_from - 0.1, 1.0, sing_dur, |t| sung(t) + target);
     }
     // Re-run from a fresh drill with the same seed so `run` sees the take start.
-    let mut drill = PitchMatch::new(def, params, 0.0, 42);
+    let mut drill = Drill::new(def, params, 0.0, 42);
     let events = run(&mut drill, &mic, T0 + 9.0);
     let r = scored(&events).pop().expect("the take was scored");
     (target, r)
@@ -135,10 +135,10 @@ fn turn_ends_early_after_a_held_note_and_silence() {
     let def = find("pitch-match").unwrap();
     let mut params = def.defaults;
     params.reps = 1;
-    let mut drill = PitchMatch::new(def, params, 0.0, 1);
+    let mut drill = Drill::new(def, params, 0.0, 1);
     let ev = drill.next_take(T0);
-    let Some(DrillEvent::TakeStarted { target_midi, .. }) = ev.first() else { panic!() };
-    let target = *target_midi;
+    let Some(DrillEvent::TakeStarted { task, .. }) = ev.first() else { panic!() };
+    let target = task.main_target();
     let (sing_from, sing_to) = drill.take().unwrap().sing_window();
     drill.tick(sing_from);
     assert_eq!(drill.take().unwrap().stage(), Stage::Sing);
@@ -160,16 +160,16 @@ fn ten_good_takes_finish_the_drill_and_tighten_the_tolerance() {
     let def = find("pitch-match").unwrap();
     let params = def.defaults;
     // Pre-compute the targets and windows by running the same seed without audio.
-    let mut probe = PitchMatch::new(def.clone(), params, 0.0, 7);
+    let mut probe = Drill::new(def.clone(), params, 0.0, 7);
     let mut mic = Mic::new(80.0);
     let mut targets = Vec::new();
     let mut now = T0;
     for _ in 0..params.reps {
         let ev = probe.next_take(now);
-        let Some(DrillEvent::TakeStarted { target_midi, .. }) = ev.first() else { panic!() };
-        targets.push(*target_midi);
+        let Some(DrillEvent::TakeStarted { task, .. }) = ev.first() else { panic!() };
+        targets.push(task.main_target());
         let (from, to) = probe.take().unwrap().sing_window();
-        let t = *target_midi;
+        let t = task.main_target();
         mic.add(from - 0.1, 1.0, 1.4, move |_| t + 0.08);
         // Feed the probe a held note so its takes end at the same times as the real run.
         let pts: Vec<PitchPoint> = (0..((to - from) * 100.0) as usize)
@@ -181,7 +181,7 @@ fn ten_good_takes_finish_the_drill_and_tighten_the_tolerance() {
             probe.tick(now);
         }
     }
-    let mut drill = PitchMatch::new(def, params, 0.0, 7);
+    let mut drill = Drill::new(def, params, 0.0, 7);
     let events = run(&mut drill, &mic, T0 + 79.0);
     let results = scored(&events);
     assert_eq!(results.len(), 10);
@@ -201,13 +201,101 @@ fn ten_good_takes_finish_the_drill_and_tighten_the_tolerance() {
 #[test]
 fn output_delay_shifts_the_singing_turn() {
     let def = find("pitch-match").unwrap();
-    let (mut a, mut b) = (
-        PitchMatch::new(def.clone(), def.defaults, 0.0, 3),
-        PitchMatch::new(def.clone(), def.defaults, 0.2, 3),
-    );
+    let (mut a, mut b) =
+        (Drill::new(def.clone(), def.defaults, 0.0, 3), Drill::new(def.clone(), def.defaults, 0.2, 3));
     a.next_take(T0);
     b.next_take(T0);
     let (fa, _) = a.take().unwrap().sing_window();
     let (fb, _) = b.take().unwrap().sing_window();
     assert!((fb - fa - 0.2).abs() < 1e-9);
+}
+
+/// One take of `drill_id`: the singer's pitch curve `sung(t, task)` (seconds into their singing),
+/// starting just after the turn opens. No reference leak: the window already excludes it.
+fn one_take_of(drill_id: &str, sing_dur: f32, sung: impl Fn(f32, &Task) -> f32 + Copy) -> (Task, TakeResult) {
+    let def = find(drill_id).unwrap();
+    let mut params = def.defaults;
+    params.reps = 1;
+    let mut probe = Drill::new(def.clone(), params, 0.0, 42);
+    let ev = probe.next_take(T0);
+    let Some(DrillEvent::TakeStarted { task, .. }) = ev.first() else { panic!() };
+    let task = task.clone();
+    let (sing_from, _) = probe.take().unwrap().sing_window();
+    let mut mic = Mic::new(20.0);
+    let t2 = task.clone();
+    mic.add(sing_from - 0.1, 1.0, sing_dur, move |t| sung(t, &t2));
+    let mut drill = Drill::new(def, params, 0.0, 42);
+    let events = run(&mut drill, &mic, T0 + 19.0);
+    (task, scored(&events).pop().expect("the take was scored"))
+}
+
+/// The scale's notes, 0.45 s each, with a 40 ms slide into each new note.
+fn sing_scale(t: f32, task: &Task, wrong: Option<(usize, f32)>) -> f32 {
+    let Task::Scale { notes } = task else { panic!() };
+    let each = 0.45;
+    let i = ((t / each) as usize).min(notes.len() - 1);
+    let fix = |k: usize| notes[k] + wrong.filter(|w| w.0 == k).map_or(0.0, |w| w.1);
+    let into = t - i as f32 * each;
+    if i > 0 && into < 0.04 { fix(i - 1) + (fix(i) - fix(i - 1)) * into / 0.04 } else { fix(i) }
+}
+
+#[test]
+fn a_sung_scale_is_scored_note_by_note() {
+    let (task, r) = one_take_of("five-note-scale", 4.05, |t, task| sing_scale(t, task, None) + 0.05);
+    let Task::Scale { notes } = &task else { panic!() };
+    let (lo, hi) = (
+        find("five-note-scale").unwrap().defaults.low.midi() as f32,
+        find("five-note-scale").unwrap().defaults.high.midi() as f32,
+    );
+    assert!(notes.iter().all(|n| (lo..=hi).contains(n)), "pattern stays in range: {notes:?}");
+    let Detail::Scale(s) = &r.detail else { panic!("{r:?}") };
+    assert_eq!(s.hits(), 9, "{:#?}", s.notes.iter().map(|n| n.cents_error).collect::<Vec<_>>());
+    assert_eq!(r.outcome, Outcome::Hit);
+    assert!((r.cents_error.unwrap() - 5.0).abs() < 6.0, "{:?}", r.cents_error);
+}
+
+#[test]
+fn a_flat_top_note_in_a_scale_is_found() {
+    let (_, r) = one_take_of("five-note-scale", 4.05, |t, task| sing_scale(t, task, Some((4, -1.0))));
+    let Detail::Scale(s) = &r.detail else { panic!() };
+    assert_eq!(r.outcome, Outcome::Miss);
+    assert_eq!(s.hits(), 8, "{:#?}", s.notes.iter().map(|n| n.cents_error).collect::<Vec<_>>());
+    assert!((s.notes[4].cents_error.unwrap() + 100.0).abs() < 10.0, "{:?}", s.notes[4]);
+    assert!(vc_drills::cue::after_take(&r).contains("top note"), "{}", vc_drills::cue::after_take(&r));
+}
+
+/// Up from the siren's low to its top in `half` seconds and back; `flip` semitones added from
+/// `flip_at` seconds until the same height on the way down.
+fn sing_siren(t: f32, task: &Task, reach: f32, flip: Option<(f32, f32)>) -> f32 {
+    let Task::Siren { low, top } = task else { panic!() };
+    let half = 1.6;
+    let x = if t < half { t / half } else { (2.0 - t / half).max(0.0) };
+    let m = low + (top + reach - low) * x;
+    match flip {
+        Some((at, size)) if t >= at && t <= 2.0 * half - at => m + size,
+        _ => m,
+    }
+}
+
+#[test]
+fn a_smooth_siren_to_the_top_is_a_hit() {
+    let (task, r) = one_take_of("siren", 3.2, |t, task| sing_siren(t, task, 0.2, None));
+    let Detail::Siren(s) = &r.detail else { panic!() };
+    assert_eq!(r.outcome, Outcome::Hit, "{s:?}");
+    assert!((s.high_midi.unwrap() - task.main_target() - 0.2).abs() < 0.3, "{s:?}");
+    assert!(s.breaks.iter().all(|b| b.kind != BreakKind::Jump), "{:?}", s.breaks);
+}
+
+#[test]
+fn a_siren_that_turns_back_early_or_flips_is_reported() {
+    let (_, r) = one_take_of("siren", 3.2, |t, task| sing_siren(t, task, -2.0, None));
+    assert_eq!(r.outcome, Outcome::Miss);
+    assert!((r.cents_error.unwrap() + 200.0).abs() < 30.0, "{:?}", r.cents_error);
+    assert!(vc_drills::cue::after_take(&r).contains("2 semitones"), "{}", vc_drills::cue::after_take(&r));
+
+    let (_, r) = one_take_of("siren", 3.2, |t, task| sing_siren(t, task, -3.0, Some((0.8, 3.0))));
+    let Detail::Siren(s) = &r.detail else { panic!() };
+    let jumps: Vec<_> = s.breaks.iter().filter(|b| b.kind == BreakKind::Jump).collect();
+    assert!(!jumps.is_empty(), "{:?}", s.breaks);
+    assert!((jumps[0].to_midi - jumps[0].from_midi - 3.0).abs() < 1.0, "{jumps:?}");
 }

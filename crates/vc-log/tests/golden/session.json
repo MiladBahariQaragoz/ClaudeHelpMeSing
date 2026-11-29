@@ -66,7 +66,12 @@
         "mouth_open_median": 0.214,
         "brow_raise_vs_pitch_r": null,
         "mouth_open_vs_pitch_r": null,
-        "head_pitch_vs_pitch_r": null
+        "head_pitch_vs_pitch_r": null,
+        "notes_expected": null,
+        "notes_hit": null,
+        "range_low_midi": null,
+        "range_high_midi": null,
+        "breaks": null
       },
       "ratings": null
     }
