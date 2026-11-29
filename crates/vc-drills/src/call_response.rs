@@ -6,7 +6,11 @@
 //! The machine has no clock or audio of its own. The caller passes the time (seconds on the capture
 //! clock) to [`Take::tick`], feeds pitch points with [`Take::push`], and plays the tone when asked.
 
-use crate::def::Timing;
+use crate::def::{Hold, Timing};
+use crate::hold::{
+    HissScore, LevelPoint, MessaScore, SustainScore, VowelScore, longest_note, score_hiss, score_messa,
+    score_sustain, score_vowels,
+};
 use crate::score::{ScaleScore, SirenScore, score_scale, score_siren};
 use crate::task::{Task, Tone};
 use vc_dsp::notes::{PitchPoint, Segmentation, SungNote, segment};
@@ -55,6 +59,12 @@ pub enum Detail {
     Single,
     Scale(ScaleScore),
     Siren(SirenScore),
+    Sustain(SustainScore),
+    Hiss(HissScore),
+    /// `None` when nothing was voiced.
+    Vowels(Option<VowelScore>),
+    /// `None` with under a second of voice.
+    Messa(Option<MessaScore>),
 }
 
 /// Result of one take.
@@ -98,6 +108,10 @@ pub struct Take {
     stage: Stage,
     started: f64,
     points: Vec<PitchPoint>,
+    /// Battery drill settings.
+    hold: Hold,
+    /// Loudness frames from the start of the take (the gap's give the room level for hisses).
+    levels: Vec<LevelPoint>,
 }
 
 impl Take {
@@ -118,8 +132,48 @@ impl Take {
             stage: Stage::Listen,
             started: now,
             points: Vec::new(),
+            hold: Hold::default(),
+            levels: Vec::new(),
         };
         (take, events)
+    }
+
+    /// The battery settings of the drill (`[hold]` in its file).
+    pub fn with_hold(mut self, hold: Hold) -> Self {
+        self.hold = hold;
+        self
+    }
+
+    /// Feeds loudness frames (needed by hisses and swells). Frames from the start of the take to
+    /// the end of the singing window are kept.
+    pub fn push_levels(&mut self, levels: &[LevelPoint]) {
+        let (_, to) = self.sing_window();
+        let from = self.started;
+        self.levels.extend(levels.iter().filter(|l| l.t >= from && l.t < to));
+    }
+
+    /// Loudness frames inside the singing window.
+    fn turn_levels(&self) -> Vec<LevelPoint> {
+        let (from, _) = self.sing_window();
+        self.levels.iter().copied().filter(|l| l.t >= from).collect()
+    }
+
+    /// Seconds with a pitch so far in the singing window.
+    pub fn voiced_s(&self) -> f64 {
+        self.points.iter().filter(|p| p.midi.is_some()).count() as f64 * HOP_S
+    }
+
+    /// How long the current sound has lasted (short breaks bridged), for the hold timer: voice,
+    /// or for a hiss, loudness above the room level.
+    pub fn holding_s(&self) -> f64 {
+        match &self.task {
+            Task::Hiss { sound } => {
+                let (from, _) = self.sing_window();
+                let before: Vec<LevelPoint> = self.levels.iter().copied().filter(|l| l.t < from).collect();
+                f64::from(score_hiss(sound, &before, &self.turn_levels(), HOP_S).longest_s)
+            }
+            _ => f64::from(score_sustain(&self.points, HOP_S, None).held_s),
+        }
     }
 
     pub fn stage(&self) -> Stage {
@@ -192,6 +246,15 @@ impl Take {
     /// The singer has done what was asked and stopped: held a note (pitch matching), sung as
     /// many notes as the pattern has (scale), or sung a siren (siren).
     fn finished_early(&self, now: f64) -> bool {
+        let quiet_for = self.hold.end_after_silence_s();
+        if let Task::Hiss { sound } = &self.task {
+            // The hiss has no pitch: it ends once the level has been back at the room's for a while.
+            let (from, _) = self.sing_window();
+            let before: Vec<LevelPoint> = self.levels.iter().copied().filter(|l| l.t < from).collect();
+            let h = score_hiss(sound, &before, &self.turn_levels(), HOP_S);
+            let last_loud = self.turn_levels().iter().rev().find(|l| l.dbfs >= h.threshold_dbfs).map(|l| l.t);
+            return h.longest_s >= 1.0 && last_loud.is_some_and(|t| now - t >= quiet_for);
+        }
         let Some(last) = self.points.iter().rev().find(|p| p.midi.is_some()).map(|p| p.t) else {
             return false;
         };
@@ -208,6 +271,70 @@ impl Take {
                 let voiced = self.points.iter().filter(|p| p.midi.is_some()).count() as f64 * HOP_S;
                 silent >= SIREN_EARLY_SILENCE_S && voiced >= SIREN_EARLY_VOICED_S
             }
+            Task::Sustain { .. } => {
+                let need = self.hold.min_s.map_or(1.0, f64::from);
+                silent >= quiet_for && self.holding_s() >= need
+            }
+            Task::Vowels { vowels, each_s, .. } => {
+                silent >= quiet_for && self.voiced_s() >= (vowels.len() as f64 - 0.5) * f64::from(*each_s)
+            }
+            Task::Messa { .. } => silent >= quiet_for && self.voiced_s() >= 4.0,
+            Task::Hiss { .. } => false,
+        }
+    }
+
+    /// Scores the battery drills.
+    fn score_battery(
+        &self,
+        seg: &Segmentation,
+        sang: bool,
+    ) -> (Outcome, Option<SungNote>, Option<f32>, Detail) {
+        let tol = self.tolerance_cents;
+        let note = longest_note(&seg.notes);
+        let err = |target: f32| note.map(|n| n.cents_error(target));
+        let pitched = |target: f32, ok: bool| match err(target) {
+            Some(c) if c.abs() <= tol && ok => Outcome::Hit,
+            Some(_) => Outcome::Miss,
+            None if sang => Outcome::NoSteadyNote,
+            None => Outcome::Silent,
+        };
+        match &self.task {
+            Task::Sustain { target } => {
+                let s = score_sustain(&self.points, HOP_S, self.hold.min_s);
+                // A timed sustain needs the note held that long; the longest note only needs a
+                // second of voice (it is a measurement, not a target).
+                let ok = match s.min_s {
+                    Some(m) => note.is_some_and(|n| n.duration_s() + 0.05 >= f64::from(m)),
+                    None => s.held_s >= 1.0,
+                };
+                (pitched(*target, ok), note, err(*target), Detail::Sustain(s))
+            }
+            Task::Vowels { target, vowels, each_s } => {
+                let v = score_vowels(&self.points, vowels, *each_s);
+                let ok = v.as_ref().is_some_and(|v| v.voiced_share >= 0.7);
+                (pitched(*target, ok), note, err(*target), Detail::Vowels(v))
+            }
+            Task::Messa { target } => {
+                let m = score_messa(&self.points, &self.turn_levels(), *target);
+                let ok =
+                    m.is_some_and(|m| m.rise_db.min(m.fall_db) >= 6.0 && (0.2..=0.8).contains(&m.peak_at));
+                let c = m.and_then(|m| m.cents_error).or(err(*target));
+                let outcome = match (m, sang) {
+                    (_, false) => Outcome::Silent,
+                    (None, true) => Outcome::NoSteadyNote,
+                    (Some(_), true) if c.is_some_and(|c| c.abs() <= tol) && ok => Outcome::Hit,
+                    (Some(_), true) => Outcome::Miss,
+                };
+                (outcome, note, c, Detail::Messa(m))
+            }
+            Task::Hiss { sound } => {
+                let (from, _) = self.sing_window();
+                let before: Vec<LevelPoint> = self.levels.iter().copied().filter(|l| l.t < from).collect();
+                let h = score_hiss(sound, &before, &self.turn_levels(), HOP_S);
+                let outcome = if h.longest_s >= 1.0 { Outcome::Hit } else { Outcome::Silent };
+                (outcome, None, None, Detail::Hiss(h))
+            }
+            _ => (Outcome::Silent, None, None, Detail::Single),
         }
     }
 
@@ -217,6 +344,10 @@ impl Take {
         let tol = self.tolerance_cents;
         let sang = voiced_s >= 0.2;
         let (outcome, note, cents_error, detail) = match &self.task {
+            Task::Sustain { .. } | Task::Hiss { .. } | Task::Vowels { .. } | Task::Messa { .. } => {
+                // Scored in `score_battery` below.
+                (Outcome::Silent, None, None, Detail::Single)
+            }
             Task::Single { target } | Task::Model { target, .. } => {
                 let note = segmentation
                     .notes
@@ -257,6 +388,13 @@ impl Take {
                 let err = s.high_midi.filter(|_| sang).map(|h| (h - top) * 100.0);
                 (outcome, None, err, Detail::Siren(s))
             }
+        };
+        let (outcome, note, cents_error, detail) = match (outcome, detail) {
+            (o, Detail::Single) => match &self.task {
+                Task::Single { .. } | Task::Model { .. } => (o, note, cents_error, Detail::Single),
+                _ => self.score_battery(&segmentation, sang),
+            },
+            other => (other.0, note, cents_error, other.1),
         };
         TakeResult {
             target_midi: self.task.main_target(),

@@ -62,6 +62,30 @@ pub fn load_sessions(root: &Path) -> (Vec<Loaded>, Vec<(PathBuf, String)>) {
     (found, skipped)
 }
 
+/// How many recent siren takes set the battery's range.
+pub const RANGE_TAKES: usize = 6;
+
+/// The singer's usual range (MIDI): the medians of the lowest and highest notes in the last
+/// `last` siren takes. Medians, so one cracked top note or growled bottom does not move it.
+pub fn siren_range(sessions: &[Loaded], last: usize) -> Option<(f64, f64)> {
+    let takes: Vec<(f64, f64)> = sessions
+        .iter()
+        .flat_map(|l| &l.session.takes)
+        .filter(|t| t.drill_id == "siren")
+        .filter_map(|t| Some((t.summary.range_low_midi?, t.summary.range_high_midi?)))
+        .collect();
+    let recent = &takes[takes.len().saturating_sub(last)..];
+    if recent.is_empty() {
+        return None;
+    }
+    let median = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        let n = v.len();
+        if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 }
+    };
+    Some((median(recent.iter().map(|r| r.0).collect()), median(recent.iter().map(|r| r.1).collect())))
+}
+
 /// The session whose id or folder name is `key`, or starts with it (when only one does).
 pub fn find_session<'a>(sessions: &'a [Loaded], key: &str) -> Result<&'a Loaded, String> {
     if let Some(s) = sessions.iter().find(|s| s.session.session_id == key || s.folder == key) {
@@ -237,6 +261,24 @@ pub struct DrillStats {
     /// Takes whose longest note had vibrato.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vibrato_takes: Option<u32>,
+    /// Battery drills: longest sound of the session, seconds (sustain: longest voice; s-z: per
+    /// sound), the s/z ratio, the swell, and the vowel space.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held_max_s: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub s_max_s: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub z_max_s: Option<f64>,
+    /// Longest /s/ ÷ longest /z/: about 1 is typical; well above 1.4 can mean air leaking through
+    /// the folds while they vibrate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub s_z_ratio: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swell_db: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cents_per_10db: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vowel_space_hz2: Option<f64>,
     /// Ratings (means over the rated takes).
     pub effort_mean: Option<f64>,
     pub ease_mean: Option<f64>,
@@ -471,6 +513,27 @@ pub fn drill_stats(drill_id: &str, takes: &[&TakeSummary]) -> DrillStats {
     d.f1_hz = m(|t| t.summary.f1_hz).map(|v| round(v, 0));
     d.vtl_cm = m(|t| t.summary.vtl_cm).map(|v| round(v, 1));
     d.onset_rise_ms = m(|t| t.summary.onset_rise_ms).map(|v| round(v, 0));
+    let longest = |sound: Option<&str>| {
+        takes
+            .iter()
+            .filter(|t| sound.is_none_or(|s| t.summary.sound.as_deref() == Some(s)))
+            .filter_map(|t| t.summary.held_s)
+            .reduce(f64::max)
+    };
+    if takes.iter().any(|t| t.summary.sound.is_some()) {
+        d.s_max_s = longest(Some("s"));
+        d.z_max_s = longest(Some("z"));
+        if let (Some(s), Some(z)) = (d.s_max_s, d.z_max_s)
+            && z > 0.0
+        {
+            d.s_z_ratio = Some(round(s / z, 2));
+        }
+    } else {
+        d.held_max_s = longest(None);
+    }
+    d.swell_db = m(|t| t.summary.swell_db).map(|v| round(v, 1));
+    d.cents_per_10db = m(|t| t.summary.cents_per_10db).map(|v| round(v, 0));
+    d.vowel_space_hz2 = m(|t| t.summary.vowel_space_hz2).map(|v| round(v, -3));
     if d.cpps_db.is_some() {
         d.vibrato_takes = Some(takes.iter().filter(|t| t.summary.vibrato_rate_hz.is_some()).count() as u32);
     }
@@ -772,6 +835,21 @@ fn drill_line(d: &DrillStats) -> String {
     }
     if !face.is_empty() {
         parts.push(format!("face: {}", face.join(", ")));
+    }
+    if let Some(h) = d.held_max_s {
+        parts.push(format!("longest {h:.1} s"));
+    }
+    if d.s_max_s.is_some() || d.z_max_s.is_some() {
+        let f = |v: Option<f64>| v.map_or("–".to_string(), |v| format!("{v:.1} s"));
+        let ratio = d.s_z_ratio.map_or(String::new(), |r| format!(", s/z {r:.2}"));
+        parts.push(format!("longest s {}, z {}{ratio}", f(d.s_max_s), f(d.z_max_s)));
+    }
+    if let Some(sw) = d.swell_db {
+        let drift = d.cents_per_10db.map_or(String::new(), |c| format!(", pitch {c:+.0} cents per 10 dB"));
+        parts.push(format!("swell {sw:.0} dB{drift}"));
+    }
+    if let Some(a) = d.vowel_space_hz2 {
+        parts.push(format!("vowel space {:.0}k Hz²", a / 1000.0));
     }
     let mut voice = Vec::new();
     if let Some(v) = d.cpps_db {

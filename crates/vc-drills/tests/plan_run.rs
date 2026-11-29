@@ -27,6 +27,9 @@ fn sung(task: &Task, t: f64) -> Option<f32> {
             let x = if t < 1.5 { t / 1.5 } else { 2.0 - t / 1.5 };
             low + (top - low) * x
         }),
+        Task::Sustain { target } | Task::Messa { target } => (t < 3.5).then_some(*target),
+        Task::Vowels { target, vowels, each_s } => (t < vowels.len() as f32 * each_s).then_some(*target),
+        Task::Hiss { .. } => None,
     }
 }
 
@@ -78,5 +81,22 @@ fn a_valid_plan_runs_every_block_to_the_end() {
         assert_eq!(results.len() as u32, b.params.reps, "{}", b.drill_id);
         let hits = results.iter().filter(|r| r.outcome == Outcome::Hit).count();
         assert!(hits as u32 >= b.params.reps - 1, "{}: {results:#?}", b.drill_id);
+    }
+}
+
+#[test]
+fn the_battery_runs_every_block_to_the_end() {
+    use vc_drills::battery::{BatteryNotes, plan_json};
+    let text = plan_json(
+        BatteryNotes::from_range(Some((44.0, 57.0))),
+        true,
+        "2026-12-01",
+        "2026-12-01T09:00:00+01:00",
+    );
+    let p = plan::parse(&text).unwrap();
+    for b in &p.blocks {
+        // Pitch only (no loudness frames): every take still ends and is scored.
+        let results = run_block(b);
+        assert_eq!(results.len() as u32, b.params.reps, "{}", b.drill_id);
     }
 }

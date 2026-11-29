@@ -210,6 +210,20 @@ pub struct TakeMetrics {
     /// Loudness trend over the longest held note, dB per second.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loudness_slope_db_per_s: Option<f64>,
+    /// Battery drills: longest stretch of sound, seconds (sustain: voice; hiss: above the room).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_s: Option<f64>,
+    /// Hiss takes: "s" or "z".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<String>,
+    /// Messa di voce: the smaller of the rise and the fall, dB; pitch change per 10 dB louder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swell_db: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cents_per_10db: Option<f64>,
+    /// Vowel ladder: area of the vowel polygon in the F1–F2 plane, Hz² (from the voice analysis).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vowel_space_hz2: Option<f64>,
 }
 
 /// Per-take ratings by the singer, each 0–10 or `null` when skipped.
@@ -262,10 +276,76 @@ pub struct TakeDetail {
     /// earlier in the session), "raw" (none was recorded yet), or `null` (no face data).
     #[serde(default)]
     pub face_baseline: Option<String>,
+    /// Battery drills: what was measured (exactly one is set for those drills).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sustain: Option<SustainRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hiss: Option<HissRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vowels: Option<VowelsRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messa: Option<MessaRecord>,
     /// Voice measures from the take's audio (phase 2). Absent in older takes until `vcoach analyze`
     /// fills it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<VoiceRecord>,
+}
+
+/// A sustain or longest-note take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SustainRecord {
+    /// Longest stretch of voice (breaks under 0.15 s bridged), seconds.
+    pub held_s: f64,
+    /// Hold asked for (`null`: as long as is comfortable).
+    pub min_s: Option<f64>,
+}
+
+/// An /s/ or /z/ take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HissRecord {
+    pub sound: String,
+    /// Longest stretch above the threshold, seconds.
+    pub longest_s: f64,
+    /// Room level in the gap before the turn, and the threshold (10 dB above), dBFS.
+    pub floor_dbfs: f64,
+    pub threshold_dbfs: f64,
+}
+
+/// A vowel ladder take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VowelsRecord {
+    /// Share of the vowel windows that was voiced, 0–1.
+    pub voiced_share: f64,
+    pub windows: Vec<VowelWindowRecord>,
+}
+
+/// Where one vowel was due (from the first sound of the turn), seconds on the session clock.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VowelWindowRecord {
+    /// "i", "e", "a", "o" or "u".
+    pub vowel: String,
+    pub start_s: f64,
+    pub end_s: f64,
+    /// Median mouth opening in the window (relative as `face_baseline` says), when the camera saw
+    /// the face.
+    #[serde(default)]
+    pub mouth_open: Option<f64>,
+}
+
+/// A messa di voce take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MessaRecord {
+    pub voiced_s: f64,
+    /// Loudest smoothed level above the start and above the end, dB.
+    pub rise_db: f64,
+    pub fall_db: f64,
+    /// Where the loudest point fell, 0–1.
+    pub peak_at: f64,
+    /// RMS distance of the level from a smooth arch, dB.
+    pub unevenness_db: f64,
+    /// Pitch change per 10 dB louder, cents (negative: flat when loud).
+    pub cents_per_10db: Option<f64>,
+    pub cents_error: Option<f64>,
 }
 
 /// Version of the voice analysis that filled a [`VoiceRecord`]; raised when the measures change,
@@ -298,6 +378,20 @@ pub struct VoiceRecord {
     pub vtl_cm: Option<Spread>,
     /// One entry per held note of the take, in order.
     pub notes: Vec<NoteVoice>,
+    /// Vowel ladder takes: formants per vowel window, and the vowel space.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub vowels: Vec<VowelVoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vowel_space_hz2: Option<f64>,
+}
+
+/// Formants of one vowel of a vowel ladder (medians over its window).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VowelVoice {
+    pub vowel: String,
+    pub f1_hz: Option<f64>,
+    pub f2_hz: Option<f64>,
+    pub f3_hz: Option<f64>,
 }
 
 /// Voice measures of one held note.

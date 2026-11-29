@@ -47,7 +47,8 @@ fn sung_take() -> (Vec<f32>, Vec<FrameRow>, NoteRecord) {
 #[test]
 fn a_sung_take_gets_tone_formants_vibrato_and_onset() {
     let (x, frames, note) = sung_take();
-    let v = analyze(TakeAudio { samples: &x, sample_rate: SR, start_s: START_S }, &frames, &[note]).unwrap();
+    let v =
+        analyze(TakeAudio { samples: &x, sample_rate: SR, start_s: START_S }, &frames, &[note], &[]).unwrap();
     assert_eq!(v.analysis_version, VOICE_ANALYSIS_VERSION);
     assert!(v.voiced_frames >= 195, "{}", v.voiced_frames);
     // A clean harmonic tone: a tall cepstral peak.
@@ -76,7 +77,8 @@ fn silence_gives_no_voice_block() {
     let (x, mut frames, note) = sung_take();
     frames.iter_mut().for_each(|f| f.f0_hz = None);
     assert!(
-        analyze(TakeAudio { samples: &x, sample_rate: SR, start_s: START_S }, &frames, &[note]).is_none()
+        analyze(TakeAudio { samples: &x, sample_rate: SR, start_s: START_S }, &frames, &[note], &[])
+            .is_none()
     );
 }
 
@@ -101,4 +103,52 @@ fn written_takes_carry_the_voice_block_even_without_saving_audio() {
     let detail: TakeDetail = serde_json::from_slice(&std::fs::read(dir.join(&t.file)).unwrap()).unwrap();
     assert!(detail.voice.unwrap().notes[0].vibrato.is_some());
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_vowel_ladder_gets_formants_per_vowel_and_a_vowel_space() {
+    use vc_dsp::testsignals::vowel;
+    // Male vowel formants (Peterson & Barney style), 1.5 s each on C3.
+    let ladder = [
+        ("i", [270.0, 2290.0, 3010.0]),
+        ("e", [530.0, 1840.0, 2480.0]),
+        ("a", [730.0, 1090.0, 2440.0]),
+        ("o", [570.0, 840.0, 2410.0]),
+        ("u", [300.0, 870.0, 2240.0]),
+    ];
+    let mut x = Vec::new();
+    let mut windows = Vec::new();
+    for (i, (v, f)) in ladder.iter().enumerate() {
+        x.extend(vowel(SR, 130.81, *f, 1.5));
+        let start = START_S + i as f64 * 1.5;
+        windows.push(VowelWindowRecord {
+            vowel: (*v).into(),
+            start_s: start,
+            end_s: start + 1.5,
+            mouth_open: None,
+        });
+    }
+    let frames: Vec<FrameRow> = (0..x.len() / 480)
+        .map(|i| FrameRow {
+            t_ms: (START_S + i as f64 * 0.01) * 1000.0,
+            stage: "sing",
+            f0_hz: Some(130.81),
+            confidence: 0.95,
+            loudness_dbfs: -20.0,
+            target_hz: Some(130.81),
+        })
+        .collect();
+    let v = analyze(TakeAudio { samples: &x, sample_rate: SR, start_s: START_S }, &frames, &[], &windows)
+        .unwrap();
+    assert_eq!(v.vowels.iter().map(|w| w.vowel.as_str()).collect::<Vec<_>>(), ["i", "e", "a", "o", "u"]);
+    for (got, (name, f)) in v.vowels.iter().zip(&ladder) {
+        let f1 = got.f1_hz.unwrap();
+        let f2 = got.f2_hz.unwrap();
+        // LPC pulls a low F1 toward the nearest harmonic (130.8 Hz apart here).
+        assert!((f1 - f64::from(f[0])).abs() < 0.12 * f64::from(f[0]).max(400.0), "{name} F1 {f1}");
+        assert!((f2 - f64::from(f[1])).abs() < 0.10 * f64::from(f[1]), "{name} F2 {f2}");
+    }
+    // The true pentagon (shoelace over the formants above) is about 4.0e5 Hz².
+    let area = v.vowel_space_hz2.unwrap();
+    assert!((3.0e5..9.0e5).contains(&area), "{area}");
 }

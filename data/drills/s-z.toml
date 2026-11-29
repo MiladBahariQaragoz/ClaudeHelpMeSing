@@ -1,0 +1,23 @@
+# S/Z: a long "sss" and a long "zzz", each as long as is comfortable. The ratio of the two hints at
+# whether air leaks through the folds when they vibrate (research 2.1, item 2).
+id = "s-z"
+kind = "hiss"
+name = "S and Z"
+summary = "A long \"sss\", then a long \"zzz\", each as long as is comfortable."
+
+[timing]
+# No reference: a short countdown instead.
+listen_s = 1.5
+gap_s = 2.0
+sing_s = 40.0
+
+[hold]
+# Alternating take by take.
+sounds = ["s", "z"]
+end_after_silence_s = 1.5
+
+[defaults]
+low = "A2"
+high = "A3"
+reps = 4
+feedback = "after-take"

@@ -1,4 +1,5 @@
-//! `vcoach plan validate | install | show`: the practice plan the app runs as "Today's plan".
+//! `vcoach plan validate | install | show` and `vcoach battery`: the practice plan the app runs
+//! as "Today's plan".
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -119,6 +120,44 @@ fn install_at(root: &Path, new: &Plan, text: &str) -> std::io::Result<Option<Pat
     std::fs::write(&tmp, body)?;
     std::fs::rename(tmp, &cur)?;
     Ok(archived)
+}
+
+/// Writes the diagnostic battery as today's plan, on notes from the recent sirens.
+pub fn battery(dry_run: bool) -> ExitCode {
+    let Some(root) = crate::data_dir() else { return ExitCode::FAILURE };
+    let (sessions, _) = vc_log::digest::load_sessions(&root);
+    let range = vc_log::digest::siren_range(&sessions, vc_log::digest::RANGE_TAKES);
+    let notes = vc_drills::battery::BatteryNotes::from_range(range);
+    let (_, written_at) = vc_log::digest::now();
+    let text = vc_drills::battery::plan_json(notes, range.is_some(), &written_at[..10], &written_at);
+    let new = match plan::parse(&text) {
+        Ok(p) => p,
+        Err(errors) => {
+            eprintln!("vcoach: the battery plan is not valid (a bug): {errors:?}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if range.is_none() {
+        out!("No sirens logged yet, so the battery uses the default notes (A2–A3).");
+    }
+    if dry_run {
+        out!("{text}");
+        return ExitCode::SUCCESS;
+    }
+    match install_at(&root, &new, &text) {
+        Ok(archived) => {
+            if let Some(a) = archived {
+                out!("The previous plan is kept as {}.", a.display());
+            }
+            out!("The battery is today's plan.");
+            print(&new);
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("vcoach: could not install the battery: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 pub fn show() -> ExitCode {

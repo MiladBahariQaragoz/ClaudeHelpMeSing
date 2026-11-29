@@ -1,0 +1,21 @@
+# Longest note: hear a comfortable note, then hold it on "ah" for as long as is comfortable, without
+# squeezing out the last of the air. Measures maximum phonation time and how the loudness holds up.
+id = "max-sustain"
+kind = "sustain"
+name = "Longest note"
+summary = "Hold one comfortable note on \"ah\" for as long as is comfortable."
+prompt = "Take a full, easy breath and hold \"ah\" for as long as is comfortable. Stop before it strains."
+
+[timing]
+listen_s = 1.5
+gap_s = 2.0
+sing_s = 40.0
+
+[hold]
+end_after_silence_s = 1.5
+
+[defaults]
+low = "C3"
+high = "C3"
+reps = 2
+feedback = "after-take"
