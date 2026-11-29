@@ -26,6 +26,11 @@ pub const FPS: u32 = 30;
 /// `V4L2_CID_EXPOSURE_AUTO_PRIORITY` ("exposure, dynamic framerate"): when on, the camera may
 /// stretch exposure in dim light and drop to ~10 fps.
 const EXPOSURE_AUTO_PRIORITY: u32 = 0x009a_0903;
+/// `V4L2_CID_BACKLIGHT_COMPENSATION`: how much auto exposure brightens a subject in front of a
+/// bright background.
+const BACKLIGHT_COMPENSATION: u32 = 0x0098_091c;
+/// Asked for to get the strongest backlight compensation (the driver clamps it to the range).
+const BACKLIGHT_MAX_ASK: i64 = 255;
 
 /// How often to look for a camera when there is none.
 const SEARCH_EVERY: Duration = Duration::from_secs(1);
@@ -249,6 +254,7 @@ fn stream(
     stop: &AtomicBool,
 ) -> std::io::Result<()> {
     let dev = open(&cam.path)?;
+    let _backlight = BacklightBoost::apply(&dev);
     let fmt = dev.format()?;
     let mut stream = v4l::io::mmap::Stream::with_buffers(&dev, Type::VideoCapture, 4)?;
     stream.set_timeout(Duration::from_millis(FRAME_TIMEOUT_MS));
@@ -336,6 +342,51 @@ fn open(path: &Path) -> std::io::Result<Device> {
     let _ = dev
         .set_control(v4l::Control { id: EXPOSURE_AUTO_PRIORITY, value: v4l::control::Value::Boolean(false) });
     Ok(dev)
+}
+
+/// The strongest backlight compensation while the app streams, and the camera's own setting back
+/// afterwards (other apps share the camera, and UVC cameras keep the value until they lose power).
+///
+/// The singer often sits with a window or lamp behind them: the auto exposure then balances the
+/// bright background and leaves the face dark, which makes the blendshapes (brows) jitter. The
+/// strongest compensation lifts the face (integrated laptop camera: face brightness 107 → 133 of
+/// 255). Cameras without the control are left alone.
+struct BacklightBoost<'a> {
+    dev: &'a Device,
+    before: Option<i64>,
+}
+
+impl<'a> BacklightBoost<'a> {
+    fn apply(dev: &'a Device) -> Self {
+        let get = || match dev.control(BACKLIGHT_COMPENSATION).ok()?.value {
+            v4l::control::Value::Integer(v) => Some(v),
+            _ => None,
+        };
+        let set = |v: i64| {
+            dev.set_control(v4l::Control {
+                id: BACKLIGHT_COMPENSATION,
+                value: v4l::control::Value::Integer(v),
+            })
+        };
+        // `query_controls` would give the maximum, but v4l 0.14 panics on compound controls (the
+        // integrated camera has a region-of-interest rectangle). UVC drivers clamp out-of-range
+        // values to the control's range, so asking for a large value sets the maximum; drivers
+        // that refuse it keep their own setting.
+        let before = get().filter(|_| set(BACKLIGHT_MAX_ASK).is_ok());
+        let before = before.filter(|&b| get() != Some(b));
+        Self { dev, before }
+    }
+}
+
+impl Drop for BacklightBoost<'_> {
+    fn drop(&mut self) {
+        if let Some(v) = self.before {
+            let _ = self.dev.set_control(v4l::Control {
+                id: BACKLIGHT_COMPENSATION,
+                value: v4l::control::Value::Integer(v),
+            });
+        }
+    }
 }
 
 /// MJPEG → packed RGB. `None` for a broken frame (they happen on some cameras after reconnects).

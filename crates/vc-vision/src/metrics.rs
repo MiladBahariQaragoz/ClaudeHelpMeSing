@@ -26,6 +26,14 @@ mod lm {
     pub const LEFT_LOWER_LID: usize = 374;
 }
 
+/// Frames the landmark measures are smoothed over (median; about 0.15 s at 30 fps).
+pub const SMOOTH_FRAMES: usize = 5;
+/// Frames the blendshape measures are smoothed over (median; about 0.5 s at 30 fps).
+pub const SMOOTH_FRAMES_SLOW: usize = 15;
+/// Positions in [`FaceMetrics::to_array`] of the blendshape measures: squint, brow raise, brow
+/// down, lip-corner pull.
+const BLENDSHAPE_FIELDS: [usize; 4] = [4, 5, 6, 7];
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FaceMetrics {
     /// Gap between the inner lips ÷ eye-corner distance. The main measure of mouth opening.
@@ -113,6 +121,22 @@ impl FaceMetrics {
     /// The values in [`FaceMetrics::named`] order.
     pub fn to_array(&self) -> [f32; 11] {
         self.named().map(|(_, v)| v)
+    }
+
+    /// The median of the newest frames, metric by metric (`recent`: oldest first). Landmark
+    /// measures use the last [`SMOOTH_FRAMES`]; the blendshape measures (squint, brows, lip-corner
+    /// pull), which jitter more, especially in a backlit picture, use the last
+    /// [`SMOOTH_FRAMES_SLOW`]. `None` when `recent` is empty.
+    pub fn smoothed(recent: &[FaceMetrics]) -> Option<FaceMetrics> {
+        if recent.is_empty() {
+            return None;
+        }
+        Some(Self::from_array(std::array::from_fn(|i| {
+            let n = if BLENDSHAPE_FIELDS.contains(&i) { SMOOTH_FRAMES_SLOW } else { SMOOTH_FRAMES };
+            let mut c: Vec<f32> = recent.iter().rev().take(n).map(|m| m.to_array()[i]).collect();
+            c.sort_by(f32::total_cmp);
+            c[c.len() / 2]
+        })))
     }
 
     /// Inverse of [`FaceMetrics::to_array`].
@@ -254,5 +278,31 @@ mod tests {
         assert!((m.lip_corner_pull - 0.3).abs() < 1e-5);
         assert!((m.brow_down - 0.2).abs() < 1e-5);
         assert_eq!(m.named()[0], ("mouth_open", m.mouth_open));
+    }
+
+    #[test]
+    fn smoothing_is_longer_for_blendshape_measures() {
+        // 15 frames: brows jitter ±0.12 around 0.1; the mouth opens in the last 5 frames.
+        let frames: Vec<FaceMetrics> = (0..15)
+            .map(|i| FaceMetrics {
+                brow_raise: if i % 2 == 0 { 0.22 } else { -0.02 },
+                mouth_open: if i >= 10 { 0.4 } else { 0.0 },
+                ..FaceMetrics::default()
+            })
+            .collect();
+        let s = FaceMetrics::smoothed(&frames).unwrap();
+        // The mouth follows the newest 5 frames at once.
+        assert_eq!(s.mouth_open, 0.4);
+        // Brows: median of 15 alternating frames (8 high, 7 low) stays on one value, never a spike
+        // from the newest frame alone.
+        assert_eq!(s.brow_raise, 0.22);
+        let jitter: Vec<FaceMetrics> =
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.14, 0.14, 0.14]
+                .iter()
+                .map(|&b| FaceMetrics { brow_raise: b, ..FaceMetrics::default() })
+                .collect();
+        // Three jumpy frames in a row would move a 5-frame median; the 15-frame one holds.
+        assert_eq!(FaceMetrics::smoothed(&jitter).unwrap().brow_raise, 0.0);
+        assert!(FaceMetrics::smoothed(&[]).is_none());
     }
 }
