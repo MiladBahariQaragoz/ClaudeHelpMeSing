@@ -112,8 +112,14 @@ pub struct SirenScore {
     pub breaks: Vec<Break>,
 }
 
-/// Smoothing window for the siren contour (median), frames.
+/// Smoothing window for the siren contour that breaks are found on (median), frames.
 const SMOOTH: usize = 5;
+/// A wider median (frames) that the range points are checked against: a point of the breaks
+/// contour further than [`RANGE_OUTLIER_SEMITONES`] from it is a tracker glitch (the user's siren,
+/// 2026-11-29: 50 ms an octave down at the end counted as reaching C2), not range. The range itself
+/// keeps the narrow contour, so the top of the siren is not shaved off.
+const SMOOTH_RANGE: usize = 15;
+const RANGE_OUTLIER_SEMITONES: f32 = 3.0;
 /// A change this large (semitones) within [`JUMP_WINDOW_S`] is a break, not a glide: a fast siren
 /// moves about one semitone in that time, and the tracker spreads a real flip over a few frames.
 const JUMP_SEMITONES: f32 = 2.0;
@@ -122,28 +128,42 @@ const JUMP_WINDOW_S: f64 = 0.04;
 /// dropouts inside the glide, longer ones are breaths.
 const GAP_S: (f64, f64) = (0.06, 0.4);
 
-/// Median-smooths one voiced run onto `contour`.
-fn smooth_run(run: &mut Vec<(f64, f32)>, contour: &mut Vec<Vec<(f64, f32)>>) {
+/// Median-smooths one voiced run onto `contour` (breaks) and `range` (range reached).
+fn smooth_run(run: &mut Vec<(f64, f32)>, contour: &mut Vec<Vec<(f64, f32)>>, range: &mut Vec<f32>) {
     if run.is_empty() {
         return;
     }
-    let smoothed = (0..run.len())
+    let narrow = median_smooth(run, SMOOTH);
+    let wide = median_smooth(run, SMOOTH_RANGE);
+    range.extend(
+        narrow
+            .iter()
+            .zip(&wide)
+            .filter(|(n, w)| (n.1 - w.1).abs() < RANGE_OUTLIER_SEMITONES)
+            .map(|(n, _)| n.1),
+    );
+    contour.push(narrow);
+    run.clear();
+}
+
+/// Running median over `width` frames.
+fn median_smooth(run: &[(f64, f32)], width: usize) -> Vec<(f64, f32)> {
+    (0..run.len())
         .map(|k| {
-            let a = k.saturating_sub(SMOOTH / 2);
-            let b = (k + SMOOTH / 2 + 1).min(run.len());
+            let a = k.saturating_sub(width / 2);
+            let b = (k + width / 2 + 1).min(run.len());
             let mut w: Vec<f32> = run[a..b].iter().map(|p| p.1).collect();
             w.sort_by(f32::total_cmp);
             (run[k].0, w[w.len() / 2])
         })
-        .collect();
-    contour.push(smoothed);
-    run.clear();
+        .collect()
 }
 
 /// Scores a siren from the pitch points of the singing window (10 ms apart, time order).
 pub fn score_siren(points: &[PitchPoint], top: f32, tolerance_cents: f32, hop_s: f64) -> SirenScore {
     // Smoothed contour per voiced run, so a one-frame octave error does not count as range.
     let mut runs: Vec<Vec<(f64, f32)>> = Vec::new();
+    let mut range: Vec<f32> = Vec::new();
     let mut breaks = Vec::new();
     let mut run: Vec<(f64, f32)> = Vec::new();
     let mut last_voiced: Option<(f64, f32)> = None;
@@ -152,7 +172,7 @@ pub fn score_siren(points: &[PitchPoint], top: f32, tolerance_cents: f32, hop_s:
         if let Some((t, prev)) = last_voiced {
             let gap = p.t - t - hop_s;
             if gap >= GAP_S.0 - 1e-9 {
-                smooth_run(&mut run, &mut runs);
+                smooth_run(&mut run, &mut runs, &mut range);
                 if gap < GAP_S.1 {
                     breaks.push(Break { t, from_midi: prev, to_midi: m, kind: BreakKind::Gap });
                 }
@@ -161,7 +181,7 @@ pub fn score_siren(points: &[PitchPoint], top: f32, tolerance_cents: f32, hop_s:
         run.push((p.t, m));
         last_voiced = Some((p.t, m));
     }
-    smooth_run(&mut run, &mut runs);
+    smooth_run(&mut run, &mut runs, &mut range);
     for r in &runs {
         let mut k = 0;
         while k < r.len() {
@@ -179,9 +199,8 @@ pub fn score_siren(points: &[PitchPoint], top: f32, tolerance_cents: f32, hop_s:
         }
     }
     breaks.sort_by(|a, b| a.t.total_cmp(&b.t));
-    let all = || runs.iter().flatten().map(|p| p.1);
-    let low = all().min_by(f32::total_cmp);
-    let high = all().max_by(f32::total_cmp);
+    let low = range.iter().copied().min_by(f32::total_cmp);
+    let high = range.iter().copied().max_by(f32::total_cmp);
     SirenScore {
         top_midi: top,
         low_midi: low,
@@ -281,5 +300,18 @@ mod tests {
         let jump = s.breaks.iter().find(|b| b.kind == BreakKind::Jump).unwrap();
         assert!((jump.t - 11.2).abs() < 0.05, "{jump:?}");
         assert!(s.high_midi.unwrap() < 60.0, "spikes are not range: {:?}", s.high_midi);
+    }
+
+    #[test]
+    fn a_short_octave_glitch_is_not_range() {
+        // 60 ms an octave down near the end of the descent.
+        let s = score_siren(
+            &siren_points(|t| Some(if (3.5..3.56).contains(&t) { smooth(t) - 12.0 } else { smooth(t) })),
+            57.0,
+            50.0,
+            0.01,
+        );
+        assert!((s.low_midi.unwrap() - 45.0).abs() < 0.2, "{:?}", s.low_midi);
+        assert!((s.high_midi.unwrap() - 57.0).abs() < 0.1, "{:?}", s.high_midi);
     }
 }
