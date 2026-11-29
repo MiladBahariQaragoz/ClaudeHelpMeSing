@@ -3,6 +3,7 @@
 mod app;
 mod drill;
 mod engine;
+mod face_meters;
 mod face_setup;
 mod lane;
 mod record;

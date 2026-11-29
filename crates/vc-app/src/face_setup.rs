@@ -138,18 +138,6 @@ impl FaceSetup {
                 let colors = if *ok { theme::GOOD } else { theme::NEAR };
                 ui.label(egui::RichText::new(text).font(theme::font(13.0)).color(colors.0));
             }
-            if let (Some(n), Some((_, f))) = (&self.neutral, &self.face) {
-                let d = FaceMetrics::from_face(f).minus(n);
-                ui.add_space(6.0);
-                ui.label(
-                    egui::RichText::new(format!(
-                        "vs relaxed: mouth {:+.2} · brows {:+.2} · chin {:+.0}°",
-                        d.mouth_open, d.brow_raise, d.head_pitch_deg
-                    ))
-                    .font(theme::mono(12.0))
-                    .color(theme::MUTED),
-                );
-            }
         });
     }
 

@@ -6,6 +6,7 @@ use crate::engine::SAMPLE_RATE;
 use crate::engine::{
     Command, Engine, Event, Frame, LevelOutcome, LevelResult, LevelStep, MAX_ROUNDS, Phase, StartOptions,
 };
+use crate::face_meters;
 use crate::face_setup::{self, FaceSetup};
 use crate::lane::{PitchLane, SPAN_S};
 use crate::record;
@@ -606,6 +607,26 @@ impl eframe::App for VocalCoachApp {
                     }
                 }
             });
+        let face_on = self.phase == Phase::Listening
+            && matches!(self.vision.camera_status(), CameraStatus::Running { .. })
+            && self.vision.face_status() == FaceStatus::Ready;
+        if face_on {
+            egui::Panel::right("face")
+                .exact_size(face_meters::WIDTH)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin {
+                    left: 0,
+                    right: 12,
+                    top: 0,
+                    bottom: 0,
+                }))
+                .show(ui, |ui| {
+                    let neutral = self.face_setup.neutral();
+                    let face = face_meters::current(&self.face_history, neutral);
+                    face_meters::show(ui, face.as_ref(), neutral.is_some());
+                });
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin { left: 24, right: 16, top: 0, bottom: 0 }))
             .show(ui, |ui| {
