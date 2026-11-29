@@ -85,7 +85,8 @@
         },
         "direction": { "description": "Interval drills: which way the second note goes.", "enum": ["up", "down", "both"] },
         "length": { "description": "melody-echo: notes per melody.", "type": "integer", "minimum": 2, "maximum": 8 },
-        "max_leap": { "description": "melody-echo: largest jump in a melody, semitones.", "type": "integer", "minimum": 2, "maximum": 12 }
+        "max_leap": { "description": "melody-echo: largest jump in a melody, semitones.", "type": "integer", "minimum": 2, "maximum": 12 },
+        "imagine_s": { "description": "Imagine first: seconds of silent imagining between the reference and the turn (not for s-z).", "type": "number", "minimum": 1, "maximum": 5 }
       }
     },
     "cue": {

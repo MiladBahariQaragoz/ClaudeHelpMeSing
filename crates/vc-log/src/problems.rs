@@ -79,6 +79,10 @@ pub struct ProbeResult {
 fn probe_measure(problem: &str, m: &TakeMetrics, drift: Option<f64>) -> Option<(f64, &'static str, f64)> {
     let neg = |x: Option<f64>| x.map(|v| -v);
     Some(match problem {
+        // Interval and melody takes are judged by their steps, not by where the singer started.
+        "inaccurate-pitch" if m.interval_error_cents.is_some() => {
+            (m.interval_error_cents?.abs(), "|step error|, cents", 8.0)
+        }
         "inaccurate-pitch" => match m.cents_error {
             Some(c) => (c.abs(), "median |cents error|", 8.0),
             None => {
@@ -770,4 +774,22 @@ pub fn render(problems: &[Problem], period: &str, sessions: usize, style: &Style
         let _ = writeln!(o, "   Probe: {probe}. Drills: {}.", p.drills.join(", "));
     }
     o
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn melody_probes_compare_step_errors() {
+        let m = TakeMetrics {
+            cents_error: Some(-300.0),
+            interval_error_cents: Some(-12.0),
+            ..Default::default()
+        };
+        let got = probe_measure("inaccurate-pitch", &m, None).map(|x| (x.0, x.1));
+        assert_eq!(got, Some((12.0, "|step error|, cents")));
+        let m = TakeMetrics { cents_error: Some(-30.0), ..Default::default() };
+        assert_eq!(probe_measure("inaccurate-pitch", &m, None).map(|x| x.0), Some(30.0));
+    }
 }

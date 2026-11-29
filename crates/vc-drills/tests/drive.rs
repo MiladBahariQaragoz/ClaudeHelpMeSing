@@ -458,3 +458,24 @@ fn melody_echo_sings_back_a_generated_tune() {
     assert_eq!(m.scale.hits(), 0);
     assert_eq!(r.outcome, Outcome::Hit);
 }
+
+#[test]
+fn imagine_first_opens_the_turn_later() {
+    let def = find("pitch-match").unwrap();
+    let mut params = def.defaults;
+    let mut plain = Drill::new(def.clone(), params, 0.0, 3);
+    plain.next_take(T0);
+    params.imagine_s = Some(2.0);
+    let mut imagine = Drill::new(def.clone(), params, 0.0, 3);
+    imagine.next_take(T0);
+    let (a, _) = plain.take().unwrap().sing_window();
+    let (b, _) = imagine.take().unwrap().sing_window();
+    assert!((b - a - 2.0).abs() < 1e-9, "{a} {b}");
+    // And the singer's turn, sung after the pause, is scored as usual.
+    let target = plain.take().unwrap().target_midi();
+    let mut mic = Mic::new(12.0);
+    mic.add(b - 0.1, 1.0, 1.2, |_| target);
+    let mut d = Drill::new(def, params, 0.0, 3);
+    let r = scored(&run(&mut d, &mic, T0 + 11.0)).pop().unwrap();
+    assert_eq!(r.outcome, Outcome::Hit);
+}

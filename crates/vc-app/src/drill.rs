@@ -809,7 +809,17 @@ impl DrillView {
             (stage, _) => {
                 let kind = self.def.kind;
                 let prompt = self.def.prompt.clone();
+                let imagine = r.drill.params().imagine_s.is_some();
                 let (title, body): (String, String) = match (stage, kind, &r.task) {
+                    (Stage::Gap, DrillKind::IntervalSing, t @ Task::Melody { .. }) if imagine => (
+                        t.label(),
+                        "Hear the note and the interval in your head, silently. Sing when your turn opens."
+                            .into(),
+                    ),
+                    (Stage::Gap, _, _) if imagine => (
+                        "Imagine it".into(),
+                        "Hear it again in your head, silently. Sing when your turn opens.".into(),
+                    ),
                     (Stage::Listen, DrillKind::PitchMatch, Task::Model { .. }) => {
                         ("Listen".into(), "Hear your model take. Don't sing yet.".into())
                     }

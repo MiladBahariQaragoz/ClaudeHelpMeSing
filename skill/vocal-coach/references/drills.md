@@ -79,6 +79,7 @@ lowers it (the cause may be elsewhere).
 | `relaxed-face` | `face-tension` | `siren` or `five-note-scale`, no cue | the same with cue `probe-relaxed-face` |
 | `straw-siren` | `register-break`, `breathy-tone`, `pressed-tone` | `siren`, no cue | the same with cue `probe-straw` |
 | `split-phrase` | `flat-endings`, `sharp-endings`, `weak-breath` | `sustain` or `five-note-scale`, no cue | the same with cue `probe-fresh-breath` |
+| `imagine-first` | `inaccurate-pitch` | `melody-echo`, `interval-echo` or `five-note-scale`, as usual | the same with `params.imagine_s` 2 (hear it in the head before singing; research 14.11) |
 
 Cue blocks of a probe use the catalog id: `"cue": {"type": "literal", "id": "probe-straw"}`.
 Order effects (warming up, tiring) favour whichever arm comes second, so read a small "helped"
@@ -105,6 +106,7 @@ result with care, and repeat the probe in another session before acting on it.
 | `params.direction` | `up`, `down`, `both` | `up` | Interval drills only |
 | `params.length` | 2–8 | 4 | `melody-echo` only: notes per melody |
 | `params.max_leap` | 2–12 | 7 | `melody-echo` only: largest jump, semitones (never a tritone) |
+| `params.imagine_s` | 1–5 seconds | none | "Imagine first": after the reference, a silent pause with "Hear it again in your head", then the turn. Any drill with a reference (not `s-z`). Logged on each take as `imagine_s` |
 | `feedback_level` | `live`, `after-take`, `summary`, `none` | `live` | See below |
 | `cue` | See `cues.md`, or `null` | `null` | The cue tried in every take of the block |
 | `note` | text, up to 300 characters | none | Why this block, shown to the singer |

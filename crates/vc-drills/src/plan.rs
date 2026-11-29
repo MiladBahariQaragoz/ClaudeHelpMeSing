@@ -127,8 +127,17 @@ pub const PROBE_PROBLEMS: [&str; 12] = [
     "vibrato",
 ];
 const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
-pub const PARAM_KEYS: [&str; 8] =
-    ["low", "high", "tolerance_cents", "summary_every", "intervals", "direction", "length", "max_leap"];
+pub const PARAM_KEYS: [&str; 9] = [
+    "low",
+    "high",
+    "tolerance_cents",
+    "summary_every",
+    "intervals",
+    "direction",
+    "length",
+    "max_leap",
+    "imagine_s",
+];
 pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
 /// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
 pub const PLAN_CUE_TYPES: [CueType; 5] =
@@ -393,6 +402,17 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                     }
                 },
             };
+            only(c, "imagine_s", kind_of != Some(DrillKind::Hiss), "drills with a reference (not s-z)");
+            let imagine = match p.get("imagine_s") {
+                None | Some(Value::Null) => None,
+                Some(v) => match v.as_f64() {
+                    Some(x) if (1.0..=5.0).contains(&x) => Some(x as f32),
+                    _ => {
+                        c.err(&format!("{pp}.imagine_s"), "must be a number of seconds from 1 to 5");
+                        None
+                    }
+                },
+            };
             let length = c.int(&format!("{pp}.length"), p.get("length"), 2..=8);
             let max_leap = c.int(&format!("{pp}.max_leap"), p.get("max_leap"), 2..=12);
             if let Some(params) = &mut params {
@@ -407,6 +427,9 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                 }
                 if let Some(n) = max_leap {
                     params.max_leap = Some(n as u32);
+                }
+                if imagine.is_some() {
+                    params.imagine_s = imagine;
                 }
                 params.low = low.unwrap_or(params.low);
                 params.high = high.unwrap_or(params.high);
@@ -555,6 +578,9 @@ impl Block {
         if let Some(t) = p.tolerance_cents {
             s.push_str(&format!(", ±{t:.0} cents"));
         }
+        if let Some(i) = p.imagine_s {
+            s.push_str(&format!(", imagine {i:.0} s first"));
+        }
         if let Some(d) = def::find(&self.drill_id) {
             if d.kind.is_interval() {
                 s.push_str(&format!(", {} {}", p.interval_set().names().join(" "), p.directions().as_str()));
@@ -629,6 +655,13 @@ mod tests {
                 .contains("direction")
         );
         assert!(errs(r#"{"drill_id": "melody-echo", "params": {"length": 9}}"#)[0].contains("2 to 8"));
+        let p = one_block(r#"{"drill_id": "melody-echo", "reps": 4, "params": {"imagine_s": 2}}"#).unwrap();
+        assert_eq!(p.blocks[0].params.imagine_s, Some(2.0));
+        assert!(p.blocks[0].describe().contains("imagine 2 s first"));
+        let plain = one_block(r#"{"drill_id": "melody-echo", "reps": 4}"#).unwrap();
+        assert!((p.minutes() - plain.minutes() - 8.0 / 60.0).abs() < 1e-9);
+        assert!(errs(r#"{"drill_id": "s-z", "params": {"imagine_s": 2}}"#)[0].contains("not s-z"));
+        assert!(errs(r#"{"drill_id": "siren", "params": {"imagine_s": 9}}"#)[0].contains("1 to 5"));
         // A longer melody makes the estimate longer.
         let short = one_block(r#"{"drill_id": "melody-echo", "reps": 4, "params": {"length": 3}}"#).unwrap();
         let long = one_block(r#"{"drill_id": "melody-echo", "reps": 4, "params": {"length": 8}}"#).unwrap();

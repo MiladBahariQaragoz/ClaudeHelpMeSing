@@ -277,6 +277,7 @@ pub fn take_record(index: u32, session_id: &str, f: &Finished) -> TakeRecord {
         },
         plan_block: None,
         probe: None,
+        imagine_s: None,
         ratings: None,
     };
     let detail = TakeDetail {

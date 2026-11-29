@@ -132,6 +132,9 @@ pub struct TakeSummary {
     /// The plan block was a probe: the problem it tests and the arm ("plain" or "helped").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probe: Option<ProbeRecord>,
+    /// "Imagine first": seconds of silent imagining between the reference and the turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imagine_s: Option<f64>,
     /// The singer's ratings; `null` when none were given.
     pub ratings: Option<Ratings>,
 }
