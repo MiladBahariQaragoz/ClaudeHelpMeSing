@@ -11,7 +11,7 @@ use crate::hold::{
     HissScore, LevelPoint, MessaScore, SustainScore, VowelScore, longest_note, score_hiss, score_messa,
     score_sustain, score_vowels,
 };
-use crate::score::{ScaleScore, SirenScore, score_scale, score_siren};
+use crate::score::{MelodyScore, ScaleScore, SirenScore, score_melody, score_scale, score_siren};
 use crate::task::{Task, Tone};
 use vc_dsp::notes::{PitchPoint, Segmentation, SungNote, segment};
 
@@ -58,6 +58,8 @@ pub enum Detail {
     /// Pitch matching: `note` and `cents_error` say it all.
     Single,
     Scale(ScaleScore),
+    /// Interval and melody drills: notes, steps between them, and where the singer started.
+    Melody(MelodyScore),
     Siren(SirenScore),
     Sustain(SustainScore),
     Hiss(HissScore),
@@ -123,6 +125,7 @@ impl Take {
         tolerance_cents: f32,
         now: f64,
     ) -> (Self, Vec<TakeEvent>) {
+        let timing = task.timing(timing);
         let events = vec![TakeEvent::Play(task.reference(timing.listen_s)), TakeEvent::Stage(Stage::Listen)];
         let take = Self {
             timing,
@@ -264,7 +267,7 @@ impl Take {
                 silent >= EARLY_END_SILENCE_S
                     && segment(&self.points, HOP_S).notes.iter().any(|n| n.duration_s() >= EARLY_END_NOTE_S)
             }
-            Task::Scale { notes } => {
+            Task::Scale { notes } | Task::Melody { notes, .. } => {
                 silent >= EARLY_END_SILENCE_S && segment(&self.points, HOP_S).notes.len() >= notes.len()
             }
             Task::Siren { .. } => {
@@ -377,6 +380,21 @@ impl Take {
                     Outcome::Silent
                 };
                 (outcome, None, errs.get(errs.len() / 2).copied(), Detail::Scale(s))
+            }
+            Task::Melody { notes, .. } => {
+                let m = score_melody(notes, &segmentation.notes, tol);
+                let mut errs: Vec<f32> = m.scale.notes.iter().filter_map(|n| n.cents_error).collect();
+                errs.sort_by(f32::total_cmp);
+                let outcome = if m.passed() {
+                    Outcome::Hit
+                } else if !errs.is_empty() {
+                    Outcome::Miss
+                } else if sang {
+                    Outcome::NoSteadyNote
+                } else {
+                    Outcome::Silent
+                };
+                (outcome, None, errs.get(errs.len() / 2).copied(), Detail::Melody(m))
             }
             Task::Siren { top, .. } => {
                 let s = score_siren(&self.points, *top, tol, HOP_S);

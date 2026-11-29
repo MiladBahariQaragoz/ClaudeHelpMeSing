@@ -313,6 +313,7 @@ pub fn take_record(index: u32, session_id: &str, f: &Finished) -> TakeRecord {
             reversals: s.reversals().iter().map(|c| round(*c, 1)).collect(),
             trials,
         }),
+        melody: None,
         voice: None,
     };
     TakeRecord { summary, detail, frames: Vec::new(), face: Vec::new(), audio_window: None }

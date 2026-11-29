@@ -6,9 +6,9 @@ use vc_core::Note;
 use vc_drills::{BreakKind, Detail, Feedback, Outcome};
 use vc_dsp::notes::{GlideKind, SungNote};
 use vc_log::{
-    BreakRecord, Cue, FaceRow, FrameRow, GlideRecord, HissRecord, MessaRecord, NoteRecord, PatternNoteRecord,
-    Pitch, SCHEMA_VERSION, SirenRecord, SustainRecord, TakeDetail, TakeMetrics, TakeRecord, TakeSummary,
-    TakeTiming, VowelWindowRecord, VowelsRecord, round,
+    BreakRecord, Cue, FaceRow, FrameRow, GlideRecord, HissRecord, MelodyRecord, MelodyStepRecord,
+    MessaRecord, NoteRecord, PatternNoteRecord, Pitch, SCHEMA_VERSION, SirenRecord, SustainRecord,
+    TakeDetail, TakeMetrics, TakeRecord, TakeSummary, TakeTiming, VowelWindowRecord, VowelsRecord, round,
 };
 
 use vc_vision::FaceMetrics;
@@ -155,6 +155,21 @@ fn note_record(n: &SungNote, target: f64) -> NoteRecord {
 /// Builds the record for take number `index` of session `session_id`. `face`: the camera frames
 /// tracked during the session (only those inside the take are used); `neutral`: the neutral face
 /// in effect, which face values are written relative to.
+/// Every note of a scale or melody with the held note matched to it.
+fn pattern_records(s: &vc_drills::ScaleScore) -> Vec<PatternNoteRecord> {
+    s.notes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| PatternNoteRecord {
+            index: i as u32 + 1,
+            target: pitch(f64::from(n.target_midi)),
+            sung: n.note.as_ref().map(|m| note_record(m, f64::from(n.target_midi))),
+            cents_error: n.cents_error.map(|c| round(f64::from(c), 1)),
+            hit: n.hit,
+        })
+        .collect()
+}
+
 pub fn take_record(
     index: u32,
     session_id: &str,
@@ -172,7 +187,7 @@ pub fn take_record(
     let note_target = |n: &SungNote| -> Option<f64> {
         match &r.detail {
             Detail::Single => Some(target),
-            Detail::Scale(s) => s
+            Detail::Scale(s) | Detail::Melody(vc_drills::MelodyScore { scale: s, .. }) => s
                 .notes
                 .iter()
                 .find(|x| x.note.is_some_and(|m| m.start_s == n.start_s))
@@ -200,7 +215,7 @@ pub fn take_record(
         .collect();
     let mut abs: Vec<f64> = match &r.detail {
         // Pattern notes that were sung, against their own targets; extra notes do not count.
-        Detail::Scale(s) => {
+        Detail::Scale(s) | Detail::Melody(vc_drills::MelodyScore { scale: s, .. }) => {
             s.notes.iter().filter_map(|n| n.cents_error.map(|c| f64::from(c).abs())).collect()
         }
         _ => notes.iter().filter_map(|n| n.cents_error.map(f64::abs)).collect(),
@@ -305,6 +320,7 @@ pub fn take_record(
         vowels: None,
         messa: None,
         discrimination: None,
+        melody: None,
         face_baseline: None,
         voice: None,
     };
@@ -362,18 +378,43 @@ pub fn take_record(
         Detail::Scale(s) => {
             summary.summary.notes_expected = Some(s.notes.len() as u32);
             summary.summary.notes_hit = Some(s.hits() as u32);
-            detail.pattern_notes = s
-                .notes
-                .iter()
-                .enumerate()
-                .map(|(i, n)| PatternNoteRecord {
-                    index: i as u32 + 1,
-                    target: pitch(f64::from(n.target_midi)),
-                    sung: n.note.as_ref().map(|m| note_record(m, f64::from(n.target_midi))),
-                    cents_error: n.cents_error.map(|c| round(f64::from(c), 1)),
-                    hit: n.hit,
-                })
-                .collect();
+            detail.pattern_notes = pattern_records(s);
+        }
+        Detail::Melody(m) => {
+            let sm = &mut summary.summary;
+            sm.notes_expected = Some(m.expected() as u32);
+            sm.notes_hit = Some(m.scale.hits() as u32);
+            sm.notes_kept = Some(m.kept() as u32);
+            sm.interval_error_cents = m.interval_error_cents().map(|c| round(f64::from(c), 1));
+            sm.contour_ok = Some(m.contour_ok());
+            detail.pattern_notes = pattern_records(&m.scale);
+            let (label, heard, note_s) = match &r.task {
+                t @ vc_drills::Task::Melody { heard, note_s, .. } => (t.label(), *heard, f64::from(*note_s)),
+                _ => (String::new(), m.expected() as u32, 0.0),
+            };
+            detail.melody = Some(MelodyRecord {
+                label,
+                heard,
+                note_s: round(note_s, 3),
+                offset_cents: m.offset_cents.map(|c| round(f64::from(c), 1)),
+                interval_error_cents: m.interval_error_cents().map(|c| round(f64::from(c), 1)),
+                notes_kept: m.kept() as u32,
+                notes_expected: m.expected() as u32,
+                contour_ok: m.contour_ok(),
+                steps: m
+                    .steps
+                    .iter()
+                    .map(|st| MelodyStepRecord {
+                        from: st.from as u32 + 1,
+                        to: st.from as u32 + 2,
+                        expected_semitones: f64::from(st.expected_semitones),
+                        sung_cents: st.sung_cents.map(|c| round(f64::from(c), 1)),
+                        error_cents: st.error_cents.map(|c| round(f64::from(c), 1)),
+                        contour_ok: st.contour_ok,
+                        hit: st.hit,
+                    })
+                    .collect(),
+            });
         }
         Detail::Siren(s) => {
             let m = &mut summary.summary;

@@ -1217,6 +1217,7 @@ fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: O
                 }
             });
         }
+        Detail::Melody(m) => melody_result_ui(ui, res, m),
         Detail::Siren(s) => {
             let (headline, colors) = match res.outcome {
                 Outcome::Hit => ("REACHED THE TOP", theme::GOOD),
@@ -1254,6 +1255,51 @@ fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: O
         };
         ui.label(egui::RichText::new(text).color(theme::INFO.0));
     }
+}
+
+/// Result card of interval and melody takes: the steps first (their size does not depend on where
+/// the singer started), then how many notes were kept.
+fn melody_result_ui(ui: &mut egui::Ui, res: &TakeResult, m: &vc_drills::MelodyScore) {
+    let (kept, n) = (m.kept(), m.expected());
+    let colors = match res.outcome {
+        Outcome::Hit => theme::GOOD,
+        Outcome::Miss if kept == n && m.contour_ok() => theme::NEAR,
+        Outcome::Miss => theme::OFF,
+        _ => theme::NEAR,
+    };
+    let headline = match res.outcome {
+        Outcome::Hit => "STEPS RIGHT".to_string(),
+        Outcome::Silent => "NOT HEARD".to_string(),
+        Outcome::NoSteadyNote => "NO CLEAR NOTES".to_string(),
+        Outcome::Miss if kept < n => format!("KEPT {kept} OF {n}"),
+        Outcome::Miss if !m.contour_ok() => "SHAPE OFF".to_string(),
+        Outcome::Miss => "STEPS OFF".to_string(),
+    };
+    theme::pill(ui, &headline, colors);
+    ui.add_space(6.0);
+    let big = m.interval_error_cents().map_or_else(|| format!("{kept}/{n}"), |e| format!("{e:+.0} cents"));
+    ui.label(egui::RichText::new(big).font(theme::bold(40.0)).color(colors.0));
+    if matches!(res.task, vc_drills::Task::Melody { .. }) {
+        ui.label(egui::RichText::new(res.task.label()).font(theme::font(14.0)).color(theme::MUTED));
+    }
+    // Every step: asked size and its error, green when in tolerance, dash when not sung.
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(10.0, 4.0);
+        for st in &m.steps {
+            let asked = format!("{:+.0}", st.expected_semitones);
+            let (text, color) = match st.error_cents {
+                Some(e) => (format!("{asked}: {e:+.0}"), if st.hit { theme::GOOD.0 } else { theme::OFF.0 }),
+                None => (format!("{asked}: –"), theme::MUTED),
+            };
+            ui.label(egui::RichText::new(text).font(theme::mono(13.0)).color(color));
+        }
+    });
+    let start = m.offset_cents.map_or(String::new(), |o| format!("  ·  started {o:+.0} cents off"));
+    ui.label(
+        egui::RichText::new(format!("{kept} of {n} notes sung  ·  {} in tune{start}", m.scale.hits()))
+            .font(theme::mono(13.0))
+            .color(theme::MUTED),
+    );
 }
 
 fn single_result_ui(ui: &mut egui::Ui, res: &TakeResult) {
