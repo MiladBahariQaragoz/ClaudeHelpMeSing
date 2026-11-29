@@ -4,6 +4,7 @@
 //! tell the caller when to play a tone. That makes them testable with synthetic frames.
 
 pub mod call_response;
+pub mod catalog;
 pub mod cue;
 pub mod def;
 pub mod runner;
@@ -12,6 +13,7 @@ pub mod task;
 pub mod tolerance;
 
 pub use call_response::{Detail, Outcome, Stage, Take, TakeEvent, TakeResult};
+pub use catalog::{Catalog, CueDef, CuePicker, CueType, Focus, focus_of};
 pub use def::{DrillDef, DrillKind, Feedback, Params, Timing};
 pub use runner::{Drill, DrillEvent};
 pub use score::{Break, BreakKind, ScaleNote, ScaleScore, SirenScore};

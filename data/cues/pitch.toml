@@ -1,0 +1,155 @@
+# Cues for pitch matching and the five-note scale (research 14.15–14.16). Each cue has:
+#   id     unique, stable (logs refer to it)
+#   type   literal (body instruction), external (aim at something outside you), imagery (a picture
+#          of the sound), analogy (one picture that replaces several rules)
+#   drills which drills it fits
+#   focus  what it helps with: general, volume, steadiness, pitch-low (singing flat),
+#          pitch-high (singing sharp), onset (scooping into notes), pattern (losing notes in a scale)
+#   text   what the singer reads
+
+[[cue]]
+id = "pitch-literal-hear-first"
+type = "literal"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["general", "onset"]
+text = "Before you sing, hum the note silently in your head, then start right on it."
+
+[[cue]]
+id = "pitch-literal-breath"
+type = "literal"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["steadiness", "volume"]
+text = "Take a calm breath low into your belly, then let the air out evenly while you sing."
+
+[[cue]]
+id = "pitch-literal-lift"
+type = "literal"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["pitch-low"]
+text = "Raise your eyebrows a little inside, as if surprised, and aim slightly higher than you think."
+
+[[cue]]
+id = "pitch-literal-relax-down"
+type = "literal"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["pitch-high"]
+text = "Relax your jaw and neck, and aim slightly lower than you think."
+
+[[cue]]
+id = "pitch-literal-steps"
+type = "literal"
+drills = ["five-note-scale"]
+focus = ["pattern", "general"]
+text = "Count the notes on your fingers as you sing: one, two, three, four, five, and back."
+
+[[cue]]
+id = "pitch-external-far-wall"
+type = "external"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["general", "volume"]
+text = "Send the note to the far wall of the room, as if someone there should hear it clearly."
+
+[[cue]]
+id = "pitch-external-match-speaker"
+type = "external"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["general", "pitch-low", "pitch-high"]
+text = "Picture your voice and the speaker's tone landing on exactly the same spot on the wall."
+
+[[cue]]
+id = "pitch-external-shelf"
+type = "external"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["pitch-low"]
+text = "Aim the note at a spot on the wall just above your eye level."
+
+[[cue]]
+id = "pitch-external-floor"
+type = "external"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["pitch-high"]
+text = "Aim the note at a spot on the floor a few steps in front of you."
+
+[[cue]]
+id = "pitch-external-candle"
+type = "external"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["steadiness"]
+text = "Imagine a candle in front of your mouth: sing so the flame leans but never flickers."
+
+[[cue]]
+id = "pitch-external-target"
+type = "external"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["onset"]
+text = "Land on the target band from the first moment, like a dart hitting the board."
+
+[[cue]]
+id = "pitch-imagery-thread"
+type = "imagery"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["steadiness", "general"]
+text = "Picture the note as a thin golden thread you pull out slowly and evenly."
+
+[[cue]]
+id = "pitch-imagery-balloon"
+type = "imagery"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["pitch-low"]
+text = "Imagine the note floating up like a helium balloon; let it rise to meet the tone."
+
+[[cue]]
+id = "pitch-imagery-feather"
+type = "imagery"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["pitch-high"]
+text = "Imagine the note settling down like a feather landing on a table."
+
+[[cue]]
+id = "pitch-imagery-bell"
+type = "imagery"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["onset", "general"]
+text = "Start the note like a bell being struck: clean and right on pitch, no slide."
+
+[[cue]]
+id = "pitch-imagery-friend"
+type = "imagery"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["volume"]
+text = "Sing as if calling a friend's name across a quiet park."
+
+[[cue]]
+id = "pitch-imagery-stairs"
+type = "imagery"
+drills = ["five-note-scale"]
+focus = ["pattern", "general"]
+text = "See five stairs: step up one at a time, stand on the top one, then walk back down."
+
+[[cue]]
+id = "pitch-analogy-parking"
+type = "analogy"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["onset", "general"]
+text = "Park the note like a car in a tight spot: slow down early and stop exactly in the space."
+
+[[cue]]
+id = "pitch-analogy-tuning"
+type = "analogy"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["pitch-low", "pitch-high", "general"]
+text = "Tune in like turning a radio dial until the static disappears and the station is clear."
+
+[[cue]]
+id = "pitch-analogy-glass"
+type = "analogy"
+drills = ["pitch-match", "five-note-scale"]
+focus = ["steadiness"]
+text = "Hold the note like carrying a full glass of water: smooth, level, nothing spilled."
+
+[[cue]]
+id = "pitch-analogy-piano"
+type = "analogy"
+drills = ["five-note-scale"]
+focus = ["pattern"]
+text = "Play the notes like pressing five piano keys in a row: one finger, one key, no gaps."
