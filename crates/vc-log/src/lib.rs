@@ -21,6 +21,7 @@ pub mod flac;
 pub mod index;
 pub mod map;
 pub mod paths;
+pub mod problems;
 pub mod saved_neutral;
 pub mod schema;
 pub mod self_model;

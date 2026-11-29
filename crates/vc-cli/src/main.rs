@@ -24,6 +24,8 @@ commands:
                   summary of the recent sessions (span: 7d, 2w, 36h, or a date 2026-12-01)
   session show <id> [--json]
                   one session take by take (id, folder name, or the start of either)
+  problems [--since 14d] [--json]
+                  problems the logs show, most likely first, with evidence, probe and drills
   analyze [session…] [--force]
                   fill in the voice measures of takes saved with audio (default: every session;
                   --force redoes takes that already have them)
@@ -48,6 +50,7 @@ fn main() -> ExitCode {
         ["digest", rest @ ..] => digest_cmd(rest),
         ["session", "show", key, rest @ ..] => session_cmd(key, rest),
         ["analyze", rest @ ..] => analyze_cmd(rest),
+        ["problems", rest @ ..] => problems_cmd(rest),
         ["plan", "validate"] => plan_cmd::validate(None),
         ["plan", "validate", file] => plan_cmd::validate(Some(file)),
         ["plan", "install", file] => plan_cmd::install(file),
@@ -62,6 +65,46 @@ fn main() -> ExitCode {
         }
         _ => usage(),
     }
+}
+
+fn problems_cmd(args: &[&str]) -> ExitCode {
+    let mut since = vc_log::problems::DEFAULT_SINCE;
+    let mut json = false;
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        match *a {
+            "--json" => json = true,
+            "--since" => match rest.next() {
+                Some(s) => since = s,
+                None => return usage(),
+            },
+            s if s.starts_with("--since=") => since = &s["--since=".len()..],
+            _ => return usage(),
+        }
+    }
+    let since = match digest::Since::parse(since) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("vcoach: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let Some(root) = data_dir() else { return ExitCode::FAILURE };
+    let (all, _) = digest::load_sessions(&root);
+    let (now_s, _) = digest::now();
+    let report = digest::problems(&root, &all, &since, now_s);
+    if json {
+        match serde_json::to_string_pretty(&report) {
+            Ok(text) => out!("{text}"),
+            Err(e) => {
+                eprintln!("vcoach: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        out!("{}", digest::render_problems(&report).trim_end());
+    }
+    ExitCode::SUCCESS
 }
 
 fn styles_cmd() -> ExitCode {
