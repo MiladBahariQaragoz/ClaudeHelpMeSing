@@ -6,8 +6,13 @@ coaching skill that reads those logs and writes practice plans back.
 
 ## Status
 
-Phase 1 in progress (workspace skeleton exists; spikes done). Read `docs/research.md` (section 15 lists the decisions already made) and
-`docs/plan.md` (build order, schemas, phase 1 tasks) before working on anything.
+Phase 1 is complete (2026-11-29): tasks P1-01 to P1-29 are merged, and the end-to-end check passed
+(a real session was logged, an agent using only the coaching skill wrote a plan, and the app showed
+it as "Today's plan"). Next step: write the detailed plan for phase 2 (diagnosis), outlined in
+`docs/plan.md` section 9. Open problems are in `docs/plan.md` section 12.
+
+Read `docs/research.md` (section 15 lists the decisions already made) and `docs/plan.md` (build
+order, schemas, phase tasks, known issues) before working on anything.
 
 GitHub: https://github.com/MiladBahariQaragoz/ClaudeHelpMeSing
 
@@ -21,8 +26,9 @@ GitHub: https://github.com/MiladBahariQaragoz/ClaudeHelpMeSing
 
 ## Key decisions (summary, details in docs/research.md section 15)
 
-- Rust desktop app: `cpal` audio, `egui`/`eframe` UI, `pitch-core` pitch tracking, `ort` for ONNX
-  models (face landmarks, neural pitch), `nokhwa` webcam, `whisper-rs` (English only).
+- Rust desktop app: `cpal` audio (native PipeWire host), `egui`/`eframe` UI, own MPM live pitch
+  tracker with an octave check (`vc-dsp`) plus `pitch-core` pYIN for offline checks, `ort` for ONNX
+  face models, `v4l` webcam (driver timestamps), `whisper-rs` planned for speaking (English only).
 - Camera support from the first build; the app must still work fully without a camera.
 - Default hardware: laptop mic + laptop speakers. Drills are call-and-response by default because
   speakers leak into the mic. AirPods are output only (their mic forces low-quality Bluetooth headset
