@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "plan_id": "plan-2026-12-05-ear",
+  "written_by": "coach-skill",
+  "written_at": "2026-12-04T21:00:00+01:00",
+  "focus": "Sing the size of each interval you hear",
+  "rationale": "The ear check says you hear 14 cents (fine), but fifths came out 40 cents narrow in 9 of 11 interval echoes: hearing is there, landing the voice is the work.",
+  "blocks": [
+    {"drill_id": "pitch-discrimination", "params": {"low": "A2", "high": "A3"},
+     "note": "Three minutes to see how fine your hearing is today."},
+    {"drill_id": "interval-names", "reps": 20, "items": "due", "params": {"low": "A2", "high": "A3"},
+     "note": "Name the intervals that are due for review; nothing to sing."},
+    {"drill_id": "interval-echo", "reps": 8, "items": "due",
+     "params": {"low": "A2", "high": "A3", "direction": "both"},
+     "cue": {"type": "imagery", "text": "Hear the second note land before you sing it, like a ball you watch drop into a cup."},
+     "feedback_level": "after-take",
+     "note": "The intervals due for review, both ways."},
+    {"drill_id": "melody-echo", "reps": 4, "params": {"low": "A2", "high": "A3", "length": 4, "imagine_s": 2},
+     "feedback_level": "after-take",
+     "note": "Play the tune again in your head before you sing it."}
+  ],
+  "safety_note": null
+}

@@ -107,6 +107,24 @@ Battery measures (see `drills.md`):
 | `vowel_space_hz2` (`vowel-ladder`) | Area of the five vowels in the F1–F2 plane. Bigger = clearer vowels, usually a more open mouth. Under 0.25 kHz² counts as small |
 | `discrimination_cents` (ear check) | The smallest pitch difference the singer hears the right way round about 7 times in 10. Untrained listeners land around 10–50 cents. Hearing and singing are separate skills: someone can hear 10 cents and still sing 40 off, which points at production, not the ear |
 
+## Ear numbers (phase 5)
+
+How to read them for coaching: `references/ear.md`.
+
+| Metric | Meaning | How to read it |
+|---|---|---|
+| `discrimination_cents` | Ear check (`pitch-discrimination`): the smallest pitch difference heard the right way round about 71% of the time. | Lower is finer; under about 15 is good, 10–50 is common untrained. One check is noisy: use the median of several. |
+| `interval_error_cents` | Interval and melody takes: median of sung step minus asked step, cents. | Independent of where the singer started. Negative on an upward step: the step came out too small. |
+| `notes_kept`, `notes_expected` | Melody and interval takes: asked notes that were sung at all, and how many were asked. | Missing notes mean the tune was lost (memory), not sung out of tune. |
+| `contour_ok` | Every step that could be judged went the right way (up or down). | A wrong-way step is a memory or hearing slip, not a tuning one. |
+| `drone_leak` | Drone takes: the mic heard the drone before the turn. | Leave these takes out of tuning results; ask for headphones if most leak. |
+| `items` | Ear takes: each item practised and whether it was right. | Read through `vcoach ear` (boxes and due dates), not take by take. |
+| quiz `within_tolerance_pct` | Quiz takes: share of questions answered right. | Only comparable between quizzes with the same answer set; about 75% is where the growing set settles. |
+| digest `ear` | Ear check, interval size errors (`size_error_cents`: + too wide, − too narrow), melody notes kept by length, quiz accuracy with the current answer set, drone degrees vs ET and pure, items due. | The one place to start ear coaching. |
+
+Ear takes (quiz and ear check) have the outcome `done` or `stopped`; they are counted as checks and
+left out of hit rates.
+
 ## Maps, bands and estimates (digest)
 
 - **Voice map**: the usual range (medians of the sirens' lowest and highest notes), register breaks
