@@ -261,12 +261,20 @@ fn open_output(wanted: Option<&str>) -> Result<Player, String> {
     Player::start(output, PlaybackConfig::default()).map_err(|e| e.to_string())
 }
 
-impl Drop for Engine {
-    fn drop(&mut self) {
+impl Engine {
+    /// Stops the analysis thread and the audio streams (it drops its feed to the session log).
+    /// Safe to call more than once.
+    pub fn shutdown(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 

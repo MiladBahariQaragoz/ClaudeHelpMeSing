@@ -601,6 +601,14 @@ impl VocalCoachApp {
 }
 
 impl eframe::App for VocalCoachApp {
+    /// Closes the session log (its end time) whichever way the window closes, so the digest does
+    /// not report the session as unclosed. The engine stops first: the log thread ends only once
+    /// the audio feed is gone.
+    fn on_exit(&mut self) {
+        self.engine.shutdown();
+        self.log = None;
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.handle_events();
         self.poll_camera();
