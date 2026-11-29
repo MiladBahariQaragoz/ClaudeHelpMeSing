@@ -7,12 +7,13 @@
 //! cargo run --release -p vc-vision --example neutral_check
 //! ```
 //! Passes when, holding the same relaxed face after the recording, the changes stay near zero
-//! (90% of frames: mouth within ±0.02, brows within ±0.05, head within ±3°), and framing advice
-//! appears while the face is off to one side.
+//! (90% of frames, smoothed as the app's meters are: mouth within ±0.02, brows within ±0.05, head
+//! within ±3°), and framing advice appears while the face is off to one side.
 
 use std::io::BufRead;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use vc_vision::metrics::SMOOTH_FRAMES_SLOW;
 use vc_vision::{Calibrator, CameraFeed, FaceMetrics, VisionFeed, check_framing};
 
 /// How long the relaxed face is held after the recording.
@@ -110,6 +111,8 @@ fn main() {
     );
     let (mut mouth, mut brows, mut head) = (Vec::new(), Vec::new(), Vec::new());
     let mut no_face = 0usize;
+    // The newest frames, smoothed the way the app's meters are (brows over about half a second).
+    let mut recent: std::collections::VecDeque<FaceMetrics> = std::collections::VecDeque::new();
     let start = Instant::now();
     let mut next = Duration::from_secs(1);
     let mut last: Option<FaceMetrics> = None;
@@ -117,7 +120,12 @@ fn main() {
         for s in vision.samples() {
             match s.face {
                 Some(f) => {
-                    let d = FaceMetrics::from_face(&f).minus(&neutral);
+                    recent.push_back(FaceMetrics::from_face(&f));
+                    while recent.len() > SMOOTH_FRAMES_SLOW {
+                        recent.pop_front();
+                    }
+                    let Some(m) = FaceMetrics::smoothed(recent.make_contiguous()) else { continue };
+                    let d = m.minus(&neutral);
                     mouth.push(d.mouth_open);
                     brows.push(d.brow_raise);
                     head.push(d.head_yaw_deg.abs().max(d.head_pitch_deg.abs()).max(d.head_roll_deg.abs()));
