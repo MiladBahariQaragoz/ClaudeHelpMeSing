@@ -1,3 +1,4 @@
+//! Voice measures beyond pitch (phase 2): spectra, linear prediction, and the tone, formant,
 //! vibrato and loudness measures built on them.
 //!
 //! Everything works on plain sample slices, offline, after a take: the measures need whole windows of
@@ -6,7 +7,9 @@
 pub mod lpc;
 pub mod resample;
 pub mod spectrum;
+pub mod tone;
 
 pub use lpc::{Formant, burg, formants_from_lpc, polynomial_roots};
 pub use resample::resample;
 pub use spectrum::{Spectrum, SpectrumAnalyzer, Window};
+pub use tone::{Cepstrogram, ToneFrame, cpps, pre_emphasize, tone_track};
