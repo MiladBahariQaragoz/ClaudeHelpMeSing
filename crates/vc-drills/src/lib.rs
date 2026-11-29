@@ -8,6 +8,7 @@ pub mod call_response;
 pub mod catalog;
 pub mod cue;
 pub mod def;
+pub mod discrimination;
 pub mod hold;
 pub mod plan;
 pub mod runner;
