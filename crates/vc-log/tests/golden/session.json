@@ -27,7 +27,11 @@
     "hum_hz": 50.0,
     "mic_volume": 0.26,
     "loud_peak_dbfs": null,
-    "neutral_face_recorded": null
+    "neutral_face_recorded": true,
+    "neutral_face": {
+      "brow_raise": 0.08,
+      "mouth_open": 0.012
+    }
   },
   "plan_id": null,
   "takes": [

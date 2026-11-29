@@ -6,6 +6,7 @@ use crate::engine::SAMPLE_RATE;
 use crate::engine::{
     Command, Engine, Event, Frame, LevelOutcome, LevelResult, LevelStep, MAX_ROUNDS, Phase, StartOptions,
 };
+use crate::face_setup::{self, FaceSetup};
 use crate::lane::{PitchLane, SPAN_S};
 use crate::record;
 use crate::settings::Settings;
@@ -66,6 +67,8 @@ pub struct VocalCoachApp {
     now_ns: Option<u128>,
     /// Session time of the newest camera frame, seconds.
     camera_t: Option<f64>,
+    /// Framing advice and the neutral face.
+    face_setup: FaceSetup,
     /// Session log; declared after `engine` so the engine (and its audio feed) stops first.
     log: Option<SessionLogger>,
 }
@@ -124,6 +127,7 @@ impl VocalCoachApp {
             face_found: false,
             now_ns: None,
             camera_t: None,
+            face_setup: FaceSetup::default(),
             log,
         }
     }
@@ -198,14 +202,23 @@ impl VocalCoachApp {
         }
     }
 
-    /// Places the newest camera frame on the session clock and takes the face results. (Face
-    /// metrics and their log come with P1-19 and P1-21.)
+    /// Places the newest camera frame on the session clock, takes the face results, and logs the
+    /// camera and the neutral face.
     fn poll_camera(&mut self) {
-        if let (Some(f), Some(ns)) = (self.vision.frame(), self.now_ns) {
+        let frame = self.vision.frame();
+        if let (Some(f), Some(ns)) = (&frame, self.now_ns) {
             self.camera_t = Some(vc_vision::camera::session_time(f.ns, self.now, ns));
         }
-        if let Some(s) = self.vision.samples().last() {
+        let samples = self.vision.samples();
+        if let Some(s) = samples.last() {
             self.face_found = s.face.is_some();
+        }
+        if let Some(n) = self.face_setup.feed(&samples, frame.as_ref()) {
+            let logged = face_setup::neutral_log(&n);
+            self.log_update(move |s| {
+                s.setup.neutral_face_recorded = Some(true);
+                s.setup.neutral_face = Some(logged);
+            });
         }
         let Some(log) = &mut self.log else { return };
         let stats = self.vision.camera_stats();
@@ -570,6 +583,10 @@ impl eframe::App for VocalCoachApp {
                     self.input_card(ui);
                     ui.add_space(12.0);
                     self.practice_card(ui);
+                    if matches!(self.vision.camera_status(), CameraStatus::Running { .. }) {
+                        ui.add_space(12.0);
+                        self.face_setup.card(ui, &self.vision.face_status());
+                    }
                 }
             });
         egui::CentralPanel::default()

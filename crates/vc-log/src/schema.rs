@@ -8,6 +8,7 @@
 //!   (positive = sharp).
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub const SCHEMA_VERSION: u32 = 1;
 
@@ -80,7 +81,12 @@ pub struct Setup {
     pub mic_volume: Option<f64>,
     /// Loudest peaks in the last level check, dBFS.
     pub loud_peak_dbfs: Option<f64>,
+    /// True once a neutral (relaxed) face was recorded this session.
     pub neutral_face_recorded: Option<bool>,
+    /// The recorded neutral face: face metric name → value (see `docs/schema/v1.md`). Face measures
+    /// in the session are relative to it.
+    #[serde(default)]
+    pub neutral_face: Option<BTreeMap<String, f64>>,
 }
 
 /// One take as listed in `session.json`; details are in its own file.

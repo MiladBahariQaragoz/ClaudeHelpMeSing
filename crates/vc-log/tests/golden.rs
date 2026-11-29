@@ -44,7 +44,8 @@ fn synthetic_session_matches_golden_files() {
             hum_hz: Some(50.0),
             mic_volume: Some(0.26),
             loud_peak_dbfs: None,
-            neutral_face_recorded: None,
+            neutral_face_recorded: Some(true),
+            neutral_face: Some([("mouth_open".to_string(), 0.012), ("brow_raise".to_string(), 0.08)].into()),
         };
     })
     .unwrap();
