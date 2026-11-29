@@ -293,3 +293,11 @@ fn models_cmd(action: &str) -> ExitCode {
     }
     if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn plans_probe_the_problems_vcoach_reports() {
+        assert_eq!(vc_drills::plan::PROBE_PROBLEMS, vc_log::problems::IDS);
+    }
+}

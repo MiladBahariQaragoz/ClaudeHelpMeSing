@@ -51,6 +51,64 @@ fn sessions(root: &std::path::Path, style: &str) {
     }
 }
 
+/// A fourth session of probes: face tension (brows rise with the pitch on plain sirens, not with
+/// the relaxed-face cue) and pitch (45 cents off with or without the live line).
+fn probes(root: &std::path::Path) {
+    let started = at("2026-12-04T19:05:12+01:00[+01:00]");
+    let mut log = SessionLog::new(root.to_path_buf(), "p00004", &started, "0.1.0", 48_000).with_style("pop");
+    let mut i = 0;
+    for (problem, arm, drill) in [
+        ("face-tension", "plain", "siren"),
+        ("face-tension", "helped", "siren"),
+        ("inaccurate-pitch", "plain", "pitch-match"),
+        ("inaccurate-pitch", "helped", "pitch-match"),
+    ] {
+        for _ in 0..3 {
+            i += 1;
+            let mut t = take(i);
+            t.summary.drill_id = drill.into();
+            t.detail.drill_id = drill.into();
+            let m = &mut t.summary.summary;
+            if drill == "siren" {
+                (m.cents_error, m.onset_cents) = (None, None);
+                m.brow_raise_vs_pitch_r = Some(if arm == "plain" { 0.6 } else { 0.1 });
+            } else {
+                m.cents_error = Some(if arm == "plain" { 45.0 } else { 44.0 });
+                m.onset_cents = None;
+            }
+            t.summary.probe = Some(ProbeRecord { problem: problem.into(), arm: arm.into() });
+            log.write_take(t, None).unwrap();
+        }
+    }
+}
+
+#[test]
+fn probes_raise_or_lower_the_confidence() {
+    let root = temp_root("problems-probes");
+    sessions(&root, "pop");
+    probes(&root);
+    let (all, _) = digest::load_sessions(&root);
+    let r = digest::problems(&root, &all, &Since::parse("30d").unwrap(), 1_797_000_000);
+    std::fs::remove_dir_all(root).unwrap();
+    let get = |id: &str| r.problems.iter().find(|p| p.id == id).unwrap();
+    // The relaxed face took the brow rise away: tension is real and responds, up from medium.
+    let face = get("face-tension");
+    let pr = face.probe_result.as_ref().unwrap();
+    assert_eq!((pr.plain, pr.helped, pr.verdict.as_str()), (0.6, 0.1, "helped"), "{face:#?}");
+    assert_eq!(face.confidence, "high");
+    assert!(
+        face.evidence
+            .last()
+            .unwrap()
+            .starts_with("probe: brow or chin vs. pitch r 0.1 with help vs. 0.6 without")
+    );
+    // The live line changed nothing: down from high.
+    let pitch = get("inaccurate-pitch");
+    assert_eq!(pitch.probe_result.as_ref().unwrap().verdict, "no-change");
+    assert_eq!(pitch.confidence, "medium");
+    assert!(r.problems.iter().all(|p| vc_log::problems::IDS.contains(&p.id.as_str())));
+}
+
 fn report(style: &str) -> digest::ProblemReport {
     let root = temp_root(&format!("problems-{style}"));
     sessions(&root, style);

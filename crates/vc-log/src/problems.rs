@@ -15,6 +15,22 @@ use crate::styles::Style;
 use serde::Serialize;
 use std::path::Path;
 
+/// Every problem id the rules can report (plan blocks' `probe.problem` takes these).
+pub const IDS: [&str; 12] = [
+    "inaccurate-pitch",
+    "scooping",
+    "flat-endings",
+    "sharp-endings",
+    "weak-breath",
+    "mouth-closed",
+    "face-tension",
+    "breathy-tone",
+    "pressed-tone",
+    "register-break",
+    "little-ring",
+    "vibrato",
+];
+
 /// Default look-back of `vcoach problems`.
 pub const DEFAULT_SINCE: &str = "14d";
 
@@ -39,6 +55,54 @@ pub struct Problem {
     pub probe: Option<String>,
     /// Drill ids that work on it.
     pub drills: Vec<String>,
+    /// What probe blocks of the period showed, if any were sung for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub probe_result: Option<ProbeResult>,
+}
+
+/// A probe's two arms compared on the problem's measure (lower is better).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ProbeResult {
+    /// What is compared, in words ("median |cents error|").
+    pub measure: String,
+    pub plain: f64,
+    pub helped: f64,
+    pub plain_takes: u32,
+    pub helped_takes: u32,
+    /// "helped" (the change made it clearly better: the problem is real and responds to the fix;
+    /// confidence up one level), "no-change" or "worse" (confidence down one level).
+    pub verdict: String,
+}
+
+/// How a probe measures each problem, per take (lower is better), and the smallest difference
+/// between the arms that counts.
+fn probe_measure(problem: &str, m: &TakeMetrics, drift: Option<f64>) -> Option<(f64, &'static str, f64)> {
+    let neg = |x: Option<f64>| x.map(|v| -v);
+    Some(match problem {
+        "inaccurate-pitch" => match m.cents_error {
+            Some(c) => (c.abs(), "median |cents error|", 8.0),
+            None => {
+                let (hit, of) = (m.notes_hit?, m.notes_expected?);
+                (100.0 * (1.0 - f64::from(hit) / f64::from(of.max(1))), "% of scale notes missed", 10.0)
+            }
+        },
+        "scooping" => ((-m.onset_cents?).max(0.0), "cents below the note at onset", 25.0),
+        "flat-endings" | "sharp-endings" => (drift?.abs(), "|drift| over held notes, cents", 6.0),
+        "weak-breath" => match m.held_s {
+            Some(h) => (-h, "−seconds held", 1.0),
+            None => (neg(m.loudness_slope_db_per_s)?, "fade, dB per second", 1.0),
+        },
+        "mouth-closed" => (neg(m.mouth_open_vs_pitch_r)?, "−(mouth vs. pitch r)", 0.15),
+        "face-tension" => {
+            let r = m.brow_raise_vs_pitch_r.into_iter().chain(m.head_pitch_vs_pitch_r).reduce(f64::max)?;
+            (r, "brow or chin vs. pitch r", 0.15)
+        }
+        "breathy-tone" => (neg(m.cpps_db)?, "−CPPS, dB", 1.0),
+        "pressed-tone" => (neg(m.onset_rise_ms)?, "−onset rise, ms", 10.0),
+        "register-break" => (f64::from(m.breaks?), "breaks per siren", 0.5),
+        "little-ring" => (m.spr_db?, "SPR, dB", 2.0),
+        _ => return None,
+    })
 }
 
 /// Everything the rules read.
@@ -93,6 +157,9 @@ struct Period<'a> {
     drifts: Vec<(f64, usize)>,
     /// F1 of /a/ in vowel ladders, Hz.
     a_f1: Vec<f64>,
+    /// Probe takes: problem, arm, the take's value on the problem's measure, its description and
+    /// margin.
+    probes: Vec<(String, String, f64, &'static str, f64)>,
 }
 
 impl<'a> Period<'a> {
@@ -100,6 +167,7 @@ impl<'a> Period<'a> {
         let mut takes = Vec::new();
         let mut drifts = Vec::new();
         let mut a_f1 = Vec::new();
+        let mut probes = Vec::new();
         for (si, l) in input.sessions.iter().enumerate() {
             let dir = input.root.join("sessions").join(&l.folder);
             for t in &l.session.takes {
@@ -109,9 +177,16 @@ impl<'a> Period<'a> {
                 }
                 let Ok(bytes) = std::fs::read(dir.join(&t.file)) else { continue };
                 let Ok(d) = serde_json::from_slice::<TakeDetail>(&bytes) else { continue };
-                if d.siren.is_none() {
-                    for n in d.notes.iter().filter(|n| n.end_s - n.start_s >= 1.0) {
-                        drifts.push((n.drift_cents, si));
+                let long: Vec<f64> = if d.siren.is_none() {
+                    d.notes.iter().filter(|n| n.end_s - n.start_s >= 1.0).map(|n| n.drift_cents).collect()
+                } else {
+                    Vec::new()
+                };
+                drifts.extend(long.iter().map(|&x| (x, si)));
+                if let Some(pr) = &t.probe {
+                    let drift = median(long.clone());
+                    if let Some((v, what, margin)) = probe_measure(&pr.problem, &t.summary, drift) {
+                        probes.push((pr.problem.clone(), pr.arm.clone(), v, what, margin));
                     }
                 }
                 if let Some(v) = &d.voice {
@@ -119,7 +194,36 @@ impl<'a> Period<'a> {
                 }
             }
         }
-        Self { takes, sessions: input.sessions.len(), drifts, a_f1 }
+        Self { takes, sessions: input.sessions.len(), drifts, a_f1, probes }
+    }
+
+    /// The two arms of the probes sung for `problem`, compared (at least two takes each).
+    fn probe_result(&self, problem: &str) -> Option<ProbeResult> {
+        let arm = |a: &str| -> Vec<f64> {
+            self.probes.iter().filter(|x| x.0 == problem && x.1 == a).map(|x| x.2).collect()
+        };
+        let (plain, helped) = (arm("plain"), arm("helped"));
+        if plain.len() < 2 || helped.len() < 2 {
+            return None;
+        }
+        let (what, margin) = self.probes.iter().find(|x| x.0 == problem).map(|x| (x.3, x.4))?;
+        let (mp, mh) = (median(plain.clone())?, median(helped.clone())?);
+        let r = |x: f64| (x * 10.0).round() / 10.0;
+        Some(ProbeResult {
+            measure: what.into(),
+            plain: r(mp),
+            helped: r(mh),
+            plain_takes: plain.len() as u32,
+            helped_takes: helped.len() as u32,
+            verdict: if mp - mh >= margin {
+                "helped"
+            } else if mh - mp >= margin {
+                "worse"
+            } else {
+                "no-change"
+            }
+            .into(),
+        })
     }
 
     /// Sung takes of these drills, with the session each came from.
@@ -606,15 +710,35 @@ pub fn find(input: &Input) -> Vec<Problem> {
                 ));
             }
             let strength = (d.strength + if worse.is_empty() { 0.0 } else { 0.2 }).clamp(0.0, 1.0);
+            let mut conf = level(confidence(d.takes, d.sessions.min(p.sessions), strength));
+            let probe_result = p.probe_result(d.id);
+            if let Some(r) = &probe_result {
+                d.evidence.push(format!(
+                    "probe: {} {:.1} with help vs. {:.1} without ({} and {} takes): {}",
+                    r.measure,
+                    r.helped,
+                    r.plain,
+                    r.helped_takes,
+                    r.plain_takes,
+                    match r.verdict.as_str() {
+                        "helped" =>
+                            "the help made it clearly better, so the problem is real and responds to it",
+                        "worse" => "it was worse with the help, so the cause may be elsewhere",
+                        _ => "no clear difference, so the cause may be elsewhere",
+                    }
+                ));
+                conf = if r.verdict == "helped" { (conf + 1).min(2) } else { conf.saturating_sub(1) };
+            }
             Problem {
                 id: d.id.into(),
                 name: d.name.into(),
-                confidence: confidence(d.takes, d.sessions.min(p.sessions), strength).into(),
+                confidence: ["low", "medium", "high"][conf as usize].into(),
                 strength: (strength * 100.0).round() / 100.0,
                 takes: d.takes as u32,
                 evidence: d.evidence,
                 probe: d.probe.map(Into::into),
                 drills: d.drills.iter().map(|s| (*s).into()).collect(),
+                probe_result,
             }
         })
         .collect();
