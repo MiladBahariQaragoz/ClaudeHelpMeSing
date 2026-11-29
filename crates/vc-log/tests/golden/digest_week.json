@@ -31,6 +31,7 @@
         "miss": 1,
         "no_steady_note": 0,
         "silent": 0,
+        "checks": 0,
         "hit_pct": 80.0,
         "feedback_levels": [
           "live"
@@ -62,6 +63,7 @@
         "miss": 0,
         "no_steady_note": 0,
         "silent": 1,
+        "checks": 0,
         "hit_pct": 100.0,
         "feedback_levels": [
           "live"
@@ -93,6 +95,7 @@
         "miss": 0,
         "no_steady_note": 0,
         "silent": 0,
+        "checks": 0,
         "hit_pct": 100.0,
         "feedback_levels": [
           "live"
