@@ -246,6 +246,10 @@ pub fn take_record(
             ..TakeMetrics::default()
         },
         plan_block: t.plan_block,
+        probe: t
+            .probe
+            .as_ref()
+            .map(|p| vc_log::ProbeRecord { problem: p.problem.clone(), arm: p.arm.as_str().into() }),
         ratings: None,
     };
     let kind = |k: GlideKind| match k {
@@ -501,6 +505,7 @@ mod tests {
             cue: Some("cue".into()),
             cue_in_effect: None,
             plan_block: None,
+            probe: None,
             tolerance_change: None,
             take_start_s: start,
             gap_s: take.gap_s(),
@@ -670,6 +675,7 @@ mod tests {
             cue: Some("cue".into()),
             cue_in_effect: None,
             plan_block: Some(2),
+            probe: None,
             tolerance_change: None,
             take_start_s: 10.0,
             gap_s: take.gap_s(),
@@ -686,7 +692,15 @@ mod tests {
         use vc_drills::Task;
         let on = |a: f64, b: f64| move |t: f64| (a..b).contains(&t).then_some(48.0f32);
         let sustain = drive_task("sustain", Task::Sustain { target: 48.0 }, on(0.2, 3.5));
+        let mut probed = drive_task("sustain", Task::Sustain { target: 48.0 }, on(0.2, 3.5));
+        probed.probe = Some(vc_drills::plan::Probe {
+            problem: "flat-endings".into(),
+            arm: vc_drills::plan::ProbeArm::Plain,
+        });
+        let p = take_record(1, "a1b2c3", &probed, &[], None).summary.probe.unwrap();
+        assert_eq!((p.problem.as_str(), p.arm.as_str()), ("flat-endings", "plain"));
         let r = take_record(1, "a1b2c3", &sustain, &[], None);
+        assert_eq!(r.summary.probe, None);
         assert_eq!(r.summary.summary.outcome, "hit");
         assert!((r.summary.summary.held_s.unwrap() - 3.3).abs() < 0.05);
         assert_eq!(r.detail.sustain.as_ref().unwrap().min_s, Some(3.0));

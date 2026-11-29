@@ -105,6 +105,8 @@ pub struct FinishedTake {
     pub tolerance_change: Option<f32>,
     /// Block of today's plan the take belongs to (from 1), if a plan is running.
     pub plan_block: Option<u32>,
+    /// The block's probe, if it is one.
+    pub probe: Option<vc_drills::plan::Probe>,
     pub take_start_s: f64,
     pub gap_s: f64,
     pub sing_from_s: f64,
@@ -138,6 +140,8 @@ struct Running {
     fixed_cue: Option<Cue>,
     /// Block of today's plan being run (from 1).
     plan_block: Option<u32>,
+    /// The block's probe, if it is one.
+    probe: Option<vc_drills::plan::Probe>,
 }
 
 /// Today's plan, as far as it has been run in this session.
@@ -253,7 +257,7 @@ impl DrillView {
             id: c.id,
             text: c.text,
         });
-        self.start_with(b.params, self_model, fixed, Some(index), now, engine);
+        self.start_with(b.params, self_model, fixed, Some((index, b.probe)), now, engine);
     }
 
     /// Opens the setup card of drill `id` (a built-in drill).
@@ -354,10 +358,11 @@ impl DrillView {
         params: Params,
         use_models: bool,
         fixed_cue: Option<Cue>,
-        plan_block: Option<u32>,
+        plan_block: Option<(u32, Option<vc_drills::plan::Probe>)>,
         now: f64,
         engine: &mut Engine,
     ) {
+        let (plan_block, probe) = plan_block.map_or((None, None), |(b, p)| (Some(b), p));
         let seed = (now * 1000.0) as u64 ^ 0x9E37_79B9_7F4A_7C15;
         let mut drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed);
         if use_models && self.def.kind == DrillKind::PitchMatch && !self.models.is_empty() {
@@ -384,6 +389,7 @@ impl DrillView {
             ratings: Ratings::default(),
             fixed_cue,
             plan_block,
+            probe,
         }));
         self.next(now, engine);
     }
@@ -459,6 +465,7 @@ impl DrillView {
                 cue_in_effect: r.cue_in_effect.clone(),
                 tolerance_change: r.tolerance_change,
                 plan_block: r.plan_block,
+                probe: r.probe.clone(),
                 take_start_s: take.started(),
                 gap_s: take.gap_s(),
                 sing_from_s,

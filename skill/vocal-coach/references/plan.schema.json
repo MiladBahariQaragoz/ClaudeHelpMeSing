@@ -49,7 +49,20 @@
           "description": "live: pitch line while singing and a result after each take; after-take: no line, result after each take; summary: no line, a summary every summary_every takes; none: nothing until the end of the block.",
           "enum": ["live", "after-take", "summary", "none"]
         },
-        "note": { "description": "Why this block, shown to the singer.", "$ref": "#/$defs/optionalText300" }
+        "note": { "description": "Why this block, shown to the singer.", "$ref": "#/$defs/optionalText300" },
+        "probe": {
+          "description": "Marks the block as one arm of a probe that tests a problem from `vcoach problems`: plain (the drill as usual) or helped (one change that should help if the problem is what it seems). Pair a plain and a helped block on the same drill and notes. See references/drills.md, Probes.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/probe" }]
+        }
+      }
+    },
+    "probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["problem", "arm"],
+      "properties": {
+        "problem": { "enum": ["inaccurate-pitch", "scooping", "flat-endings", "sharp-endings", "weak-breath", "mouth-closed", "face-tension", "breathy-tone", "pressed-tone", "register-break", "little-ring", "vibrato"] },
+        "arm": { "enum": ["plain", "helped"] }
       }
     },
     "params": {

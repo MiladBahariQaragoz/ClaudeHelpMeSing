@@ -53,6 +53,32 @@ pub struct Block {
     pub cue: Option<PlanCue>,
     /// Why this block (shown to the singer).
     pub note: Option<String>,
+    /// The problem this block tests, and which side of the comparison it is.
+    pub probe: Option<Probe>,
+}
+
+/// A probe block: one arm of a comparison that tests a problem. The `plain` arm sings the drill as
+/// usual; the `helped` arm changes one thing that should help if the problem is what it seems
+/// (the live pitch line, a relaxed-face cue, a straw). `vcoach problems` compares the two.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Probe {
+    pub problem: String,
+    pub arm: ProbeArm,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbeArm {
+    Plain,
+    Helped,
+}
+
+impl ProbeArm {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProbeArm::Plain => "plain",
+            ProbeArm::Helped => "helped",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -83,7 +109,23 @@ impl fmt::Display for PlanError {
 
 pub const TOP_KEYS: [&str; 8] =
     ["schema_version", "plan_id", "written_by", "written_at", "focus", "rationale", "blocks", "safety_note"];
-pub const BLOCK_KEYS: [&str; 6] = ["drill_id", "reps", "params", "cue", "feedback_level", "note"];
+pub const BLOCK_KEYS: [&str; 7] = ["drill_id", "reps", "params", "cue", "feedback_level", "note", "probe"];
+/// Problems a probe block may test (the ids of `vcoach problems`).
+pub const PROBE_PROBLEMS: [&str; 12] = [
+    "inaccurate-pitch",
+    "scooping",
+    "flat-endings",
+    "sharp-endings",
+    "weak-breath",
+    "mouth-closed",
+    "face-tension",
+    "breathy-tone",
+    "pressed-tone",
+    "register-break",
+    "little-ring",
+    "vibrato",
+];
+const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
 pub const PARAM_KEYS: [&str; 4] = ["low", "high", "tolerance_cents", "summary_every"];
 pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
 /// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
@@ -346,10 +388,45 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
         }
     };
     let note = c.opt_text(&at("note"), b.get("note"), 300);
+    let probe = match b.get("probe") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(q)) => probe(c, &at("probe"), q),
+        Some(other) => {
+            c.err(&at("probe"), format!("must be an object or null, not {}", kind(other)));
+            None
+        }
+    };
     if c.errors.len() > before {
         return None;
     }
-    Some(Block { drill_id: def?.id.clone(), params: params?, cue, note })
+    Some(Block { drill_id: def?.id.clone(), params: params?, cue, note, probe })
+}
+
+fn probe(c: &mut Check, path: &str, q: &Map<String, Value>) -> Option<Probe> {
+    c.keys(path, q, &PROBE_KEYS);
+    let problem = match q.get("problem") {
+        Some(Value::String(p)) if PROBE_PROBLEMS.contains(&p.as_str()) => Some(p.clone()),
+        Some(Value::String(p)) => {
+            c.err(
+                &format!("{path}.problem"),
+                format!("unknown problem {p:?} (known: {})", PROBE_PROBLEMS.join(", ")),
+            );
+            None
+        }
+        _ => {
+            c.err(&format!("{path}.problem"), "required: a problem id from `vcoach problems`");
+            None
+        }
+    };
+    let arm = match q.get("arm").and_then(Value::as_str) {
+        Some("plain") => Some(ProbeArm::Plain),
+        Some("helped") => Some(ProbeArm::Helped),
+        _ => {
+            c.err(&format!("{path}.arm"), "required: \"plain\" or \"helped\"");
+            None
+        }
+    };
+    Some(Probe { problem: problem?, arm: arm? })
 }
 
 fn plan_cue(
@@ -430,6 +507,9 @@ impl Block {
         if let Some(t) = p.tolerance_cents {
             s.push_str(&format!(", ±{t:.0} cents"));
         }
+        if let Some(p) = &self.probe {
+            s.push_str(&format!("; probe {} ({})", p.problem, p.arm.as_str()));
+        }
         if let Some(c) = &self.cue {
             s.push_str(&format!("; cue ({}): {}", c.kind.as_str(), c.text));
         }
@@ -498,6 +578,26 @@ mod tests {
 
     fn errors(text: &str) -> Vec<String> {
         parse(text).unwrap_err().iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn probe_blocks_name_a_problem_and_an_arm() {
+        let probe = |p: &str| {
+            EXAMPLE.replace(
+                "{\"drill_id\": \"five-note-scale\"}",
+                &format!("{{\"drill_id\": \"siren\", \"probe\": {p}}}"),
+            )
+        };
+        let ok = parse(&probe(r#"{"problem": "face-tension", "arm": "helped"}"#)).unwrap();
+        assert_eq!(ok.blocks[2].probe, Some(Probe { problem: "face-tension".into(), arm: ProbeArm::Helped }));
+        let bad = errors(&probe(r#"{"problem": "nerves", "arm": "both", "why": 1}"#));
+        for want in [
+            "blocks[2].probe.why: unknown key",
+            "blocks[2].probe.problem: unknown problem \"nerves\"",
+            "blocks[2].probe.arm: required: \"plain\" or \"helped\"",
+        ] {
+            assert!(bad.iter().any(|e| e.starts_with(want)), "missing {want:?} in {bad:#?}");
+        }
     }
 
     #[test]

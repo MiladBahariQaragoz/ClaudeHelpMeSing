@@ -74,6 +74,7 @@ pub fn take(index: u32) -> TakeRecord {
             ..TakeMetrics::default()
         },
         plan_block: None,
+        probe: None,
         ratings: None,
     };
     let detail = TakeDetail {

@@ -9,6 +9,7 @@ use std::fmt;
 const BUILTIN: &[(&str, &str)] = &[
     ("pitch.toml", include_str!("../../../data/cues/pitch.toml")),
     ("siren.toml", include_str!("../../../data/cues/siren.toml")),
+    ("probe.toml", include_str!("../../../data/cues/probe.toml")),
 ];
 
 /// The kind of instruction a cue gives.
@@ -75,6 +76,8 @@ pub enum Focus {
     Range,
     /// Siren: flips or cut-outs.
     Breaks,
+    /// The helped arm of a probe block: only named by plans, never picked by the app.
+    Probe,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
