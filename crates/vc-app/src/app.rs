@@ -71,6 +71,8 @@ pub struct VocalCoachApp {
     camera_t: Option<f64>,
     /// Framing advice and the neutral face.
     face_setup: FaceSetup,
+    /// The saved neutral face was looked for (once, when the camera first runs).
+    saved_neutral_checked: bool,
     /// Tracked camera frames of the last minute, for the take logs.
     face_history: VecDeque<record::FaceFrame>,
     /// The plan in `plan/current.json`.
@@ -137,6 +139,7 @@ impl VocalCoachApp {
             now_ns: None,
             camera_t: None,
             face_setup: FaceSetup::new(Settings::load().backlight_ok),
+            saved_neutral_checked: false,
             face_history: VecDeque::new(),
             today: TodayPlan::new(),
             log,
@@ -247,11 +250,43 @@ impl VocalCoachApp {
         {
             self.face_setup.close_check();
         }
+        let camera = match self.vision.camera_status() {
+            CameraStatus::Running { name, .. } => Some(name),
+            _ => None,
+        };
+        // Once per launch: a neutral face saved with this camera stands in until one is recorded.
+        if !self.saved_neutral_checked
+            && let Some(cam) = &camera
+            && let Some(root) = vc_log::paths::data_dir()
+        {
+            self.saved_neutral_checked = true;
+            if let Some(saved) = vc_log::saved_neutral::load(&root, cam)
+                && let Some(n) = face_setup::neutral_from_log(&saved.face)
+            {
+                self.face_setup.use_saved(n, &saved.recorded_at);
+                self.log_update(move |s| {
+                    s.setup.neutral_face_recorded = Some(false);
+                    s.setup.neutral_face = Some(saved.face);
+                    s.setup.neutral_face_saved_at = Some(saved.recorded_at);
+                });
+            }
+        }
         if let Some(n) = self.face_setup.feed(&samples, frame.as_ref()) {
             let logged = face_setup::neutral_log(&n);
+            if let (Some(cam), Some(root)) = (&camera, vc_log::paths::data_dir()) {
+                let saved = vc_log::saved_neutral::SavedNeutral {
+                    recorded_at: jiff::ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S%:z").to_string(),
+                    camera: cam.clone(),
+                    face: logged.clone(),
+                };
+                if let Err(e) = vc_log::saved_neutral::save(&root, &saved) {
+                    eprintln!("vocal-coach: could not save the neutral face for later sessions: {e}");
+                }
+            }
             self.log_update(move |s| {
                 s.setup.neutral_face_recorded = Some(true);
                 s.setup.neutral_face = Some(logged);
+                s.setup.neutral_face_saved_at = None;
             });
         }
         let Some(log) = &mut self.log else { return };

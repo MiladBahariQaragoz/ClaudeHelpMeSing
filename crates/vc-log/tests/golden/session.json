@@ -31,7 +31,8 @@
     "neutral_face": {
       "brow_raise": 0.08,
       "mouth_open": 0.012
-    }
+    },
+    "neutral_face_saved_at": null
   },
   "plan_id": null,
   "takes": [

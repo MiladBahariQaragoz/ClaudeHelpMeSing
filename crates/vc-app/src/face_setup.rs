@@ -135,6 +135,20 @@ impl FaceSetup {
         self.face.as_ref().filter(|(t, _)| ns.abs_diff(*t) < FACE_FRESH_NS).map(|(_, f)| f)
     }
 
+    /// Uses a neutral face saved in an earlier session (`recorded_at`: RFC 3339) until a new one is
+    /// recorded.
+    pub fn use_saved(&mut self, n: FaceMetrics, recorded_at: &str) {
+        if self.neutral.is_some() {
+            return;
+        }
+        self.neutral = Some(n);
+        let day = recorded_at.get(..10).unwrap_or(recorded_at);
+        self.message = Some((
+            format!("Using your neutral face from {day}. Check the camera to record a new one."),
+            true,
+        ));
+    }
+
     /// The neutral face recorded this session, if any.
     pub fn neutral(&self) -> Option<&FaceMetrics> {
         self.neutral.as_ref()
@@ -245,6 +259,16 @@ fn label(issue: FramingIssue) -> &'static str {
         FramingIssue::TooClose => "TOO CLOSE",
         FramingIssue::TurnedAway => "TURNED AWAY",
     }
+}
+
+/// A neutral face read back from its logged form; `None` when a metric is missing.
+pub fn neutral_from_log(map: &std::collections::BTreeMap<String, f64>) -> Option<FaceMetrics> {
+    let names = FaceMetrics::default().named().map(|(k, _)| k);
+    let mut values = [0.0f32; 11];
+    for (v, k) in values.iter_mut().zip(names) {
+        *v = *map.get(k)? as f32;
+    }
+    Some(FaceMetrics::from_array(values))
 }
 
 /// The neutral face as logged in `setup.neutral_face`.
@@ -635,6 +659,26 @@ mod tests {
         s.close_check();
         assert!(!s.check_open());
         assert!(s.neutral().is_some());
+    }
+
+    #[test]
+    fn a_saved_neutral_face_is_used_until_one_is_recorded() {
+        let n = FaceMetrics { mouth_open: 0.0123, head_pitch_deg: -4.2572, ..FaceMetrics::default() };
+        let back = neutral_from_log(&neutral_log(&n)).unwrap();
+        assert!((back.mouth_open - 0.0123).abs() < 1e-6 && (back.head_pitch_deg + 4.2572).abs() < 1e-4);
+        let mut partial = neutral_log(&n);
+        partial.remove("squint");
+        assert!(neutral_from_log(&partial).is_none());
+
+        let mut s = FaceSetup::new(false);
+        s.use_saved(back, "2026-11-29T13:12:00+01:00");
+        assert!(s.neutral().is_some());
+        assert!(s.message.as_ref().is_some_and(|(m, _)| m.contains("2026-11-29")), "{:?}", s.message);
+        // A face recorded this session is never replaced by the saved one.
+        let mut s = FaceSetup::new(false);
+        s.neutral = Some(n);
+        s.use_saved(FaceMetrics::default(), "2026-11-28T10:00:00+01:00");
+        assert_eq!(s.neutral(), Some(&n));
     }
 
     #[test]

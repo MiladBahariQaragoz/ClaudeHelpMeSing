@@ -87,6 +87,10 @@ pub struct Setup {
     /// in the session are relative to it.
     #[serde(default)]
     pub neutral_face: Option<BTreeMap<String, f64>>,
+    /// Set when `neutral_face` was not recorded in this session but reused from an earlier one:
+    /// when that one was recorded (RFC 3339).
+    #[serde(default)]
+    pub neutral_face_saved_at: Option<String>,
 }
 
 /// One take as listed in `session.json`; details are in its own file.

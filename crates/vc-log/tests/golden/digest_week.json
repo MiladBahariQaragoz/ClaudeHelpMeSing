@@ -19,6 +19,7 @@
     "noise_floor_dbfs": -52.0,
     "room_steady": true,
     "neutral_face_recorded": true,
+    "neutral_face_saved_at": null,
     "takes": 21,
     "phonation_s": 40.1,
     "drills": [
