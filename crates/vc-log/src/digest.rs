@@ -194,6 +194,9 @@ pub struct Digest {
     /// Voice type estimate from the voice map (a spread, never a verdict).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_type: Option<crate::voicetype::VoiceTypeEstimate>,
+    /// Ear training over the period, with the items due now (see `with_ear`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ear: Option<crate::ear::EarDigest>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -442,6 +445,7 @@ pub fn build(
         bands,
         voice_map: None,
         voice_type: None,
+        ear: None,
         gain_drift: None,
     }
 }
@@ -737,6 +741,21 @@ pub fn with_map(mut d: Digest, root: &Path, all: &[Loaded], since: &Since, now_s
     d
 }
 
+/// Adds the ear section: ear takes of the period (take files under `root` for quiz sets and drone
+/// degrees) and the items due on `today` over all sessions.
+pub fn with_ear(
+    mut d: Digest,
+    root: &Path,
+    all: &[Loaded],
+    since: &Since,
+    now_s: i64,
+    today: jiff::civil::Date,
+) -> Digest {
+    let period: Vec<&Loaded> = all.iter().filter(|s| since.includes(s, now_s)).collect();
+    d.ear = crate::ear::digest(root, &period, all, today);
+    d
+}
+
 /// What `vcoach problems` reports.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ProblemReport {
@@ -811,6 +830,9 @@ pub fn render(d: &Digest) -> String {
     }
     if let Some(v) = &d.voice_type {
         let _ = writeln!(o, "{}", crate::voicetype::render(v));
+    }
+    if let Some(e) = &d.ear {
+        let _ = write!(o, "\n{}", crate::ear::render_digest(e));
     }
     if !d.trends.is_empty() {
         let _ = writeln!(o, "\nBy session, oldest first:");

@@ -16,7 +16,7 @@ use serde::Serialize;
 use std::path::Path;
 
 /// Every problem id the rules can report (plan blocks' `probe.problem` takes these).
-pub const IDS: [&str; 12] = [
+pub const IDS: [&str; 16] = [
     "inaccurate-pitch",
     "scooping",
     "flat-endings",
@@ -29,6 +29,10 @@ pub const IDS: [&str; 12] = [
     "register-break",
     "little-ring",
     "vibrato",
+    "pitch-hearing",
+    "pitch-mapping",
+    "melody-memory",
+    "interval-size",
 ];
 
 /// Default look-back of `vcoach problems`.
@@ -80,10 +84,10 @@ fn probe_measure(problem: &str, m: &TakeMetrics, drift: Option<f64>) -> Option<(
     let neg = |x: Option<f64>| x.map(|v| -v);
     Some(match problem {
         // Interval and melody takes are judged by their steps, not by where the singer started.
-        "inaccurate-pitch" if m.interval_error_cents.is_some() => {
+        "inaccurate-pitch" | "pitch-mapping" if m.interval_error_cents.is_some() => {
             (m.interval_error_cents?.abs(), "|step error|, cents", 8.0)
         }
-        "inaccurate-pitch" => match m.cents_error {
+        "inaccurate-pitch" | "pitch-mapping" => match m.cents_error {
             Some(c) => (c.abs(), "median |cents error|", 8.0),
             None => {
                 let (hit, of) = (m.notes_hit?, m.notes_expected?);
@@ -164,6 +168,10 @@ struct Period<'a> {
     /// Probe takes: problem, arm, the take's value on the problem's measure, its description and
     /// margin.
     probes: Vec<(String, String, f64, &'static str, f64)>,
+    /// Ear check thresholds, cents, with their session.
+    checks: Vec<(f64, usize)>,
+    /// Quiz questions: family, answers offered, answered right, session, take number.
+    quiz: Vec<(String, usize, bool, usize, usize)>,
 }
 
 impl<'a> Period<'a> {
@@ -172,10 +180,15 @@ impl<'a> Period<'a> {
         let mut drifts = Vec::new();
         let mut a_f1 = Vec::new();
         let mut probes = Vec::new();
+        let mut checks = Vec::new();
+        let mut quiz = Vec::new();
         for (si, l) in input.sessions.iter().enumerate() {
             let dir = input.root.join("sessions").join(&l.folder);
             for t in &l.session.takes {
                 takes.push((t, si));
+                if let Some(c) = t.summary.discrimination_cents {
+                    checks.push((c, si));
+                }
                 if t.summary.outcome == "silent" {
                     continue;
                 }
@@ -193,12 +206,16 @@ impl<'a> Period<'a> {
                         probes.push((pr.problem.clone(), pr.arm.clone(), v, what, margin));
                     }
                 }
+                if let Some(q) = &d.quiz {
+                    let n = takes.len();
+                    quiz.extend(q.trials.iter().map(|x| (q.family.clone(), x.set.len(), x.correct, si, n)));
+                }
                 if let Some(v) = &d.voice {
                     a_f1.extend(v.vowels.iter().filter(|w| w.vowel == "a").filter_map(|w| w.f1_hz));
                 }
             }
         }
-        Self { takes, sessions: input.sessions.len(), drifts, a_f1, probes }
+        Self { takes, sessions: input.sessions.len(), drifts, a_f1, probes, checks, quiz }
     }
 
     /// The two arms of the probes sung for `problem`, compared (at least two takes each).
@@ -680,6 +697,205 @@ fn vibrato(p: &Period, style: &Style) -> Option<Draft> {
     })
 }
 
+/// Most people who sing in tune tell notes this far apart (cents) the right way round.
+const HEARING_CENTS: f64 = 25.0;
+/// Quiz questions with only the first two answers needed before accuracy says anything.
+const QUIZ_EASY_MIN: usize = 16;
+/// Size error (cents) past which large intervals count as compressed or stretched.
+const SIZE_CENTS: f64 = 30.0;
+const INTERVALS: &[&str] = &["interval-echo", "interval-sing"];
+
+impl Period<'_> {
+    /// Median ear check threshold, the checks and the sessions they came from.
+    fn hearing(&self) -> Option<(f64, usize, usize)> {
+        let mut sessions: Vec<usize> = self.checks.iter().map(|c| c.1).collect();
+        sessions.dedup();
+        Some((median(self.checks.iter().map(|c| c.0).collect())?, self.checks.len(), sessions.len()))
+    }
+}
+
+fn distinct(v: impl Iterator<Item = usize>) -> usize {
+    let mut v: Vec<usize> = v.collect();
+    v.sort_unstable();
+    v.dedup();
+    v.len()
+}
+
+/// Hearing: the ear check finds a coarse threshold, or a quiz is often wrong even with only two
+/// very different answers to choose from.
+fn pitch_hearing(p: &Period) -> Option<Draft> {
+    let mut evidence = Vec::new();
+    let mut strength: f64 = 0.0;
+    let (mut takes, mut sessions) = (0, Vec::new());
+    if let Some((t, n, s)) = p.hearing().filter(|h| h.0 > HEARING_CENTS) {
+        evidence.push(format!(
+            "ear check: told notes apart only from {t:.0} cents (median of {n}); most people who sing in tune hear {HEARING_CENTS:.0} cents or less"
+        ));
+        strength = strength.max(((t - HEARING_CENTS) / 50.0).min(1.0));
+        takes += n;
+        sessions.push(s);
+    }
+    for family in crate::ear::QUIZ_DRILLS {
+        let easy: Vec<_> = p.quiz.iter().filter(|q| q.0 == family && q.1 == 2).collect();
+        if easy.len() < QUIZ_EASY_MIN {
+            continue;
+        }
+        let acc = share(&easy.iter().map(|q| q.2).collect::<Vec<_>>());
+        if acc < 0.7 {
+            evidence.push(format!(
+                "{family}: {:.0}% right over {} questions with only two very different answers to choose from",
+                acc * 100.0,
+                easy.len()
+            ));
+            strength = strength.max((0.7 - acc) / 0.3);
+            takes += distinct(easy.iter().map(|q| q.4));
+            sessions.push(distinct(easy.iter().map(|q| q.3)));
+        }
+    }
+    if evidence.is_empty() {
+        return None;
+    }
+    Some(Draft {
+        id: "pitch-hearing",
+        name: "Pitch hearing",
+        takes,
+        sessions: sessions.into_iter().max().unwrap_or(0),
+        strength: strength.clamp(0.0, 1.0),
+        evidence,
+        probe: None,
+        drills: &["pitch-discrimination", "interval-names", "chord-quality"],
+        measures: &["discrimination_cents"],
+    })
+}
+
+/// Mapping (research 14.1): the ear check says small differences are heard, yet sung intervals or
+/// matched notes miss: the trouble is turning what is heard into the voice, not hearing it.
+fn pitch_mapping(p: &Period, style: &Style) -> Option<Draft> {
+    let (heard, checks, _) = p.hearing().filter(|h| h.0 <= HEARING_CENTS)?;
+    let tol = style.pitch_tolerance_cents;
+    let mut sung: Vec<&str> = INTERVALS.to_vec();
+    sung.push("melody-echo");
+    let (steps, step_sessions) = p.values(&sung, |m| m.interval_error_cents.map(f64::abs));
+    let (matched, match_sessions) = p.values(&["pitch-match"], |m| m.cents_error.map(f64::abs));
+    let step_med = median(steps.clone()).filter(|m| *m > tol && steps.len() >= 4);
+    let match_med = median(matched.clone()).filter(|m| *m > tol && matched.len() >= 3);
+    if step_med.is_none() && match_med.is_none() {
+        return None;
+    }
+    let mut evidence = vec![format!(
+        "the ear check says you hear differences of {heard:.0} cents (median of {checks}), so hearing is not the problem"
+    )];
+    let mut strength: f64 = 0.0;
+    if let Some(m) = step_med {
+        evidence.push(format!(
+            "sung intervals and melodies: steps off by a median {m:.0} cents over {} takes (tolerance ±{tol:.0})",
+            steps.len()
+        ));
+        strength = strength.max(((m - tol) / tol).min(1.0));
+    }
+    if let Some(m) = match_med {
+        evidence.push(format!("pitch matching: median error {m:.0} cents over {} takes", matched.len()));
+        strength = strength.max(((m - tol) / tol).min(1.0));
+    }
+    Some(Draft {
+        id: "pitch-mapping",
+        name: "Hearing-to-voice mapping",
+        takes: if step_med.is_some() { steps.len() } else { matched.len() },
+        sessions: if step_med.is_some() { step_sessions } else { match_sessions },
+        strength,
+        evidence,
+        probe: Some(PROBE_LIVE_LINE),
+        drills: &["pitch-match", "interval-echo", "drone"],
+        measures: &["abs_cents_median"],
+    })
+}
+
+/// Melody memory: longer melodies lose notes while the notes that are kept stay in tune.
+fn melody_memory(p: &Period, style: &Style) -> Option<Draft> {
+    let tol = style.pitch_tolerance_cents;
+    let takes = p.of(&["melody-echo"]);
+    let side = |long: bool| -> Vec<(&TakeMetrics, usize)> {
+        takes.iter().copied().filter(|(m, _)| m.notes_expected.is_some_and(|n| (n >= 5) == long)).collect()
+    };
+    let (short, long) = (side(false), side(true));
+    if short.len() < 3 || long.len() < 3 {
+        return None;
+    }
+    let kept = |v: &[(&TakeMetrics, usize)]| {
+        f64::from(v.iter().filter_map(|(m, _)| m.notes_kept).sum::<u32>())
+            / f64::from(v.iter().filter_map(|(m, _)| m.notes_expected).sum::<u32>().max(1))
+    };
+    let (ks, kl) = (kept(&short), kept(&long));
+    let in_tune = median(long.iter().filter_map(|(m, _)| m.interval_error_cents.map(f64::abs)).collect());
+    if ks - kl < 0.2 || in_tune.is_some_and(|e| e > tol) {
+        return None;
+    }
+    let mut evidence = vec![format!(
+        "melody echo: {:.0}% of the notes kept in tunes of up to 4 notes ({} takes), {:.0}% in tunes of 5 or more ({} takes)",
+        ks * 100.0,
+        short.len(),
+        kl * 100.0,
+        long.len()
+    )];
+    if let Some(e) = in_tune {
+        evidence.push(format!(
+            "the notes that were kept in the long tunes were in tune: steps off by a median {e:.0} cents"
+        ));
+    }
+    Some(Draft {
+        id: "melody-memory",
+        name: "Melody memory",
+        takes: short.len() + long.len(),
+        sessions: distinct(takes.iter().map(|t| t.1)),
+        strength: ((ks - kl - 0.2) / 0.4).clamp(0.0, 1.0),
+        evidence,
+        probe: None,
+        drills: &["melody-echo"],
+        measures: &[],
+    })
+}
+
+/// Interval size: fifths and wider are sung consistently too narrow (compressed) or too wide.
+fn interval_size(p: &Period) -> Option<Draft> {
+    let mut errors = Vec::new();
+    for (t, si) in &p.takes {
+        if !INTERVALS.contains(&t.drill_id.as_str()) || t.summary.outcome == "silent" {
+            continue;
+        }
+        let Some((semi, up)) = t.items.first().and_then(|i| crate::ear::interval_item(&i.item)) else {
+            continue;
+        };
+        if let (true, Some(e)) = (semi >= 7, t.summary.interval_error_cents) {
+            errors.push((crate::ear::size_error(e, up), *si));
+        }
+    }
+    if errors.len() < 4 {
+        return None;
+    }
+    let med = median(errors.iter().map(|e| e.0).collect())?;
+    let same = share(&errors.iter().map(|e| (e.0 < 0.0) == (med < 0.0)).collect::<Vec<_>>());
+    if med.abs() < SIZE_CENTS || same < 0.7 {
+        return None;
+    }
+    let way = if med < 0.0 { "narrow (compressed)" } else { "wide (stretched)" };
+    Some(Draft {
+        id: "interval-size",
+        name: "Interval size",
+        takes: errors.len(),
+        sessions: distinct(errors.iter().map(|e| e.1)),
+        strength: ((med.abs() - SIZE_CENTS) / 60.0).clamp(0.0, 1.0),
+        evidence: vec![format!(
+            "fifths and wider sung a median {:.0} cents too {way}, {:.0}% of {} takes the same way",
+            med.abs(),
+            same * 100.0,
+            errors.len()
+        )],
+        probe: None,
+        drills: &["interval-echo", "interval-sing", "drone"],
+        measures: &[],
+    })
+}
+
 /// Every problem that passes its threshold, most likely first.
 pub fn find(input: &Input) -> Vec<Problem> {
     let p = Period::read(input);
@@ -694,6 +910,10 @@ pub fn find(input: &Input) -> Vec<Problem> {
         register_break(input.map),
         little_ring(&p, style),
         vibrato(&p, style),
+        pitch_hearing(&p),
+        pitch_mapping(&p, style),
+        melody_memory(&p, style),
+        interval_size(&p),
     ]
     .into_iter()
     .flatten()
