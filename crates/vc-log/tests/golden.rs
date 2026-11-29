@@ -101,7 +101,7 @@ fn writer_thread_cuts_take_audio_from_the_stream() {
     let log =
         SessionLog::new(root.clone(), "b2c3d4", &at("2026-12-03T20:00:00+01:00[+01:00]"), "0.1.0", 48_000);
     let writer = LogWriter::spawn(log, true);
-    let sink = writer.audio_sink().unwrap();
+    let sink = writer.audio_sink();
     // 10 s of audio in 256-sample chunks; the value encodes the sample position.
     let mut pos = 0u64;
     while pos < 480_000 {

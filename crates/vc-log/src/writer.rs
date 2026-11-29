@@ -42,6 +42,8 @@ pub struct SessionLog {
     sample_rate: u32,
     /// `coach.db`, opened with the first take.
     index: Option<Index>,
+    /// Write each take's audio as FLAC (the `record_audio` setting). The audio is analyzed either way.
+    save_audio: bool,
 }
 
 impl SessionLog {
@@ -70,6 +72,7 @@ impl SessionLog {
             },
             sample_rate,
             index: None,
+            save_audio: true,
         }
     }
 
@@ -89,8 +92,28 @@ impl SessionLog {
         self.dir.as_deref()
     }
 
-    /// Writes a take's detail JSON, frame CSV, face CSV (if any frames) and audio (if given), then updates `session.json`.
+    /// Whether takes are saved with their audio as FLAC (on by default; the analysis runs either way).
+    pub fn set_save_audio(&mut self, on: bool) {
+        self.save_audio = on;
+    }
+
+    /// Writes a take's detail JSON, frame CSV, face CSV (if any frames) and audio (if given and
+    /// saving audio is on), then updates `session.json`. Given audio is analyzed first (voice
+    /// measures, [`crate::voice`]); it must start at the take's `audio_window`.
     pub fn write_take(&mut self, mut take: TakeRecord, audio: Option<&[f32]>) -> io::Result<()> {
+        if let (Some(a), Some((from, _))) = (audio.filter(|a| !a.is_empty()), take.audio_window)
+            && take.detail.voice.is_none()
+        {
+            let at = crate::voice::TakeAudio {
+                samples: a,
+                sample_rate: self.sample_rate,
+                start_s: from as f64 / f64::from(self.sample_rate),
+            };
+            if let Some(v) = crate::voice::analyze(at, &take.frames, &take.detail.notes) {
+                crate::voice::fill_summary(&mut take.summary.summary, &v);
+                take.detail.voice = Some(v);
+            }
+        }
         let dir = match &self.dir {
             Some(d) => d.clone(),
             None => {
@@ -112,7 +135,7 @@ impl SessionLog {
             write_atomic(&dir.join(&name), face_csv(&take.face).as_bytes())?;
             Some(name)
         };
-        let flac_name = match audio.filter(|a| !a.is_empty()) {
+        let flac_name = match audio.filter(|a| !a.is_empty() && self.save_audio) {
             Some(a) => {
                 let name = format!("{base}.flac");
                 let bytes = flac::encode(a, self.sample_rate).map_err(io::Error::other)?;
@@ -170,14 +193,14 @@ fn rfc3339(t: &jiff::ZonedDateTime) -> String {
     t.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
 }
 
-fn to_json<T: serde::Serialize>(v: &T) -> io::Result<Vec<u8>> {
+pub(crate) fn to_json<T: serde::Serialize>(v: &T) -> io::Result<Vec<u8>> {
     let mut out = serde_json::to_vec_pretty(v).map_err(io::Error::other)?;
     out.push(b'\n');
     Ok(out)
 }
 
 /// Write to a temporary file, then rename: a crash never leaves a half-written file.
-fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension("tmp");
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(tmp, path)
@@ -263,8 +286,10 @@ pub struct LogWriter {
 }
 
 impl LogWriter {
-    /// `record_audio = false` saves takes without audio (a setting; on by default).
-    pub fn spawn(log: SessionLog, record_audio: bool) -> Self {
+    /// `record_audio = false` saves takes without audio files (a setting; on by default). The
+    /// audio is still kept in memory for the voice analysis of each take.
+    pub fn spawn(mut log: SessionLog, record_audio: bool) -> Self {
+        log.save_audio = record_audio;
         let (tx, rx) = channel();
         let thread = std::thread::Builder::new()
             .name("session-log".into())
@@ -273,9 +298,10 @@ impl LogWriter {
         Self { tx: Some(tx), record_audio, thread: Some(thread) }
     }
 
-    /// Where to send mic audio, or `None` when audio is not recorded.
-    pub fn audio_sink(&self) -> Option<AudioSink> {
-        self.record_audio.then(|| AudioSink(self.tx.clone().expect("running")))
+    /// Where to send mic audio (kept for a minute to analyze and, when recording is on, save each
+    /// take).
+    pub fn audio_sink(&self) -> AudioSink {
+        AudioSink(self.tx.clone().expect("running"))
     }
 
     pub fn update(&self, f: impl FnOnce(&mut Session) + Send + 'static) {

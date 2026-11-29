@@ -241,6 +241,7 @@ pub fn take_record(
             range_low_midi: None,
             range_high_midi: None,
             breaks: None,
+            ..TakeMetrics::default()
         },
         plan_block: t.plan_block,
         ratings: None,
@@ -294,6 +295,7 @@ pub fn take_record(
         pattern_notes: Vec::new(),
         siren: None,
         face_baseline: None,
+        voice: None,
     };
     match &r.detail {
         Detail::Single => {}

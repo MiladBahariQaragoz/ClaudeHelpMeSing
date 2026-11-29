@@ -33,7 +33,7 @@ fn a_model_is_cut_from_the_recent_audio() {
     let log =
         SessionLog::new(root.clone(), "a1b2c3", &at("2026-12-03T19:05:12+01:00[+01:00]"), "0.1.0", 48_000);
     let writer = LogWriter::spawn(log, true);
-    let sink = writer.audio_sink().unwrap();
+    let sink = writer.audio_sink();
     // Three seconds of audio: silence, then a second of tone from 1.0 s.
     let audio: Vec<f32> = (0..144_000)
         .map(|i| if (48_000..96_000).contains(&i) { 0.25 * (i as f32 * 0.0144).sin() } else { 0.0 })
