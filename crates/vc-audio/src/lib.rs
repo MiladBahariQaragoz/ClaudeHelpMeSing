@@ -15,6 +15,7 @@ pub mod capture;
 pub mod devices;
 mod error;
 pub mod playback;
+pub mod processing;
 pub mod timeline;
 pub mod volume;
 
