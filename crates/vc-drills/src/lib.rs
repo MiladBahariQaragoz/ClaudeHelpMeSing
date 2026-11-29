@@ -14,6 +14,7 @@ pub mod plan;
 pub mod runner;
 pub mod score;
 pub mod task;
+pub mod theory;
 pub mod tolerance;
 
 pub use call_response::{Detail, Outcome, Stage, Take, TakeEvent, TakeResult};
