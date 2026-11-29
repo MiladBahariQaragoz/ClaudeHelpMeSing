@@ -3,35 +3,119 @@
 mod models;
 
 use models::Outcome;
+use std::process::ExitCode;
+use vc_log::digest;
 
 const USAGE: &str = "usage: vcoach <command>
 
 commands:
+  digest [--since 7d] [--json]
+                  summary of the recent sessions (span: 7d, 2w, 36h, or a date 2026-12-01)
+  session show <id> [--json]
+                  one session take by take (id, folder name, or the start of either)
   models fetch    download the face models (pinned files, SHA-256 checked)
   models status   check the face model files
   version         print the version";
 
-fn main() -> std::process::ExitCode {
+fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
+        ["digest", rest @ ..] => digest_cmd(rest),
+        ["session", "show", key, rest @ ..] => session_cmd(key, rest),
         ["models", action @ ("fetch" | "status")] => models_cmd(action),
         ["version" | "--version"] => {
             println!("vcoach {}", env!("CARGO_PKG_VERSION"));
-            std::process::ExitCode::SUCCESS
+            ExitCode::SUCCESS
         }
-        _ => {
-            eprintln!("{USAGE}");
-            std::process::ExitCode::from(2)
-        }
+        _ => usage(),
     }
 }
 
-fn models_cmd(action: &str) -> std::process::ExitCode {
-    let Some(data) = vc_log::paths::data_dir() else {
+fn usage() -> ExitCode {
+    eprintln!("{USAGE}");
+    ExitCode::from(2)
+}
+
+fn data_dir() -> Option<std::path::PathBuf> {
+    let d = vc_log::paths::data_dir();
+    if d.is_none() {
         eprintln!("vcoach: no home folder, so no data folder");
-        return std::process::ExitCode::FAILURE;
+    }
+    d
+}
+
+fn digest_cmd(args: &[&str]) -> ExitCode {
+    let mut since = "7d";
+    let mut json = false;
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        match *a {
+            "--json" => json = true,
+            "--since" => match rest.next() {
+                Some(s) => since = s,
+                None => return usage(),
+            },
+            s if s.starts_with("--since=") => since = &s["--since=".len()..],
+            _ => return usage(),
+        }
+    }
+    let since = match digest::Since::parse(since) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("vcoach: {e}");
+            return ExitCode::from(2);
+        }
     };
+    let Some(root) = data_dir() else { return ExitCode::FAILURE };
+    let (sessions, skipped) = digest::load_sessions(&root);
+    let (now_s, now) = digest::now();
+    let d = digest::build(&sessions, &since, now_s, &now, &skipped);
+    if json {
+        match serde_json::to_string_pretty(&d) {
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                eprintln!("vcoach: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        print!("{}", digest::render(&d));
+    }
+    ExitCode::SUCCESS
+}
+
+fn session_cmd(key: &str, args: &[&str]) -> ExitCode {
+    let json = match args {
+        [] => false,
+        ["--json"] => true,
+        _ => return usage(),
+    };
+    let Some(root) = data_dir() else { return ExitCode::FAILURE };
+    let (sessions, _) = digest::load_sessions(&root);
+    let s = match digest::find_session(&sessions, key) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("vcoach: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if json {
+        match serde_json::to_string_pretty(&s.session) {
+            Ok(text) => println!("{text}"),
+            Err(e) => {
+                eprintln!("vcoach: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        print!("{}", digest::render_session(s));
+    }
+    ExitCode::SUCCESS
+}
+
+fn models_cmd(action: &str) -> ExitCode {
+    let Some(data) = data_dir() else { return ExitCode::FAILURE };
     let dir = vc_vision::models::models_dir(&data);
     let results = if action == "fetch" {
         println!("Fetching face models into {}", dir.display());
@@ -59,5 +143,5 @@ fn models_cmd(action: &str) -> std::process::ExitCode {
             &vc_vision::models::REVISION[..12]
         );
     }
-    if ok { std::process::ExitCode::SUCCESS } else { std::process::ExitCode::FAILURE }
+    if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

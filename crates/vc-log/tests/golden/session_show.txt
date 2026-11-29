@@ -1,0 +1,29 @@
+Session: 2026-12-05 19:05, 16 min, 21 takes, plan plan-2026-12-05 (id dd0005).
+Setup: mic Built-in Audio Analog Stereo; output Built-in Audio Analog Stereo (15 ms); noise floor -52 dBFS; neutral face recorded.
+- siren: 5 takes (live); 4 hit, 1 miss; range A2–A#3; 0.4 breaks per take; tolerance 50; face: mouth 0.21; effort 4.0 ease 8.0 (5 rated)
+- pitch-match: 10 takes (live); 9 hit, 0 miss, 1 silent; typical error -6 cents (flat); steadiness 13 cents; 2 scooped; tolerance 50→30; face: mouth 0.23, brows~pitch r +0.41; effort 5.0 ease 6.0 (5 rated)
+- five-note-scale: 6 takes (live); 4 hit, 2 miss; notes in tune 52/54; typical error -14 cents (flat); steadiness 11 cents; tolerance 50; face: mouth 0.21
+Folder: sessions/2026-12-05T19-05-12_dd0005/ (take files under takes/).
+
+Takes (index, drill, target, outcome, error, steadiness, cue in effect, ratings):
+  1  siren  A3  hit  A2–A#3  1 break  imagery "Slide up the sound like a child on a playground s…"  effort 4 ease 8 clicked 6
+  2  siren  A3  hit  A2–A#3  imagery "Slide up the sound like a child on a playground s…"  effort 4 ease 8 clicked 6
+  3  siren  A3  miss  A2–G3  imagery "Slide up the sound like a child on a playground s…"  effort 4 ease 8 clicked 6
+  4  siren  A3  hit  A2–A#3  1 break  imagery "Slide up the sound like a child on a playground s…"  effort 4 ease 8 clicked 6
+  5  siren  A3  hit  A2–A#3  imagery "Slide up the sound like a child on a playground s…"  effort 4 ease 8 clicked 6
+  6  pitch-match  A3  hit  -20c  steady 12c  result "A little flat: aim slightly higher."  effort 5 ease 6 clicked 3
+  7  pitch-match  A3  hit  +5c  steady 12c  result "A little flat: aim slightly higher."
+  8  pitch-match  A3  hit  -10c  steady 14c  literal "Let your jaw hang loose before you start the note."  effort 5 ease 6 clicked 5
+  9  pitch-match  A3  hit  +7c  steady 14c  scooped  literal "Let your jaw hang loose before you start the note."
+ 10  pitch-match  A3  hit  -8c  steady 11c  scooped  literal "Let your jaw hang loose before you start the note."  effort 5 ease 6 clicked 8
+ 11  pitch-match  A3  hit  +9c  steady 13c  external "Send the note to the far wall of the room, as if…"
+ 12  pitch-match  A3  hit  -6c  steady 13c  external "Send the note to the far wall of the room, as if…"  effort 5 ease 6 clicked 4
+ 13  pitch-match  A3  hit  -21c  steady 13c  external "Send the note to the far wall of the room, as if…"
+ 14  pitch-match  A3  silent  result "A little flat: aim slightly higher."  effort 5 ease 6 clicked 6
+ 15  pitch-match  A3  hit  -4c  steady 6c  result "A little flat: aim slightly higher."
+ 16  five-note-scale  C3  hit  9/9 notes  -14c  steady 11c
+ 17  five-note-scale  C3  miss  8/9 notes  -14c  steady 11c
+ 18  five-note-scale  C3  hit  9/9 notes  -14c  steady 11c
+ 19  five-note-scale  C3  hit  9/9 notes  -14c  steady 11c
+ 20  five-note-scale  C3  hit  9/9 notes  -14c  steady 11c
+ 21  five-note-scale  C3  miss  8/9 notes  -14c  steady 11c

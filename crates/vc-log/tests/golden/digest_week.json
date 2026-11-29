@@ -1,0 +1,418 @@
+{
+  "digest_version": 1,
+  "period": "last 7 days",
+  "generated_at": "2026-12-07T21:00:00+01:00",
+  "sessions": 6,
+  "practice_days": 6,
+  "takes": 126,
+  "phonation_s": 240.5,
+  "trends_reliable": true,
+  "latest": {
+    "session_id": "ff0007",
+    "folder": "2026-12-07T19-05-12_ff0007",
+    "started_at": "2026-12-07T19:05:12+01:00",
+    "minutes": null,
+    "plan_id": "plan-2026-12-05",
+    "input": "Built-in Audio Analog Stereo",
+    "output": "Built-in Audio Analog Stereo",
+    "output_latency_ms": 15.1,
+    "noise_floor_dbfs": -52.0,
+    "room_steady": true,
+    "neutral_face_recorded": true,
+    "takes": 21,
+    "phonation_s": 40.1,
+    "drills": [
+      {
+        "drill_id": "siren",
+        "takes": 5,
+        "hit": 4,
+        "miss": 1,
+        "no_steady_note": 0,
+        "silent": 0,
+        "hit_pct": 80.0,
+        "feedback_levels": [
+          "live"
+        ],
+        "tolerance_first": 50.0,
+        "tolerance_last": 50.0,
+        "cents_median": null,
+        "abs_cents_median": null,
+        "steadiness_median": null,
+        "scoops": 0,
+        "notes_hit": null,
+        "notes_expected": null,
+        "range_low": "A2",
+        "range_high": "B3",
+        "breaks_per_take": 0.4,
+        "mouth_open_median": 0.21,
+        "brow_raise_vs_pitch_r": null,
+        "mouth_open_vs_pitch_r": null,
+        "head_pitch_vs_pitch_r": null,
+        "effort_mean": 4.0,
+        "ease_mean": 8.0,
+        "rated_takes": 5
+      },
+      {
+        "drill_id": "pitch-match",
+        "takes": 10,
+        "hit": 9,
+        "miss": 0,
+        "no_steady_note": 0,
+        "silent": 1,
+        "hit_pct": 100.0,
+        "feedback_levels": [
+          "live"
+        ],
+        "tolerance_first": 50.0,
+        "tolerance_last": 30.0,
+        "cents_median": 0.0,
+        "abs_cents_median": 4.0,
+        "steadiness_median": 13.0,
+        "scoops": 3,
+        "notes_hit": null,
+        "notes_expected": null,
+        "range_low": null,
+        "range_high": null,
+        "breaks_per_take": null,
+        "mouth_open_median": 0.25,
+        "brow_raise_vs_pitch_r": 0.41,
+        "mouth_open_vs_pitch_r": null,
+        "head_pitch_vs_pitch_r": null,
+        "effort_mean": 5.0,
+        "ease_mean": 6.0,
+        "rated_takes": 5
+      },
+      {
+        "drill_id": "five-note-scale",
+        "takes": 6,
+        "hit": 6,
+        "miss": 0,
+        "no_steady_note": 0,
+        "silent": 0,
+        "hit_pct": 100.0,
+        "feedback_levels": [
+          "live"
+        ],
+        "tolerance_first": 50.0,
+        "tolerance_last": 50.0,
+        "cents_median": -14.0,
+        "abs_cents_median": 23.0,
+        "steadiness_median": 11.0,
+        "scoops": 0,
+        "notes_hit": 54,
+        "notes_expected": 54,
+        "range_low": null,
+        "range_high": null,
+        "breaks_per_take": null,
+        "mouth_open_median": 0.21,
+        "brow_raise_vs_pitch_r": null,
+        "mouth_open_vs_pitch_r": null,
+        "head_pitch_vs_pitch_r": null,
+        "effort_mean": null,
+        "ease_mean": null,
+        "rated_takes": 0
+      }
+    ]
+  },
+  "trends": [
+    {
+      "drill_id": "siren",
+      "points": [
+        {
+          "date": "2026-12-01",
+          "session_id": "aa0001",
+          "takes": 5,
+          "hit_pct": 80.0,
+          "abs_cents_median": null,
+          "notes_hit_pct": null,
+          "range_high": "A3",
+          "breaks_per_take": 0.4,
+          "ease_mean": 6.0
+        },
+        {
+          "date": "2026-12-02",
+          "session_id": "bb0002",
+          "takes": 5,
+          "hit_pct": 80.0,
+          "abs_cents_median": null,
+          "notes_hit_pct": null,
+          "range_high": "A#3",
+          "breaks_per_take": 0.4,
+          "ease_mean": 7.0
+        },
+        {
+          "date": "2026-12-03",
+          "session_id": "cc0003",
+          "takes": 5,
+          "hit_pct": 60.0,
+          "abs_cents_median": null,
+          "notes_hit_pct": null,
+          "range_high": "A#3",
+          "breaks_per_take": 0.4,
+          "ease_mean": 8.0
+        },
+        {
+          "date": "2026-12-05",
+          "session_id": "dd0005",
+          "takes": 5,
+          "hit_pct": 80.0,
+          "abs_cents_median": null,
+          "notes_hit_pct": null,
+          "range_high": "A#3",
+          "breaks_per_take": 0.4,
+          "ease_mean": 8.0
+        },
+        {
+          "date": "2026-12-06",
+          "session_id": "ee0006",
+          "takes": 5,
+          "hit_pct": 80.0,
+          "abs_cents_median": null,
+          "notes_hit_pct": null,
+          "range_high": "A#3",
+          "breaks_per_take": 0.4,
+          "ease_mean": 8.0
+        },
+        {
+          "date": "2026-12-07",
+          "session_id": "ff0007",
+          "takes": 5,
+          "hit_pct": 80.0,
+          "abs_cents_median": null,
+          "notes_hit_pct": null,
+          "range_high": "B3",
+          "breaks_per_take": 0.4,
+          "ease_mean": 8.0
+        }
+      ]
+    },
+    {
+      "drill_id": "pitch-match",
+      "points": [
+        {
+          "date": "2026-12-01",
+          "session_id": "aa0001",
+          "takes": 10,
+          "hit_pct": 78.0,
+          "abs_cents_median": 11.0,
+          "notes_hit_pct": null,
+          "range_high": null,
+          "breaks_per_take": null,
+          "ease_mean": 6.0
+        },
+        {
+          "date": "2026-12-02",
+          "session_id": "bb0002",
+          "takes": 10,
+          "hit_pct": 100.0,
+          "abs_cents_median": 15.0,
+          "notes_hit_pct": null,
+          "range_high": null,
+          "breaks_per_take": null,
+          "ease_mean": 6.0
+        },
+        {
+          "date": "2026-12-03",
+          "session_id": "cc0003",
+          "takes": 10,
+          "hit_pct": 100.0,
+          "abs_cents_median": 3.0,
+          "notes_hit_pct": null,
+          "range_high": null,
+          "breaks_per_take": null,
+          "ease_mean": 6.0
+        },
+        {
+          "date": "2026-12-05",
+          "session_id": "dd0005",
+          "takes": 10,
+          "hit_pct": 100.0,
+          "abs_cents_median": 8.0,
+          "notes_hit_pct": null,
+          "range_high": null,
+          "breaks_per_take": null,
+          "ease_mean": 6.0
+        },
+        {
+          "date": "2026-12-06",
+          "session_id": "ee0006",
+          "takes": 10,
+          "hit_pct": 100.0,
+          "abs_cents_median": 8.0,
+          "notes_hit_pct": null,
+          "range_high": null,
+          "breaks_per_take": null,
+          "ease_mean": 6.0
+        },
+        {
+          "date": "2026-12-07",
+          "session_id": "ff0007",
+          "takes": 10,
+          "hit_pct": 100.0,
+          "abs_cents_median": 4.0,
+          "notes_hit_pct": null,
+          "range_high": null,
+          "breaks_per_take": null,
+          "ease_mean": 6.0
+        }
+      ]
+    },
+    {
+      "drill_id": "five-note-scale",
+      "points": [
+        {
+          "date": "2026-12-01",
+          "session_id": "aa0001",
+          "takes": 6,
+          "hit_pct": 33.0,
+          "abs_cents_median": 23.0,
+          "notes_hit_pct": 83.0,
+          "range_high": null,
+          "breaks_per_take": null,
+          "ease_mean": null
+        },
+        {
+          "date": "2026-12-02",
+          "session_id": "bb0002",
+          "takes": 6,
+          "hit_pct": 67.0,
+          "abs_cents_median": 23.0,
+          "notes_hit_pct": 94.0,
+          "range_high": null,
+          "breaks_per_take": null,
+          "ease_mean": null
+        },
+        {
+          "date": "2026-12-03",
+          "session_id": "cc0003",
+          "takes": 6,
+          "hit_pct": 67.0,
+          "abs_cents_median": 23.0,
+          "notes_hit_pct": 94.0,
+          "range_high": null,
+          "breaks_per_take": null,
+          "ease_mean": null
+        },
+        {
+          "date": "2026-12-05",
+          "session_id": "dd0005",
+          "takes": 6,
+          "hit_pct": 67.0,
+          "abs_cents_median": 23.0,
+          "notes_hit_pct": 96.0,
+          "range_high": null,
+          "breaks_per_take": null,
+          "ease_mean": null
+        },
+        {
+          "date": "2026-12-06",
+          "session_id": "ee0006",
+          "takes": 6,
+          "hit_pct": 100.0,
+          "abs_cents_median": 23.0,
+          "notes_hit_pct": 100.0,
+          "range_high": null,
+          "breaks_per_take": null,
+          "ease_mean": null
+        },
+        {
+          "date": "2026-12-07",
+          "session_id": "ff0007",
+          "takes": 6,
+          "hit_pct": 100.0,
+          "abs_cents_median": 23.0,
+          "notes_hit_pct": 100.0,
+          "range_high": null,
+          "breaks_per_take": null,
+          "ease_mean": null
+        }
+      ]
+    }
+  ],
+  "cues": [
+    {
+      "cue_type": "none",
+      "takes": 36,
+      "hit_pct": 72.0,
+      "clicked_mean": null,
+      "clicked_ratings": 0
+    },
+    {
+      "cue_type": "imagery",
+      "takes": 30,
+      "hit_pct": 77.0,
+      "clicked_mean": 6.0,
+      "clicked_ratings": 30
+    },
+    {
+      "cue_type": "result",
+      "takes": 24,
+      "hit_pct": 95.0,
+      "clicked_mean": 4.5,
+      "clicked_ratings": 12
+    },
+    {
+      "cue_type": "external",
+      "takes": 18,
+      "hit_pct": 100.0,
+      "clicked_mean": 4.0,
+      "clicked_ratings": 6
+    },
+    {
+      "cue_type": "literal",
+      "takes": 18,
+      "hit_pct": 94.0,
+      "clicked_mean": 6.5,
+      "clicked_ratings": 12
+    }
+  ],
+  "best_cue": {
+    "cue_type": "literal",
+    "cue_id": "pitch-literal-jaw",
+    "text": "Let your jaw hang loose before you start the note.",
+    "clicked_mean": 6.5,
+    "clicked_ratings": 12
+  },
+  "days": [
+    {
+      "date": "2026-12-01",
+      "sessions": 1,
+      "takes": 21,
+      "phonation_s": 40.1
+    },
+    {
+      "date": "2026-12-02",
+      "sessions": 1,
+      "takes": 21,
+      "phonation_s": 40.1
+    },
+    {
+      "date": "2026-12-03",
+      "sessions": 1,
+      "takes": 21,
+      "phonation_s": 40.1
+    },
+    {
+      "date": "2026-12-05",
+      "sessions": 1,
+      "takes": 21,
+      "phonation_s": 40.1
+    },
+    {
+      "date": "2026-12-06",
+      "sessions": 1,
+      "takes": 21,
+      "phonation_s": 40.1
+    },
+    {
+      "date": "2026-12-07",
+      "sessions": 1,
+      "takes": 21,
+      "phonation_s": 40.1
+    }
+  ],
+  "notes": [
+    "1 session folder(s) could not be read and are left out: 2026-12-04T10-00-00_broken (EOF while parsing an object at line 1 column 1).",
+    "The latest session has no end time (still running, or the app stopped)."
+  ]
+}

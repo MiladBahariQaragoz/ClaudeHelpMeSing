@@ -258,7 +258,7 @@ check. Spikes S1–S5 come first and may change the tasks below.
 
 | Task | Work | Done when |
 |---|---|---|
-| P1-26 | `vcoach digest --since 7d [--json]` and `vcoach session show <id>` | Snapshot tests of digest text for fixture sessions; under 1,500 tokens for a typical session |
+| P1-26 | `vcoach digest --since 7d [--json]` and `vcoach session show <id>` | Snapshot tests of digest text for fixture sessions; under 1,500 tokens for a typical session |  *Built:* `vc-log::digest` reads the session files (not `coach.db`): notes first (fewer than five sessions → trends not reliable; unclosed session; Bluetooth mic; noisy room; raw face values; voice-use spike; unreadable folders), the latest session per drill, one value per session per drill, cue types in effect with hit rate and "it clicked" ratings, the best-rated cue, voiced minutes per day; `--json` gives the same as data (`digest_version` 1, documented in `docs/schema/v1.md`); `--since` takes `7d`/`2w`/`36h` or a date. `session show` accepts an id, folder or unique prefix. Snapshot tests on a fixture week (6 sessions, 126 takes): about 600 tokens
 | P1-27 | Plan schema (`plan.schema.json`), `vcoach plan validate`, app "Today's plan" view that runs the plan's blocks in order | Invalid plans rejected with clear errors; a valid plan runs end to end |
 | P1-28 | Skill v0 (section 7) | Dry run: an agent with only the skill and the CLI produces a valid plan from fixture data |
 | P1-29 | End-to-end session test (section 1 checklist) on my laptop; fix what breaks | All seven success steps pass in one real session |
