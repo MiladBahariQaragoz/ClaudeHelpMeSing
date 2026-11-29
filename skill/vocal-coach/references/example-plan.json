@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "plan_id": "plan-2026-11-28",
+  "written_by": "coach-skill",
+  "written_at": "2026-11-27T21:30:00+01:00",
+  "focus": "Start each note right on pitch, a little higher than feels natural",
+  "rationale": "Pitch matching is mostly flat (typical error -29 cents in the last session; the median miss shrank from 48 to 29 cents over three sessions) and half the takes scooped up into the note. Only 3 sessions so far, so this is a first impression, not a trend. The 'spot above eye level' cue rated best (7/10).",
+  "blocks": [
+    {
+      "drill_id": "siren",
+      "reps": 3,
+      "params": { "low": "A2", "high": "A3" },
+      "feedback_level": "live",
+      "cue": { "type": "external", "id": "siren-external-arc" },
+      "note": "Easy warm-up: smooth, not loud."
+    },
+    {
+      "drill_id": "pitch-match",
+      "reps": 12,
+      "params": { "low": "A2", "high": "A3", "tolerance_cents": 30 },
+      "feedback_level": "live",
+      "cue": { "type": "external", "id": "pitch-external-shelf" },
+      "note": "All 10 hit at ±50 last time, so the band is ±30 now."
+    },
+    {
+      "drill_id": "five-note-scale",
+      "reps": 5,
+      "params": { "low": "A2", "high": "A3" },
+      "feedback_level": "live",
+      "cue": { "type": "external", "id": "pitch-external-target" },
+      "note": "The same clean start, five notes in a row."
+    }
+  ],
+  "safety_note": null
+}

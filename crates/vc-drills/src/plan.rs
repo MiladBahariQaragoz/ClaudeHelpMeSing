@@ -19,6 +19,9 @@ pub const CURRENT: &str = "plan/current.json";
 /// Earlier plans, as `<plan_id>.json`, in the data folder.
 pub const HISTORY: &str = "plan/history";
 
+/// Time per take besides the reference and the turn: reading the result and rating it, seconds.
+pub const TAKE_OVERHEAD_S: f32 = 8.0;
+
 /// Limits (also in the schema).
 pub const MAX_BLOCKS: usize = 12;
 pub const MAX_REPS: u64 = 50;
@@ -431,14 +434,14 @@ impl Block {
 }
 
 impl Plan {
-    /// Rough length, minutes: each take's listen, gap and sing time plus a few seconds to read
-    /// the result.
+    /// Rough length, minutes: each take's listen, gap and longest sing time, plus
+    /// [`TAKE_OVERHEAD_S`] to read and rate the result.
     pub fn minutes(&self) -> f64 {
         self.blocks
             .iter()
             .filter_map(|b| {
                 let t = def::find(&b.drill_id)?.timing;
-                Some(f64::from(t.listen_s + t.gap_s + t.sing_s + 3.0) * f64::from(b.params.reps))
+                Some(f64::from(t.listen_s + t.gap_s + t.sing_s + TAKE_OVERHEAD_S) * f64::from(b.params.reps))
             })
             .sum::<f64>()
             / 60.0
@@ -483,7 +486,7 @@ mod tests {
         assert!(cue.text.contains("far wall"), "the catalog text fills in: {cue:?}");
         // No overrides: the drill's defaults.
         assert_eq!(p.blocks[2].params, def::find("five-note-scale").unwrap().defaults);
-        assert!(p.minutes() > 3.0 && p.minutes() < 4.0, "{}", p.minutes());
+        assert!(p.minutes() > 4.5 && p.minutes() < 5.5, "{}", p.minutes());
     }
 
     fn errors(text: &str) -> Vec<String> {
