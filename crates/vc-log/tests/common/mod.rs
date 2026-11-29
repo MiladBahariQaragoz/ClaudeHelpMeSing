@@ -117,6 +117,7 @@ pub fn take(index: u32) -> TakeRecord {
         discrimination: None,
         melody: None,
         drone: None,
+        quiz: None,
         voice: None,
     };
     let frames = vec![

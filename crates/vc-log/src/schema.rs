@@ -328,6 +328,9 @@ pub struct TakeDetail {
     /// Drone takes: the drone, the leak check and every degree against the drone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drone: Option<DroneRecord>,
+    /// Listening quiz takes (`interval-names`, `chord-quality`, `scale-degrees`): every question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quiz: Option<QuizRecord>,
     /// Voice measures from the take's audio (phase 2). Absent in older takes until `vcoach analyze`
     /// fills it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -388,6 +391,30 @@ pub struct MelodyStepRecord {
     pub error_cents: Option<f64>,
     pub contour_ok: Option<bool>,
     pub hit: bool,
+}
+
+/// A listening quiz: each trial plays a stimulus and the singer picks its name from the answers
+/// offered. The answer set grows when the last eight trials on it were at least 80% right and
+/// shrinks below 50%.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuizRecord {
+    /// `interval-names`, `chord-quality` or `scale-degrees`.
+    pub family: String,
+    /// Answers offered when the quiz ended, in the order they were added.
+    pub final_set: Vec<String>,
+    pub trials: Vec<QuizTrial>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct QuizTrial {
+    /// What was played, in short form: `P5`, `minor`, `5`.
+    pub asked: String,
+    pub answered: String,
+    /// Answers offered for this trial.
+    pub set: Vec<String>,
+    /// Lowest note of the stimulus (interval: first note; chord: root; degrees: tonic), MIDI.
+    pub base_midi: i32,
+    pub correct: bool,
 }
 
 /// A pitch discrimination check: two tones per trial, "was the second higher or lower?", with a
