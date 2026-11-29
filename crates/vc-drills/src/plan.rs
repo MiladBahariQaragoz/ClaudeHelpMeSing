@@ -8,6 +8,7 @@
 
 use crate::catalog::{Catalog, CueType};
 use crate::def::{self, DrillDef, DrillKind, Feedback, Params};
+use crate::theory::{Directions, IntervalSet};
 use serde_json::{Map, Value};
 use std::fmt;
 use vc_core::Note;
@@ -126,7 +127,8 @@ pub const PROBE_PROBLEMS: [&str; 12] = [
     "vibrato",
 ];
 const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
-pub const PARAM_KEYS: [&str; 4] = ["low", "high", "tolerance_cents", "summary_every"];
+pub const PARAM_KEYS: [&str; 8] =
+    ["low", "high", "tolerance_cents", "summary_every", "intervals", "direction", "length", "max_leap"];
 pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
 /// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
 pub const PLAN_CUE_TYPES: [CueType; 5] =
@@ -359,7 +361,53 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                 },
             };
             let every = c.int(&format!("{pp}.summary_every"), p.get("summary_every"), 2..=20);
+            let kind_of = def.map(|d| d.kind);
+            let only = |c: &mut Check, key: &str, ok: bool, what: &str| {
+                if p.contains_key(key) && kind_of.is_some() && !ok {
+                    c.err(&format!("{pp}.{key}"), format!("only for {what}"));
+                }
+            };
+            let interval = kind_of.is_some_and(DrillKind::is_interval);
+            let melody = kind_of == Some(DrillKind::MelodyEcho);
+            only(c, "intervals", interval, "interval drills (interval-echo, interval-sing)");
+            only(c, "direction", interval, "interval drills (interval-echo, interval-sing)");
+            only(c, "length", melody, "melody-echo");
+            only(c, "max_leap", melody, "melody-echo");
+            let intervals = match p.get("intervals") {
+                None => None,
+                Some(v) => match serde_json::from_value::<IntervalSet>(v.clone()) {
+                    Ok(set) => Some(set),
+                    Err(e) => {
+                        c.err(&format!("{pp}.intervals"), format!("must be a list of interval names: {e}"));
+                        None
+                    }
+                },
+            };
+            let direction = match p.get("direction") {
+                None => None,
+                Some(v) => match serde_json::from_value::<Directions>(v.clone()) {
+                    Ok(d) => Some(d),
+                    Err(_) => {
+                        c.err(&format!("{pp}.direction"), format!("{v} is not a direction (up, down, both)"));
+                        None
+                    }
+                },
+            };
+            let length = c.int(&format!("{pp}.length"), p.get("length"), 2..=8);
+            let max_leap = c.int(&format!("{pp}.max_leap"), p.get("max_leap"), 2..=12);
             if let Some(params) = &mut params {
+                if intervals.is_some() {
+                    params.intervals = intervals;
+                }
+                if direction.is_some() {
+                    params.direction = direction;
+                }
+                if let Some(n) = length {
+                    params.length = Some(n as u32);
+                }
+                if let Some(n) = max_leap {
+                    params.max_leap = Some(n as u32);
+                }
                 params.low = low.unwrap_or(params.low);
                 params.high = high.unwrap_or(params.high);
                 if let Some(t) = tol {
@@ -507,6 +555,14 @@ impl Block {
         if let Some(t) = p.tolerance_cents {
             s.push_str(&format!(", ±{t:.0} cents"));
         }
+        if let Some(d) = def::find(&self.drill_id) {
+            if d.kind.is_interval() {
+                s.push_str(&format!(", {} {}", p.interval_set().names().join(" "), p.directions().as_str()));
+            }
+            if d.kind == DrillKind::MelodyEcho {
+                s.push_str(&format!(", {} notes", p.melody_length()));
+            }
+        }
         if let Some(p) = &self.probe {
             s.push_str(&format!("; probe {} ({})", p.problem, p.arm.as_str()));
         }
@@ -525,7 +581,7 @@ impl Plan {
             .iter()
             .filter_map(|b| {
                 let d = def::find(&b.drill_id)?;
-                let t = d.timing;
+                let t = d.take_timing(&b.params);
                 // Battery turns end when the sound stops; their long windows are a ceiling.
                 let sing = if d.kind.is_battery() { t.sing_s.min(TYPICAL_HOLD_S) } else { t.sing_s };
                 Some(f64::from(t.listen_s + t.gap_s + sing + TAKE_OVERHEAD_S) * f64::from(b.params.reps))
@@ -538,6 +594,46 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn one_block(block: &str) -> Result<Plan, Vec<PlanError>> {
+        parse(&format!(
+            r#"{{"schema_version": 1, "plan_id": "plan-x", "written_by": "t", "written_at": "2026-12-01T10:00:00Z",
+                "focus": "f", "rationale": "r", "blocks": [{block}], "safety_note": null}}"#
+        ))
+    }
+
+    #[test]
+    fn interval_and_melody_params_are_checked_per_drill() {
+        let p = one_block(
+            r#"{"drill_id": "interval-echo", "params": {"intervals": ["P5", "M3"], "direction": "both"}}"#,
+        )
+        .unwrap();
+        let b = &p.blocks[0];
+        assert_eq!(b.params.interval_set().names(), ["M3", "P5"]);
+        assert_eq!(b.params.directions(), Directions::Both);
+        assert!(b.describe().contains("M3 P5 both"), "{}", b.describe());
+        let p = one_block(r#"{"drill_id": "melody-echo", "params": {"length": 6, "max_leap": 5}}"#).unwrap();
+        assert_eq!((p.blocks[0].params.melody_length(), p.blocks[0].params.melody_max_leap()), (6, 5));
+        let errs = |b: &str| one_block(b).unwrap_err().iter().map(|e| e.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            errs(r#"{"drill_id": "pitch-match", "params": {"intervals": ["P5"]}}"#),
+            ["blocks[0].params.intervals: only for interval drills (interval-echo, interval-sing)"]
+        );
+        assert_eq!(
+            errs(r#"{"drill_id": "interval-sing", "params": {"length": 5}}"#),
+            ["blocks[0].params.length: only for melody-echo"]
+        );
+        assert!(errs(r#"{"drill_id": "interval-echo", "params": {"intervals": ["P9"]}}"#)[0].contains("P9"));
+        assert!(
+            errs(r#"{"drill_id": "interval-echo", "params": {"direction": "sideways"}}"#)[0]
+                .contains("direction")
+        );
+        assert!(errs(r#"{"drill_id": "melody-echo", "params": {"length": 9}}"#)[0].contains("2 to 8"));
+        // A longer melody makes the estimate longer.
+        let short = one_block(r#"{"drill_id": "melody-echo", "reps": 4, "params": {"length": 3}}"#).unwrap();
+        let long = one_block(r#"{"drill_id": "melody-echo", "reps": 4, "params": {"length": 8}}"#).unwrap();
+        assert!(long.minutes() > short.minutes());
+    }
 
     pub(crate) const EXAMPLE: &str = r#"{
       "schema_version": 1,

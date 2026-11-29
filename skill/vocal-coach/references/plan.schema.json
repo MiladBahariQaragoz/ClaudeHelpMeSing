@@ -38,7 +38,7 @@
       "additionalProperties": false,
       "required": ["drill_id"],
       "properties": {
-        "drill_id": { "enum": ["pitch-match", "siren", "five-note-scale", "sustain", "max-sustain", "s-z", "vowel-ladder", "messa-di-voce"] },
+        "drill_id": { "enum": ["pitch-match", "siren", "five-note-scale", "sustain", "max-sustain", "s-z", "vowel-ladder", "messa-di-voce", "interval-echo", "interval-sing", "melody-echo"] },
         "reps": { "description": "Takes in the block.", "type": "integer", "minimum": 1, "maximum": 50 },
         "params": { "$ref": "#/$defs/params" },
         "cue": {
@@ -75,7 +75,17 @@
           "description": "Fixed tolerance in cents; null or left out uses the staged ladder (50, 30, 20, 15).",
           "oneOf": [{ "type": "null" }, { "type": "number", "minimum": 5, "maximum": 100 }]
         },
-        "summary_every": { "description": "Takes per summary with feedback_level summary.", "type": "integer", "minimum": 2, "maximum": 20 }
+        "summary_every": { "description": "Takes per summary with feedback_level summary.", "type": "integer", "minimum": 2, "maximum": 20 },
+        "intervals": {
+          "description": "Interval drills (interval-echo, interval-sing): the intervals to ask for, by short name. Intervals wider than low–high are skipped.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["m2", "M2", "m3", "M3", "P4", "TT", "P5", "m6", "M6", "m7", "M7", "P8"] }
+        },
+        "direction": { "description": "Interval drills: which way the second note goes.", "enum": ["up", "down", "both"] },
+        "length": { "description": "melody-echo: notes per melody.", "type": "integer", "minimum": 2, "maximum": 8 },
+        "max_leap": { "description": "melody-echo: largest jump in a melody, semitones.", "type": "integer", "minimum": 2, "maximum": 12 }
       }
     },
     "cue": {

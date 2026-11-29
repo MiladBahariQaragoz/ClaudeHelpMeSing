@@ -1,0 +1,26 @@
+# Interval from its name: hear the first note, read the interval ("a perfect fifth up"), then sing
+# the first note and the second one. Only the first note is played: the second comes from memory
+# of what the interval sounds like.
+id = "interval-sing"
+kind = "interval-sing"
+name = "Interval from its name"
+summary = "Hear one note, read an interval, then sing the note and the interval from it."
+prompt = "Sing the note, then the interval from it."
+
+[timing]
+# The reference is the first note only (pattern.note_s); listen_s is not used.
+listen_s = 0.8
+# Time to read the interval and hear it in your head.
+gap_s = 1.0
+sing_s = 4.5
+
+[pattern]
+note_s = 0.8
+
+[defaults]
+low = "A2"
+high = "A3"
+reps = 8
+feedback = "live"
+intervals = ["M2", "M3", "P4", "P5", "P8"]
+direction = "up"

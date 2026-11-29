@@ -819,6 +819,25 @@ impl DrillView {
                     (Stage::Listen, DrillKind::Siren, _) => {
                         ("Listen".into(), "Hear the glide up and back down. Don't sing yet.".into())
                     }
+                    (Stage::Listen | Stage::Gap, DrillKind::IntervalSing, t @ Task::Melody { .. }) => (
+                        t.label(),
+                        format!("Hear the first note. Then sing it, and a {} from it.", t.label()),
+                    ),
+                    (Stage::Listen, DrillKind::IntervalEcho, _) => {
+                        ("Listen".into(), "Hear the two notes. Don't sing yet.".into())
+                    }
+                    (Stage::Listen, DrillKind::MelodyEcho, _) => {
+                        ("Listen".into(), "Hear the tune. Don't sing yet.".into())
+                    }
+                    (_, DrillKind::IntervalSing, t @ Task::Melody { .. }) => {
+                        (t.label(), "Sing the note you heard, then the interval from it.".into())
+                    }
+                    (_, DrillKind::IntervalEcho, _) => {
+                        ("Your turn".into(), "Sing both notes back, one clear step.".into())
+                    }
+                    (_, DrillKind::MelodyEcho, _) => {
+                        ("Your turn".into(), "Sing the tune back, one clear note each.".into())
+                    }
                     (Stage::Listen | Stage::Gap, DrillKind::Hiss, Task::Hiss { sound }) => (
                         "Get ready".into(),
                         format!("No tone this time. Take an easy breath; a long \"{sound}\" is next."),
@@ -923,6 +942,9 @@ impl DrillView {
             DrillKind::Hiss => "timed",
             DrillKind::VowelLadder => "sung through",
             DrillKind::Messa => "swelled and came back",
+            DrillKind::IntervalEcho | DrillKind::IntervalSing | DrillKind::MelodyEcho => {
+                "with every step right"
+            }
         };
         ui.label(
             egui::RichText::new(format!("{hits} of {takes} {what}"))
@@ -1559,6 +1581,31 @@ mod battery_tests {
             segmentation: Segmentation::default(),
             detail,
         }
+    }
+
+    #[test]
+    fn melody_results_lead_with_the_steps() {
+        let sung = |m: f32, at: f64| vc_dsp::notes::SungNote {
+            voiced_start_s: at,
+            start_s: at,
+            end_s: at + 0.4,
+            midi: m,
+            steadiness_cents: 5.0,
+            drift_cents: 0.0,
+            onset_cents: None,
+        };
+        let task = Task::Melody { notes: vec![48.0, 55.0], note_s: 0.8, heard: 2 };
+        let m = vc_drills::score::score_melody(&[48.0, 55.0], &[sung(47.0, 0.0), sung(53.6, 0.6)], 30.0);
+        let r = res(task, Outcome::Miss, Detail::Melody(m));
+        let t = texts_of(|ui| result_ui(ui, &r, &cue::after_take(&r), None));
+        assert!(t.iter().any(|s| s == "STEPS OFF"), "{t:?}");
+        assert!(t.iter().any(|s| s == "-40 cents"), "{t:?}");
+        assert!(t.iter().any(|s| s == "perfect fifth up"), "{t:?}");
+        assert!(
+            t.iter().any(|s| s.contains("started -100 cents off") || s.contains("started -120 cents off")),
+            "{t:?}"
+        );
+        assert!(cue::after_take(&r).contains("too narrow"), "{}", cue::after_take(&r));
     }
 
     #[test]

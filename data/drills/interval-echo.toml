@@ -1,0 +1,31 @@
+# Interval echo: hear two notes, then sing both back. The steps between the notes are scored, so a
+# take that starts off pitch still shows whether the jump was the right size.
+# Parameters under [defaults] can be overridden by a plan block.
+id = "interval-echo"
+kind = "interval-echo"
+name = "Interval echo"
+summary = "Hear two notes, then sing both back. The size of the jump is what counts."
+
+[timing]
+# The reference lasts as long as its notes (pattern.note_s each); listen_s is not used.
+listen_s = 1.6
+# Silence between the notes and your turn.
+gap_s = 0.5
+# Longest time you have to sing (at least 1.6 × the notes plus 2 s).
+sing_s = 4.5
+
+[pattern]
+# Length of each reference note, seconds.
+note_s = 0.8
+
+[defaults]
+low = "A2"
+high = "A3"
+reps = 8
+feedback = "live"
+# The intervals to ask for, by short name: m2 M2 m3 M3 P4 TT P5 m6 M6 m7 M7 P8. Each take draws
+# one, in random order, never the same twice in a row when there are more.
+intervals = ["M2", "m3", "M3", "P4", "P5"]
+# "up", "down" or "both".
+direction = "up"
+# tolerance_cents = 50
