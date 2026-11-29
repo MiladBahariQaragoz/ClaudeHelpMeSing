@@ -172,3 +172,38 @@ impl XorShift {
         (self.0 >> 40) as f32 / (1u64 << 24) as f32 * 2.0 - 1.0
     }
 }
+
+/// A synthetic vowel: a glottal-like harmonic source (−12 dB per octave, plus +6 dB for lip
+/// radiation) at `f0` through a cascade of resonators at `formants` (bandwidths 60, 90 and 150 Hz),
+/// `dur_s` long, peak −6 dBFS, with a trace of noise (about 90 dB below).
+pub fn vowel(sample_rate: u32, f0: f32, formants: [f32; 3], dur_s: f32) -> Vec<f32> {
+    let sr = sample_rate as f32;
+    let n = (dur_s * sr) as usize;
+    let mut x: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            let mut v = 0.0;
+            let mut k = 1;
+            while k as f32 * f0 < sr / 2.0 - 1000.0 {
+                v += (TAU * f0 * k as f32 * t).sin() / k as f32;
+                k += 1;
+            }
+            v
+        })
+        .collect();
+    for (f, bw) in formants.iter().zip([60.0f32, 90.0, 150.0]) {
+        let r = (-std::f32::consts::PI * bw / sr).exp();
+        let (a1, a2) = (2.0 * r * (TAU * f / sr).cos(), -r * r);
+        let gain = 1.0 - a1 - a2;
+        let (mut y1, mut y2) = (0.0f32, 0.0f32);
+        for v in x.iter_mut() {
+            let y = gain * *v + a1 * y1 + a2 * y2;
+            y2 = y1;
+            y1 = y;
+            *v = y;
+        }
+    }
+    let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs())).max(1e-9);
+    let mut rng = XorShift(99);
+    x.iter().map(|v| v / peak * 0.5 + 2e-5 * rng.next_f32()).collect()
+}

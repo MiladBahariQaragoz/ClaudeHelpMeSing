@@ -4,11 +4,13 @@
 //! Everything works on plain sample slices, offline, after a take: the measures need whole windows of
 //! audio and are not shown live.
 
+pub mod formants;
 pub mod lpc;
 pub mod resample;
 pub mod spectrum;
 pub mod tone;
 
+pub use formants::{FormantAnalyzer, FormantFrame, formant_track, vocal_tract_length_cm};
 pub use lpc::{Formant, burg, formants_from_lpc, polynomial_roots};
 pub use resample::resample;
 pub use spectrum::{Spectrum, SpectrumAnalyzer, Window};
