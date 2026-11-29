@@ -10,5 +10,6 @@ pub mod pitch;
 pub mod setup;
 pub mod testsignals;
 pub mod timing;
+pub mod voice;
 
 pub use pitch::{PitchFrame, PitchTracker};
