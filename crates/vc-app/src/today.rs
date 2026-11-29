@@ -130,9 +130,14 @@ fn plan_card(ui: &mut egui::Ui, p: &Plan, run: Option<&PlanRun>, enabled: bool) 
     ui.add_space(8.0);
     let done = |i: usize| run.is_some_and(|r| r.done.get(i).copied().unwrap_or(false));
     for (i, b) in p.blocks.iter().enumerate() {
-        let name = vc_drills::def::find(&b.drill_id).map_or(b.drill_id.clone(), |d| d.name);
+        let name = plan::drill_name(&b.drill_id);
         let mark = if done(i) { "✓" } else { "·" };
-        let line = format!("{mark} {}. {name}  {} takes, {}", i + 1, b.params.reps, feedback_word(b));
+        let amount = match &b.listen {
+            Some(plan::Listen::Discrimination) => "about 3 minutes, listening".to_string(),
+            Some(plan::Listen::Quiz { .. }) => format!("{} questions, listening", b.params.reps),
+            None => format!("{} takes, {}", b.params.reps, feedback_word(b)),
+        };
+        let line = format!("{mark} {}. {name}  {amount}", i + 1);
         let color = if done(i) { theme::MUTED } else { theme::TEXT };
         ui.label(egui::RichText::new(line).font(theme::font(15.0)).color(color));
         let detail = b.cue.as_ref().map(|c| c.text.as_str()).or(b.note.as_deref());

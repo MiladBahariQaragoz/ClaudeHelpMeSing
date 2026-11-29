@@ -35,10 +35,15 @@ struct Running {
 }
 
 /// A finished quiz, for the session log.
+#[derive(Clone, Debug)]
 pub struct Finished {
     pub quiz: Quiz,
     pub started_s: f64,
     pub ended_s: f64,
+    /// Questions asked for (the quiz is `done` once they are all answered).
+    pub trials: u32,
+    /// Block of today's plan the quiz ran in (from 1).
+    pub plan_block: Option<u32>,
 }
 
 #[derive(Default)]
@@ -48,6 +53,14 @@ pub struct QuizCard {
     /// Accuracy and final set of the last quiz, shown until the card is closed.
     last: Option<(Option<f32>, usize)>,
     finished: Option<Finished>,
+    /// Set by a plan block: questions, a fixed answer set and the block (from 1).
+    plan: Option<PlanQuiz>,
+}
+
+struct PlanQuiz {
+    trials: u32,
+    answers: Option<Vec<Answer>>,
+    block: u32,
 }
 
 impl QuizCard {
@@ -58,6 +71,22 @@ impl QuizCard {
     pub fn open(&mut self, family: Family) {
         self.family = Some(family);
         self.last = None;
+        self.plan = None;
+    }
+
+    /// Opens the quiz as block `block` of today's plan.
+    pub fn open_block(&mut self, family: Family, trials: u32, answers: Option<Vec<Answer>>, block: u32) {
+        self.open(family);
+        self.plan = Some(PlanQuiz { trials, answers, block });
+    }
+
+    /// Ends a running quiz (its answers are kept for the log).
+    pub fn stop(&mut self, now: f64) {
+        self.finish(now);
+    }
+
+    fn trials(&self) -> u32 {
+        self.plan.as_ref().map_or(TRIALS, |p| p.trials)
     }
 
     /// A finished quiz to log, once.
@@ -68,11 +97,11 @@ impl QuizCard {
     fn start(&mut self, low: f64, high: f64, now: f64) {
         let Some(family) = self.family else { return };
         let seed = (now * 1000.0) as u64 ^ 0x9E37_79B9_7F4A_7C15;
-        self.running = Some(Running {
-            quiz: Quiz::new(family, low.round() as i32, high.round() as i32, TRIALS, seed),
-            stage: Stage::Waiting,
-            started_s: now,
-        });
+        let mut quiz = Quiz::new(family, low.round() as i32, high.round() as i32, self.trials(), seed);
+        if let Some(a) = self.plan.as_ref().and_then(|p| p.answers.clone()) {
+            quiz = quiz.with_answers(a);
+        }
+        self.running = Some(Running { quiz, stage: Stage::Waiting, started_s: now });
         self.last = None;
     }
 
@@ -119,7 +148,13 @@ impl QuizCard {
         if let Some(r) = self.running.take() {
             self.last = Some((r.quiz.accuracy(), r.quiz.set().len()));
             if !r.quiz.answered.is_empty() {
-                self.finished = Some(Finished { quiz: r.quiz, started_s: r.started_s, ended_s: now });
+                self.finished = Some(Finished {
+                    quiz: r.quiz,
+                    started_s: r.started_s,
+                    ended_s: now,
+                    trials: self.trials(),
+                    plan_block: self.plan.as_ref().map(|p| p.block),
+                });
             }
         }
     }
@@ -127,6 +162,7 @@ impl QuizCard {
     /// The card in the left column while the quiz is open.
     pub fn panel(&mut self, ui: &mut egui::Ui, now: f64, engine: &mut Engine, range: (f64, f64)) {
         let Some(family) = self.family else { return };
+        let trials = self.trials();
         self.tick(now, engine);
         // Keys 1–9 pick the answers in the order they are shown.
         let set = self.running.as_ref().map(|r| r.quiz.set()).unwrap_or_default();
@@ -157,7 +193,7 @@ impl QuizCard {
                             ui.label("Stopped before the first answer.");
                         }
                         None => {
-                            ui.label(intro(family));
+                            ui.label(intro(family, trials, self.plan.as_ref().is_some_and(|p| p.answers.is_some())));
                         }
                     }
                     ui.add_space(10.0);
@@ -173,7 +209,7 @@ impl QuizCard {
                 Some(r) => {
                     let n = r.quiz.answered.len();
                     ui.label(
-                        egui::RichText::new(format!("QUESTION {} OF {TRIALS}", (n + 1).min(TRIALS as usize)))
+                        egui::RichText::new(format!("QUESTION {} OF {trials}", (n + 1).min(trials as usize)))
                             .font(theme::mono(13.0))
                             .color(theme::MUTED),
                     );
@@ -222,6 +258,25 @@ impl QuizCard {
     }
 }
 
+#[cfg(test)]
+impl QuizCard {
+    /// Starts the quiz and answers `right` of the questions correctly, the rest wrong, without
+    /// audio (for tests).
+    pub(crate) fn answer_all(&mut self, range: (f64, f64), right: usize) {
+        self.start(range.0, range.1, 0.0);
+        let mut now = 1.0;
+        let mut k = 0;
+        while let Some(r) = self.running.as_mut() {
+            let Some(t) = r.quiz.trial().cloned() else { break };
+            r.stage = Stage::Playing { answer_from: now };
+            let a = if k < right { t.asked } else { *t.set.iter().find(|a| **a != t.asked).unwrap() };
+            self.answer(a, now);
+            now += 5.0;
+            k += 1;
+        }
+    }
+}
+
 const NUMBER_KEYS: [egui::Key; 9] = [
     egui::Key::Num1,
     egui::Key::Num2,
@@ -234,18 +289,25 @@ const NUMBER_KEYS: [egui::Key; 9] = [
     egui::Key::Num9,
 ];
 
-fn intro(family: Family) -> &'static str {
-    match family {
+fn intro(family: Family, trials: u32, fixed: bool) -> String {
+    let what = match family {
         Family::IntervalNames => {
-            "You will hear two notes, one after the other. Name the distance between them with the number keys or the buttons. It starts with two very different intervals and adds the next one when you get most of them right. 30 questions, about 4 minutes; nothing to sing."
+            "You will hear two notes, one after the other. Name the distance between them with the number keys or the buttons."
         }
         Family::ChordQuality => {
-            "You will hear one chord. Say what kind it is: major (bright), minor (darker), diminished (tense, squeezed) or augmented (unsettled, stretched). It starts with major and minor. 30 questions, about 4 minutes; nothing to sing."
+            "You will hear one chord. Say what kind it is: major (bright), minor (darker), diminished (tense, squeezed) or augmented (unsettled, stretched)."
         }
         Family::ScaleDegrees => {
-            "Four chords set the key, then one note plays. Say which degree of the major scale that note is (1 is home). It starts with 1 and 5. 30 questions, about 6 minutes; nothing to sing."
+            "Four chords set the key, then one note plays. Say which degree of the major scale that note is (1 is home)."
         }
-    }
+    };
+    let set = if fixed {
+        "Today's plan picked the answers to choose from."
+    } else {
+        "It starts with two answers that sound very different and adds the next one when you get most of them right."
+    };
+    let minutes = (family.trial_s() * trials as f32 / 60.0).round().max(1.0);
+    format!("{what} {set} {trials} questions, about {minutes:.0} minutes; nothing to sing.")
 }
 
 /// A quiz stimulus as one sound: steady notes and chords placed at their start times.
@@ -304,12 +366,12 @@ pub fn take_record(index: u32, session_id: &str, f: &Finished) -> TakeRecord {
         cue: None,
         cue_in_effect: None,
         summary: TakeMetrics {
-            outcome: if q.is_done() { "done" } else { "stopped" }.into(),
+            outcome: if q.answered.len() as u32 >= f.trials { "done" } else { "stopped" }.into(),
             notes: trials.len() as u32,
             within_tolerance_pct: q.accuracy().map(|a| round(100.0 * f64::from(a), 1)),
             ..TakeMetrics::default()
         },
-        plan_block: None,
+        plan_block: f.plan_block,
         probe: None,
         imagine_s: None,
         ratings: None,
@@ -319,7 +381,11 @@ pub fn take_record(index: u32, session_id: &str, f: &Finished) -> TakeRecord {
         session_id: session_id.into(),
         index,
         drill_id: drill_id.into(),
-        params: serde_json::json!({"trials": TRIALS, "rule": "grow at 80% over 8, shrink below 50%"}),
+        params: if q.is_fixed() {
+            serde_json::json!({"trials": f.trials, "answers": keys(&q.set())})
+        } else {
+            serde_json::json!({"trials": f.trials, "rule": "grow at 80% over 8, shrink below 50%"})
+        },
         timing: TakeTiming {
             take_start_s: round(f.started_s, 3),
             sing_from_s: round(f.started_s, 3),
@@ -366,7 +432,7 @@ mod tests {
             first = false;
             q.answer(a);
         }
-        let f = Finished { quiz: q, started_s: 10.0, ended_s: 200.0 };
+        let f = Finished { quiz: q, started_s: 10.0, ended_s: 200.0, trials: 12, plan_block: None };
         let r = take_record(2, "a1b2c3", &f);
         let d = r.detail.quiz.as_ref().unwrap();
         assert_eq!(d.trials.len(), 12);

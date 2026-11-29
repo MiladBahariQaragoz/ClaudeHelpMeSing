@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use vc_audio::Sound;
 use vc_core::Note;
-use vc_drills::plan::Plan;
+use vc_drills::plan::{Listen, Plan};
 use vc_drills::{
     Catalog, CuePicker, CueType, Detail, Drill, DrillDef, DrillEvent, DrillKind, Feedback, Focus, LevelPoint,
     Outcome, Params, Shape, Stage, TakeEvent, TakeResult, Task, Tone, cue, focus_of,
@@ -30,7 +30,55 @@ enum State {
     Closed,
     Setup,
     Running(Box<Running>),
-    Summary { hits: usize, takes: usize, median_abs_cents: Option<f32>, tolerance_cents: f32 },
+    Summary {
+        hits: usize,
+        takes: usize,
+        median_abs_cents: Option<f32>,
+        tolerance_cents: f32,
+    },
+    /// A listening block of today's plan (the ear check or a quiz) on its own card.
+    Listen {
+        card: Box<ListenCard>,
+        range: (f64, f64),
+        finished: bool,
+    },
+}
+
+/// The card a listening block runs on.
+enum ListenCard {
+    Ear(crate::ear::EarCheck),
+    Quiz(crate::quiz::QuizCard),
+}
+
+impl ListenCard {
+    fn is_open(&self) -> bool {
+        match self {
+            ListenCard::Ear(c) => c.is_open(),
+            ListenCard::Quiz(c) => c.is_open(),
+        }
+    }
+
+    fn panel(&mut self, ui: &mut egui::Ui, now: f64, engine: &mut Engine, range: (f64, f64)) {
+        match self {
+            ListenCard::Ear(c) => c.panel(ui, now, engine, range),
+            ListenCard::Quiz(c) => c.panel(ui, now, engine, range),
+        }
+    }
+
+    fn stop(&mut self, now: f64) {
+        match self {
+            ListenCard::Ear(c) => c.stop(now),
+            ListenCard::Quiz(c) => c.stop(now),
+        }
+    }
+
+    /// The finished check or quiz, once, for the log.
+    fn take_finished(&mut self) -> Option<DrillOutput> {
+        match self {
+            ListenCard::Ear(c) => c.take_finished().map(|f| DrillOutput::Ear(Box::new(f))),
+            ListenCard::Quiz(c) => c.take_finished().map(|f| DrillOutput::Quiz(Box::new(f))),
+        }
+    }
 }
 
 /// What the drill hands to the session log, in order.
@@ -43,6 +91,10 @@ pub enum DrillOutput {
     SaveModel(ModelRequest),
     /// Today's plan started (its id goes into the session log).
     PlanStarted(String),
+    /// A plan's ear check finished.
+    Ear(Box<crate::ear::Finished>),
+    /// A plan's listening quiz finished.
+    Quiz(Box<crate::quiz::Finished>),
 }
 
 /// What to save as a self-model: the held note's stable part, on the session clock.
@@ -247,6 +299,9 @@ impl DrillView {
     }
 
     fn start_block(&mut self, now: f64, engine: &mut Engine) {
+        if self.start_listen_block() {
+            return;
+        }
         let Some(run) = &mut self.plan else { return };
         run.active = true;
         let b = run.plan.blocks[run.block].clone();
@@ -261,6 +316,43 @@ impl DrillView {
             text: c.text,
         });
         self.start_with(b.params, self_model, fixed, Some((index, b.probe)), now, engine);
+    }
+
+    /// Puts the plan's current block on screen if it is a listening block (the ear check or a
+    /// quiz); returns whether it was one. Needs no audio until the card plays its first stimulus.
+    fn start_listen_block(&mut self) -> bool {
+        let Some(run) = &mut self.plan else { return false };
+        let b = &run.plan.blocks[run.block];
+        let Some(listen) = &b.listen else { return false };
+        run.active = true;
+        let index = run.block as u32 + 1;
+        let card = match listen {
+            Listen::Discrimination => {
+                let mut c = crate::ear::EarCheck::default();
+                c.open_block(index);
+                ListenCard::Ear(c)
+            }
+            Listen::Quiz { family, answers } => {
+                let mut c = crate::quiz::QuizCard::default();
+                c.open_block(*family, b.params.reps, answers.clone(), index);
+                ListenCard::Quiz(c)
+            }
+        };
+        let range = (f64::from(b.params.low.midi()), f64::from(b.params.high.midi()));
+        self.state = State::Listen { card: Box::new(card), range, finished: false };
+        true
+    }
+
+    /// Logs a listening block once its card has finished and marks the block done.
+    fn collect_listen(&mut self) {
+        let State::Listen { card, finished, .. } = &mut self.state else { return };
+        if let Some(out) = card.take_finished() {
+            self.output.push(out);
+            *finished = true;
+            if let Some(run) = self.plan.as_mut().filter(|p| p.active) {
+                run.done[run.block] = true;
+            }
+        }
     }
 
     /// Opens the setup card of drill `id` (a built-in drill).
@@ -583,11 +675,16 @@ impl DrillView {
     pub fn panel(&mut self, ui: &mut egui::Ui, now: f64, engine: &mut Engine) {
         let space = ui.input(|i| i.key_pressed(Key::Space));
         let escape = ui.input(|i| i.key_pressed(Key::Escape));
+        if matches!(self.state, State::Listen { .. }) {
+            let action = self.listen_ui(ui, now, engine, space, escape);
+            self.act(action, now, engine);
+            return;
+        }
         let mut action = None;
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             action = match &self.state {
-                State::Closed => None,
+                State::Closed | State::Listen { .. } => None,
                 State::Setup => self.setup_ui(ui),
                 State::Running(_) => self.running_ui(ui),
                 State::Summary { .. } => self.summary_ui(ui),
@@ -603,6 +700,60 @@ impl DrillView {
             (State::Summary { .. }, true, _) => Some(Action::Start),
             _ => None,
         });
+        self.act(action, now, engine);
+    }
+
+    /// A listening block: its card, then the plan's next step once it has finished.
+    fn listen_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        now: f64,
+        engine: &mut Engine,
+        space: bool,
+        escape: bool,
+    ) -> Option<Action> {
+        if let State::Listen { card, range, .. } = &mut self.state {
+            card.panel(ui, now, engine, *range);
+        }
+        self.collect_listen();
+        let State::Listen { card, finished, .. } = &self.state else { return None };
+        let (closed, finished) = (!card.is_open(), *finished);
+        if closed || escape {
+            return Some(Action::Close);
+        }
+        ui.add_space(12.0);
+        let mut action = None;
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if let Some(run) = self.plan.as_ref() {
+                let b = run.block + 1;
+                caption(ui, &format!("PLAN {b}/{} · NOTHING TO SING", run.plan.blocks.len()));
+            }
+            if finished {
+                action = self.plan_next_ui(ui);
+            } else {
+                ui.label(
+                    egui::RichText::new("Answer every question, or stop early: what you answered is kept.")
+                        .color(theme::MUTED),
+                );
+            }
+        });
+        if finished && space {
+            return self.next_block().map(|_| Action::NextBlock).or(Some(Action::Close));
+        }
+        action
+    }
+
+    fn act(&mut self, action: Option<Action>, now: f64, engine: &mut Engine) {
+        if matches!(action, Some(Action::Close | Action::NextBlock))
+            && let State::Listen { card, .. } = &mut self.state
+        {
+            // A quiz stopped part way is still logged.
+            card.stop(now);
+            if let Some(out) = card.take_finished() {
+                self.output.push(out);
+            }
+        }
         match action {
             Some(Action::Start) => self.start(now, engine),
             Some(Action::Next) => {
@@ -1008,12 +1159,28 @@ impl DrillView {
                 .color(theme::MUTED),
         );
         ui.add_space(18.0);
+        if self.plan_active() {
+            return self.plan_next_ui(ui);
+        }
+        ui.horizontal(|ui| {
+            if ui.add(theme::primary_button("Again").min_size(Vec2::new(100.0, 32.0))).clicked() {
+                action = Some(Action::Start);
+            }
+            if ui.add(theme::secondary_button("Done").min_size(Vec2::new(90.0, 32.0))).clicked() {
+                action = Some(Action::Close);
+            }
+        });
+        action
+    }
+
+    /// The plan's next block, with buttons to go on or stop.
+    fn plan_next_ui(&self, ui: &mut egui::Ui) -> Option<Action> {
+        let mut action = None;
         if let Some(run) = self.plan.as_ref().filter(|p| p.active) {
             let next = self.next_block();
             match next {
                 Some(i) => {
-                    let name =
-                        vc_drills::def::find(&run.plan.blocks[i].drill_id).map_or(String::new(), |d| d.name);
+                    let name = vc_drills::plan::drill_name(&run.plan.blocks[i].drill_id);
                     ui.label(
                         egui::RichText::new(format!(
                             "Next in today's plan: {name} (block {} of {}).",
@@ -1047,17 +1214,14 @@ impl DrillView {
                 }
             });
             key_hint(ui, if next.is_some() { "for the next block" } else { "to finish" });
-            return action;
         }
-        ui.horizontal(|ui| {
-            if ui.add(theme::primary_button("Again").min_size(Vec2::new(100.0, 32.0))).clicked() {
-                action = Some(Action::Start);
-            }
-            if ui.add(theme::secondary_button("Done").min_size(Vec2::new(90.0, 32.0))).clicked() {
-                action = Some(Action::Close);
-            }
-        });
         action
+    }
+
+    /// A listening block of today's plan is on screen: the pitch lane is hidden, because the mic
+    /// hears the stimuli.
+    pub fn is_listening(&self) -> bool {
+        matches!(self.state, State::Listen { .. })
     }
 }
 
@@ -1763,5 +1927,61 @@ mod battery_tests {
         assert!(t.iter().any(|s| s == "+14 / −12 dB"), "{t:?}");
         assert!(t.iter().any(|s| s.contains("pitch -22 cents per 10 dB")), "{t:?}");
         assert!(cue::after_take(&r).contains("flat"));
+    }
+
+    #[test]
+    fn a_plan_runs_its_listening_blocks_between_sung_ones() {
+        let plan = vc_drills::plan::parse(
+            r#"{"schema_version": 1, "plan_id": "plan-ear", "written_by": "t", "written_at": "2026-12-01T10:00:00Z",
+                "focus": "Hear the thirds", "blocks": [
+                {"drill_id": "interval-names", "reps": 6, "params": {"answers": ["m3", "M3"]}},
+                {"drill_id": "pitch-discrimination"},
+                {"drill_id": "pitch-match", "reps": 2}
+            ]}"#,
+        )
+        .unwrap();
+        let mut v = DrillView::new();
+        v.plan = Some(PlanRun { plan, block: 0, done: vec![false; 3], active: false });
+        assert!(v.start_listen_block());
+        assert!(v.is_open() && v.is_listening());
+        let State::Listen { card, range, .. } = &mut v.state else { panic!() };
+        let ListenCard::Quiz(q) = card.as_mut() else { panic!("the first block is the quiz") };
+        q.answer_all(*range, 5);
+        v.collect_listen();
+        assert!(matches!(v.state, State::Listen { finished: true, .. }));
+        assert_eq!(v.plan.as_ref().unwrap().done, [true, false, false]);
+        assert_eq!(v.next_block(), Some(1));
+
+        v.plan.as_mut().unwrap().block = 1;
+        assert!(v.start_listen_block());
+        let State::Listen { card, range, .. } = &mut v.state else { panic!() };
+        let ListenCard::Ear(e) = card.as_mut() else { panic!("the second block is the ear check") };
+        e.answer_all(*range);
+        v.collect_listen();
+        assert_eq!(v.plan.as_ref().unwrap().done, [true, true, false]);
+        assert_eq!(v.next_block(), Some(2));
+        // The sung block is not a listening one: it goes through the drill runner (with audio).
+        v.plan.as_mut().unwrap().block = 2;
+        assert!(!v.start_listen_block());
+
+        let records: Vec<vc_log::TakeRecord> = v
+            .drain_output()
+            .into_iter()
+            .enumerate()
+            .map(|(i, o)| match o {
+                DrillOutput::Quiz(f) => crate::quiz::take_record(i as u32 + 1, "s1", &f),
+                DrillOutput::Ear(f) => crate::ear::take_record(i as u32 + 1, "s1", &f),
+                _ => panic!("only listening takes"),
+            })
+            .collect();
+        let got: Vec<(&str, Option<u32>, &str)> = records
+            .iter()
+            .map(|r| (r.summary.drill_id.as_str(), r.summary.plan_block, r.summary.summary.outcome.as_str()))
+            .collect();
+        assert_eq!(got, [("interval-names", Some(1), "done"), ("pitch-discrimination", Some(2), "done")]);
+        let quiz = records[0].detail.quiz.as_ref().unwrap();
+        assert_eq!(quiz.final_set, ["m3", "M3"]);
+        assert_eq!(quiz.trials.iter().filter(|t| t.correct).count(), 5);
+        assert_eq!(records[0].detail.params["answers"], serde_json::json!(["m3", "M3"]));
     }
 }
