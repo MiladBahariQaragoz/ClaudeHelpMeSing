@@ -1,0 +1,26 @@
+Vocal Coach digest, last 7 days
+6 sessions on 6 days, 126 takes, voiced 4.0 min.
+Note: 1 session folder(s) could not be read and are left out: 2026-12-04T10-00-00_broken (EOF while parsing an object at line 1 column 1).
+Note: The latest session has no end time (still running, or the app stopped).
+
+Latest session: 2026-12-07 19:05, not closed, 21 takes, plan plan-2026-12-05 (id ff0007).
+Setup: mic Built-in Audio Analog Stereo; output Built-in Audio Analog Stereo (15 ms); noise floor -52 dBFS; neutral face recorded.
+- siren: 5 takes (live); 4 hit, 1 miss; range A2–B3; 0.4 breaks per take; tolerance 50; face: mouth 0.21; effort 4.0 ease 8.0 (5 rated)
+- pitch-match: 10 takes (live); 9 hit, 0 miss, 1 silent; typical error +0 cents (centred); steadiness 13 cents; 3 scooped; tolerance 50→30; face: mouth 0.25, brows~pitch r +0.41; effort 5.0 ease 6.0 (5 rated)
+- five-note-scale: 6 takes (live); 6 hit, 0 miss; notes in tune 54/54; typical error -14 cents (flat); steadiness 11 cents; tolerance 50; face: mouth 0.21
+
+By session, oldest first:
+- siren: 6 sessions (12-01, 12-02, 12-03, 12-05, 12-06, 12-07); hit % 80, 80, 60, 80, 80, 80; top note A3, A#3, A#3, A#3, A#3, B3; breaks per take 0.4, 0.4, 0.4, 0.4, 0.4, 0.4; ease 6.0, 7.0, 8.0, 8.0, 8.0, 8.0
+- pitch-match: 6 sessions (12-01, 12-02, 12-03, 12-05, 12-06, 12-07); hit % 78, 100, 100, 100, 100, 100; median |error| cents 11, 15, 3, 8, 8, 4; ease 6.0, 6.0, 6.0, 6.0, 6.0, 6.0
+- five-note-scale: 6 sessions (12-01, 12-02, 12-03, 12-05, 12-06, 12-07); hit % 33, 67, 67, 67, 100, 100; median |error| cents 23, 23, 23, 23, 23, 23; notes in tune % 83, 94, 94, 96, 100, 100
+
+Cue in effect, over the period:
+- none: 36 takes, 72% hit
+- imagery: 30 takes, 77% hit, helped 6.0/10 (30 ratings)
+- result: 24 takes, 95% hit, helped 4.5/10 (12 ratings)
+- external: 18 takes, 100% hit, helped 4.0/10 (6 ratings)
+- literal: 18 takes, 94% hit, helped 6.5/10 (12 ratings)
+Best-rated cue: "Let your jaw hang loose before you start the note." (literal, 6.5/10 over 12 rated takes).
+
+Voiced minutes per day: 12-01 0.7, 12-02 0.7, 12-03 0.7, 12-05 0.7, 12-06 0.7, 12-07 0.7.
+Details: vcoach session show ff0007; files in sessions/2026-12-07T19-05-12_ff0007/.

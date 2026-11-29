@@ -11,7 +11,10 @@
 //! ~/.local/share/vocal-coach/coach.db   SQLite index over all sessions (rebuildable)
 //! ~/.local/share/vocal-coach/self-models/   the singer's own model takes (P1-24)
 //! ```
+//!
+//! [`digest`] turns the files into the plain-language summary `vcoach digest` prints.
 
+pub mod digest;
 pub mod flac;
 pub mod index;
 pub mod paths;

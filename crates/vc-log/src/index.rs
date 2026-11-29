@@ -174,7 +174,7 @@ impl Index {
     }
 }
 
-fn read_session(path: &Path) -> Result<Session, String> {
+pub(crate) fn read_session(path: &Path) -> Result<Session, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     match v.get("schema_version").and_then(serde_json::Value::as_u64) {
