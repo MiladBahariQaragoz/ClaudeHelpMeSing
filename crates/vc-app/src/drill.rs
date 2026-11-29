@@ -12,11 +12,11 @@ use std::sync::Arc;
 use vc_audio::Sound;
 use vc_core::Note;
 use vc_drills::{
-    Detail, Drill, DrillDef, DrillEvent, DrillKind, Feedback, Outcome, Params, Shape, Stage, TakeEvent,
-    TakeResult, Task, Tone, cue,
+    Catalog, CuePicker, CueType, Detail, Drill, DrillDef, DrillEvent, DrillKind, Feedback, Focus, Outcome,
+    Params, Shape, Stage, TakeEvent, TakeResult, Task, Tone, cue, focus_of,
 };
 use vc_dsp::notes::PitchPoint;
-use vc_log::Ratings;
+use vc_log::{Cue, Ratings};
 use vc_synth::{Speaker, reference_tone, siren_tone};
 
 /// Notes offered in the range pickers.
@@ -46,6 +46,8 @@ pub struct FinishedTake {
     pub params: Params,
     pub result: TakeResult,
     pub cue: String,
+    /// The cue the singer was trying during this take.
+    pub cue_in_effect: Option<Cue>,
     pub tolerance_change: Option<f32>,
     pub take_start_s: f64,
     pub gap_s: f64,
@@ -67,8 +69,13 @@ struct Running {
     /// Last scored take and its cue.
     result: Option<(TakeResult, String)>,
     tolerance_change: Option<f32>,
-    /// The cue shown after the previous take: the one this take tried out.
-    cue_in_effect: Option<String>,
+    /// Picks the catalog cues (type chosen in setup, changeable on the result card).
+    picker: CuePicker,
+    /// The cue this take tries out: picked before it (catalog), or the previous take's result
+    /// sentence (result tips).
+    cue_in_effect: Option<Cue>,
+    /// The cue for the next take, shown on the result card.
+    next_cue: Option<Cue>,
     /// The singer's ratings of the take on screen.
     ratings: Ratings,
 }
@@ -79,6 +86,9 @@ pub struct DrillView {
     low: Note,
     high: Note,
     blind: bool,
+    catalog: Catalog,
+    /// Cue type for the next run.
+    cue_type: CueType,
     /// Rendered reference sounds by (low or steady MIDI, top MIDI, length in ms).
     tones: HashMap<(i32, i32, u32), Sound>,
     output: Vec<DrillOutput>,
@@ -94,7 +104,17 @@ impl DrillView {
             note(saved.as_ref().map(|p| p.high.as_str()), def.defaults.high),
         );
         let blind = saved.map_or(def.defaults.feedback == Feedback::AfterTake, |p| p.blind);
-        Self { def, state: State::Closed, low, high, blind, tones: HashMap::new(), output: Vec::new() }
+        Self {
+            def,
+            state: State::Closed,
+            low,
+            high,
+            blind,
+            catalog: Catalog::builtin(),
+            cue_type: CueType::Result,
+            tones: HashMap::new(),
+            output: Vec::new(),
+        }
     }
 
     pub fn is_open(&self) -> bool {
@@ -177,6 +197,8 @@ impl DrillView {
         });
         let seed = (now * 1000.0) as u64 ^ 0x9E37_79B9_7F4A_7C15;
         let drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed);
+        let mut picker = CuePicker::new(self.cue_type);
+        let next_cue = catalog_cue(&mut picker, &self.catalog, &self.def.id, Focus::General);
         self.state = State::Running(Box::new(Running {
             drill,
             frames: Vec::new(),
@@ -185,7 +207,9 @@ impl DrillView {
             task: Task::Single { target: self.low.midi() as f32 },
             result: None,
             tolerance_change: None,
+            picker,
             cue_in_effect: None,
+            next_cue,
             ratings: Ratings::default(),
         }));
         self.next(now, engine);
@@ -208,7 +232,8 @@ impl DrillView {
                     r.index = index;
                     r.task = task;
                     r.frames.clear();
-                    r.cue_in_effect = r.result.take().map(|(_, cue)| cue);
+                    r.result = None;
+                    r.cue_in_effect = r.next_cue.take();
                     r.tolerance_change = None;
                     r.ratings = Ratings::default();
                 }
@@ -219,6 +244,11 @@ impl DrillView {
                 DrillEvent::Take(TakeEvent::Stage(s)) => r.stage = s,
                 DrillEvent::Take(TakeEvent::Scored(res)) => {
                     let c = cue::after_take(&res);
+                    r.next_cue = if r.picker.kind == CueType::Result {
+                        Some(Cue { kind: "result".into(), id: None, text: c.clone() })
+                    } else {
+                        catalog_cue(&mut r.picker, &self.catalog, &self.def.id, focus_of(Some(&res)))
+                    };
                     r.result = Some((res, c));
                     scored = true;
                 }
@@ -236,6 +266,7 @@ impl DrillView {
                 params: *r.drill.params(),
                 result: result.clone(),
                 cue: cue.clone(),
+                cue_in_effect: r.cue_in_effect.clone(),
                 tolerance_change: r.tolerance_change,
                 take_start_s: take.started(),
                 gap_s: take.gap_s(),
@@ -361,6 +392,19 @@ impl DrillView {
         };
         ui.label(egui::RichText::new(explain).color(theme::MUTED));
         ui.add_space(14.0);
+        caption(ui, "TIPS");
+        let types = self.catalog.types_for(&self.def.id);
+        if !types.contains(&self.cue_type) {
+            self.cue_type = CueType::Result;
+        }
+        cue_type_picker(ui, "setup-cues", &types, &mut self.cue_type);
+        let explain = if self.cue_type == CueType::Result {
+            "After each take: how it went and one thing to change."
+        } else {
+            "Before each take: one tip of this kind, picked for what the last take needs."
+        };
+        ui.label(egui::RichText::new(explain).color(theme::MUTED));
+        ui.add_space(14.0);
         let t = self.def.timing;
         let minutes = (f64::from(t.listen_s + t.gap_s + t.sing_s + 3.0) * f64::from(self.def.defaults.reps)
             / 60.0)
@@ -384,6 +428,7 @@ impl DrillView {
     }
 
     fn running_ui(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let types = self.catalog.types_for(&self.def.id);
         let State::Running(r) = &mut self.state else { return None };
         let mut action = None;
         ui.horizontal(|ui| {
@@ -398,10 +443,33 @@ impl DrillView {
             (Stage::Done, Some((res, cue))) => {
                 result_ui(ui, res, cue, r.tolerance_change);
                 // Nothing to rate when nothing was sung.
-                if res.outcome != Outcome::Silent
-                    && ratings_ui(ui, &mut r.ratings, r.cue_in_effect.as_deref())
-                {
+                let tip = r.cue_in_effect.as_ref().map(|c| c.text.as_str());
+                if res.outcome != Outcome::Silent && ratings_ui(ui, &mut r.ratings, tip) {
                     self.output.push(DrillOutput::Rated(r.ratings));
+                }
+                if !r.drill.is_finished() {
+                    ui.add_space(14.0);
+                    caption(ui, "NEXT TAKE");
+                    let mut kind = r.picker.kind;
+                    cue_type_picker(ui, "running-cues", &types, &mut kind);
+                    if kind != r.picker.kind {
+                        // Switched by hand: a cue of the new type for what this take needs.
+                        self.cue_type = kind;
+                        r.picker = CuePicker::new(kind);
+                        r.next_cue = if kind == CueType::Result {
+                            Some(Cue { kind: "result".into(), id: None, text: cue.clone() })
+                        } else {
+                            catalog_cue(&mut r.picker, &self.catalog, &self.def.id, focus_of(Some(res)))
+                        };
+                    }
+                    if let Some(c) = r.next_cue.as_ref().filter(|c| c.kind != "result") {
+                        ui.add_space(4.0);
+                        ui.label(
+                            egui::RichText::new(format!("Try: {}", c.text))
+                                .font(theme::font(15.0))
+                                .color(theme::INFO.0),
+                        );
+                    }
                 }
             }
             (stage, _) => {
@@ -427,6 +495,11 @@ impl DrillView {
                 ui.label(egui::RichText::new(title).font(theme::bold(40.0)).color(theme::TEXT));
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new(body).font(theme::font(16.0)).color(theme::MUTED));
+                if let Some(c) = &r.cue_in_effect {
+                    ui.add_space(12.0);
+                    caption(ui, "THIS TAKE");
+                    ui.label(egui::RichText::new(&c.text).font(theme::font(16.0)).color(theme::INFO.0));
+                }
             }
         }
         ui.add_space(18.0);
@@ -495,6 +568,25 @@ enum Action {
     Start,
     Next,
     Close,
+}
+
+/// A catalog cue as logged; `None` with result tips or when the drill has none of the type.
+fn catalog_cue(picker: &mut CuePicker, catalog: &Catalog, drill_id: &str, focus: Focus) -> Option<Cue> {
+    picker.pick(catalog, drill_id, focus).map(|c| Cue {
+        kind: c.kind.as_str().into(),
+        id: Some(c.id),
+        text: c.text,
+    })
+}
+
+fn cue_type_picker(ui: &mut egui::Ui, id: &str, types: &[CueType], value: &mut CueType) {
+    let shown = egui::RichText::new(value.label()).color(theme::SURFACE);
+    egui::ComboBox::from_id_salt(id).selected_text(shown).width(200.0).show_ui(ui, |ui| {
+        theme::light_hover(ui);
+        for &t in types {
+            ui.selectable_value(value, t, t.label());
+        }
+    });
 }
 
 /// "Press [Space] …" under the buttons.

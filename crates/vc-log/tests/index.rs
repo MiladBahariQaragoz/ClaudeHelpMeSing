@@ -179,6 +179,9 @@ fn index_rows_match_the_json_files() {
             assert_eq!(row_t["cue_type"], t["cue"]["type"]);
             assert_eq!(row_t["cue_id"], t["cue"]["id"]);
             assert_eq!(row_t["cue_text"], t["cue"]["text"]);
+            assert_eq!(row_t["effect_cue_type"], t["cue_in_effect"]["type"]);
+            assert_eq!(row_t["effect_cue_id"], t["cue_in_effect"]["id"]);
+            assert_eq!(row_t["effect_cue_text"], t["cue_in_effect"]["text"]);
 
             // Every number in the summary is a metric row; nulls have no row.
             let take_id = row_t["take_id"].as_i64().unwrap();

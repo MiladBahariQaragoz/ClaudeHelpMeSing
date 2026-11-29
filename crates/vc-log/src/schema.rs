@@ -108,16 +108,21 @@ pub struct TakeSummary {
     /// "live" (pitch line visible) or "after-take" (blind).
     pub feedback_level: String,
     pub cue: Option<Cue>,
+    /// The cue the singer was trying during this take: a catalog cue picked before it, or (for
+    /// `result` tips) the sentence shown after the previous take. `null` for a first take with
+    /// result tips.
+    #[serde(default)]
+    pub cue_in_effect: Option<Cue>,
     pub summary: TakeMetrics,
     /// The singer's ratings; `null` when none were given.
     pub ratings: Option<Ratings>,
 }
 
-/// The cue shown after the take.
+/// A cue: the after-take sentence, or a catalog cue (`data/cues/*.toml`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Cue {
-    /// "literal", "external", "imagery", "self-model" (P1-23); "result" for the built-in
-    /// after-take sentence.
+    /// "result" for the built-in after-take sentence; catalog cues: "literal", "external",
+    /// "imagery", "analogy", "self-model".
     #[serde(rename = "type")]
     pub kind: String,
     pub id: Option<String>,
@@ -210,6 +215,9 @@ pub struct TakeDetail {
     pub notes: Vec<NoteRecord>,
     pub glides: Vec<GlideRecord>,
     pub cue: Option<Cue>,
+    /// As in the summary.
+    #[serde(default)]
+    pub cue_in_effect: Option<Cue>,
     /// The tolerance moved after this take (staged ladder), cents.
     pub tolerance_changed_to: Option<f64>,
     /// Scale takes: every note of the pattern with the held note matched to it.

@@ -220,6 +220,7 @@ pub fn take_record(
         ended_s: round(t.scored_at_s, 3),
         feedback_level: feedback(t.params.feedback).into(),
         cue: Some(cue.clone()),
+        cue_in_effect: t.cue_in_effect.clone(),
         summary: TakeMetrics {
             outcome: outcome(r.outcome).into(),
             target_note: Some(pitch(target).note),
@@ -288,6 +289,7 @@ pub fn take_record(
             })
             .collect(),
         cue: Some(cue),
+        cue_in_effect: t.cue_in_effect.clone(),
         tolerance_changed_to: t.tolerance_change.map(f64::from),
         pattern_notes: Vec::new(),
         siren: None,
@@ -428,6 +430,7 @@ mod tests {
             params: vc_drills::def::find("pitch-match").unwrap().defaults,
             result: result.unwrap(),
             cue: "cue".into(),
+            cue_in_effect: None,
             tolerance_change: None,
             take_start_s: start,
             gap_s: take.gap_s(),
@@ -582,6 +585,7 @@ mod tests {
             params: def.defaults,
             result: result.unwrap(),
             cue: "cue".into(),
+            cue_in_effect: None,
             tolerance_change: None,
             take_start_s: 10.0,
             gap_s: take.gap_s(),
@@ -605,6 +609,14 @@ mod tests {
         let siren = drive_task("siren", vc_drills::Task::Siren { low: 45.0, top: 55.0 }, |t| {
             (t < 3.0).then(|| 45.0 + 10.0 * (0.5 - 0.5 * (std::f64::consts::TAU * t / 3.0).cos()) as f32)
         });
+        // A catalog cue was in effect during the scale take.
+        let mut scale = scale;
+        let mut picker = vc_drills::CuePicker::new(vc_drills::CueType::Imagery);
+        let c = picker
+            .pick(&vc_drills::Catalog::builtin(), "five-note-scale", vc_drills::Focus::Pattern)
+            .unwrap();
+        scale.cue_in_effect =
+            Some(vc_log::Cue { kind: c.kind.as_str().into(), id: Some(c.id.clone()), text: c.text });
         let root = std::env::temp_dir().join(format!("vc-app-patterns-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let started: jiff::ZonedDateTime = "2026-12-03T19:05:12+01:00[+01:00]".parse().unwrap();
@@ -617,6 +629,10 @@ mod tests {
         };
 
         let d = read("001_five-note-scale.json");
+        let effect = d.cue_in_effect.as_ref().unwrap();
+        assert_eq!((effect.kind.as_str(), effect.id.as_deref()), ("imagery", Some("pitch-imagery-stairs")));
+        assert_eq!(log.session().takes[0].cue_in_effect.as_ref(), Some(effect));
+        assert_eq!(d.cue.as_ref().unwrap().kind, "result", "the after-take sentence stays in `cue`");
         assert_eq!(d.pattern_notes.len(), 9);
         assert_eq!(d.pattern_notes[0].target.note, "C3");
         let top = &d.pattern_notes[4];
