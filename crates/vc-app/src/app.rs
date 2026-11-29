@@ -84,6 +84,8 @@ struct SessionLogger {
     devices_logged: bool,
     /// Camera last written to the log (name).
     camera_logged: Option<String>,
+    /// A "save as model" in progress: its outcome arrives here.
+    model_save: Option<std::sync::mpsc::Receiver<std::io::Result<()>>>,
 }
 
 impl VocalCoachApp {
@@ -99,6 +101,7 @@ impl VocalCoachApp {
                 takes: 0,
                 devices_logged: false,
                 camera_logged: None,
+                model_save: None,
             }
         });
         let audio = log.as_ref().and_then(|l| l.writer.audio_sink());
@@ -260,6 +263,12 @@ impl VocalCoachApp {
             }
         }
         let Some(log) = &mut self.log else { return };
+        if let Some(rx) = &log.model_save
+            && let Ok(r) = rx.try_recv()
+        {
+            log.model_save = None;
+            self.drill.model_saved(r);
+        }
         if !log.devices_logged && self.phase == Phase::Listening {
             log.devices_logged = true;
             let input = self.engine.input().map(|i| vc_log::InputDevice {
@@ -291,6 +300,13 @@ impl VocalCoachApp {
                 // Ratings always belong to the take on screen: the last one logged.
                 DrillOutput::Rated(r) if log.takes > 0 => log.writer.rate(log.takes, r),
                 DrillOutput::Rated(_) => {}
+                DrillOutput::SaveModel(req) if log.takes > 0 => {
+                    let model = self_model_for(&req, &log.session_id, log.takes);
+                    let sr = f64::from(SAMPLE_RATE);
+                    let window = ((req.from_s * sr) as u64, (req.to_s * sr) as u64);
+                    log.model_save = Some(log.writer.save_model(model, window));
+                }
+                DrillOutput::SaveModel(_) => {}
             }
         }
     }
@@ -675,6 +691,34 @@ impl eframe::App for VocalCoachApp {
     }
 }
 
+/// The description of a model take saved from take `take` of this session.
+fn self_model_for(
+    req: &crate::drill::ModelRequest,
+    session_id: &str,
+    take: u32,
+) -> vc_log::self_model::SelfModel {
+    let now = jiff::ZonedDateTime::now();
+    let id = format!("{}_{session_id}_{take:03}", now.strftime("%Y-%m-%dT%H-%M-%S"));
+    let pitch = |midi: f32| {
+        let midi = f64::from(midi);
+        let note = Note::from_midi(midi.round() as i32).map_or_else(String::new, |n| n.to_string());
+        vc_log::Pitch { note, hz: round(440.0 * 2f64.powf((midi - 69.0) / 12.0), 2), midi: round(midi, 2) }
+    };
+    vc_log::self_model::SelfModel {
+        schema_version: vc_log::SCHEMA_VERSION,
+        audio: format!("{id}.flac"),
+        id,
+        drill_id: req.drill_id.clone(),
+        pitch: pitch(req.sung_midi),
+        target: pitch(req.target_midi),
+        cents_error: req.cents_error.map(|c| round(f64::from(c), 1)),
+        duration_s: round(req.to_s - req.from_s, 3),
+        created_at: now.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string(),
+        session_id: session_id.into(),
+        take_index: take,
+    }
+}
+
 /// Plain-language message for a finished level check.
 fn level_note(r: &LevelResult) -> LevelNote {
     let pct = |v: Option<f32>| v.map_or("?".to_string(), |v| format!("{:.0}%", v * 100.0));
@@ -772,4 +816,27 @@ fn level_meter(ui: &mut egui::Ui, level: f32, room: Option<&SilenceReport>) {
 /// "Integrated Camera: Integrated C" → "Integrated Camera" (V4L2 names repeat the card name).
 fn short_name(name: &str) -> &str {
     name.split(':').next().unwrap_or(name).trim()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_model_describes_the_note_and_where_it_came_from() {
+        let req = crate::drill::ModelRequest {
+            drill_id: "pitch-match".into(),
+            from_s: 12.34,
+            to_s: 13.54,
+            sung_midi: 45.08,
+            target_midi: 45.0,
+            cents_error: Some(8.04),
+        };
+        let m = self_model_for(&req, "a1b2c3", 7);
+        assert!(m.id.ends_with("_a1b2c3_007"), "{}", m.id);
+        assert_eq!(m.audio, format!("{}.flac", m.id));
+        assert_eq!((m.pitch.note.as_str(), m.target.note.as_str()), ("A2", "A2"));
+        assert_eq!((m.duration_s, m.cents_error, m.take_index), (1.2, Some(8.0), 7));
+        assert!(m.created_at.parse::<jiff::Timestamp>().is_ok(), "{}", m.created_at);
+    }
 }

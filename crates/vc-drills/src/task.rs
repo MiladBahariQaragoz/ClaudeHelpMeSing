@@ -7,6 +7,8 @@ pub enum Shape {
     Steady(f32),
     /// A smooth glide from `low` up to `top` and back down (MIDI), over the whole tone.
     Siren { low: f32, top: f32 },
+    /// The singer's own model take number `index` of the drill's model list (P1-24).
+    Model(u32),
 }
 
 /// One sound of the reference, placed relative to the start of the take.
@@ -26,13 +28,16 @@ pub enum Task {
     Scale { notes: Vec<f32> },
     /// A siren from `low` up to the target band at `top` and back.
     Siren { low: f32, top: f32 },
+    /// Pitch matching against the singer's own model take `index` (P1-24); `target` is the pitch
+    /// sung in it.
+    Model { index: u32, target: f32 },
 }
 
 impl Task {
     /// The note a take is named after: the target, the scale's first note, or the siren's top.
     pub fn main_target(&self) -> f32 {
         match self {
-            Task::Single { target } => *target,
+            Task::Single { target } | Task::Model { target, .. } => *target,
             Task::Scale { notes } => notes.first().copied().unwrap_or(0.0),
             Task::Siren { top, .. } => *top,
         }
@@ -41,7 +46,7 @@ impl Task {
     /// Every note the singer should land on, in order (the siren: its low and top).
     pub fn notes(&self) -> Vec<f32> {
         match self {
-            Task::Single { target } => vec![*target],
+            Task::Single { target } | Task::Model { target, .. } => vec![*target],
             Task::Scale { notes } => notes.clone(),
             Task::Siren { low, top } => vec![*low, *top],
         }
@@ -63,6 +68,9 @@ impl Task {
             }
             Task::Siren { low, top } => {
                 vec![Tone { start_s: 0.0, dur_s: listen_s, shape: Shape::Siren { low: *low, top: *top } }]
+            }
+            Task::Model { index, .. } => {
+                vec![Tone { start_s: 0.0, dur_s: listen_s, shape: Shape::Model(*index) }]
             }
         }
     }
