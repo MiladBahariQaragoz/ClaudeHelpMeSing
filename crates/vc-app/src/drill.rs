@@ -662,7 +662,8 @@ impl DrillView {
         ui.label(egui::RichText::new(explain).color(theme::MUTED));
         ui.add_space(14.0);
         let t = self.def.timing;
-        let minutes = (f64::from(t.listen_s + t.gap_s + t.sing_s + 3.0) * f64::from(self.def.defaults.reps)
+        let minutes = (f64::from(t.listen_s + t.gap_s + t.sing_s + vc_drills::plan::TAKE_OVERHEAD_S)
+            * f64::from(self.def.defaults.reps)
             / 60.0)
             .round()
             .max(1.0);
