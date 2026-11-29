@@ -94,6 +94,50 @@ impl OutputInfo {
     }
 }
 
+/// Whether sound from an output reaches the mic as loudly as a voice: the laptop speakers or a
+/// Bluetooth speaker (`Some(true)`), headphones or earbuds (`Some(false)`), or unknown (`None`).
+/// `active_port` is the node's active port from `pactl list sinks` (built-in analog outputs switch
+/// between `analog-output-speaker` and `analog-output-headphones` when headphones are plugged in).
+pub fn plays_on_speakers(output: &OutputInfo, active_port: Option<&str>) -> Option<bool> {
+    let text = format!("{} {}", output.node_name, output.description).to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
+    if has(&["airpods", "buds", "headphone", "headset", "earphone", "wh-", "wf-", "earbud"]) {
+        return Some(false);
+    }
+    if has(&["echo", "speaker", "soundbar", "sonos", "boombox", "jbl", "homepod"]) {
+        return Some(true);
+    }
+    if output.is_builtin_analog() {
+        let port = active_port?.to_lowercase();
+        if port.contains("headphone") || port.contains("headset") {
+            return Some(false);
+        }
+        if port.contains("speaker") {
+            return Some(true);
+        }
+    }
+    None
+}
+
+/// The active port of a playback node (`pactl list sinks`), if pactl knows it.
+pub fn active_port(node_name: &str) -> Option<String> {
+    let text = crate::volume::pactl(&["list", "sinks"]).ok()?;
+    port_of(&text, node_name)
+}
+
+fn port_of(pactl_sinks: &str, node_name: &str) -> Option<String> {
+    let mut in_node = false;
+    for line in pactl_sinks.lines() {
+        let line = line.trim();
+        if let Some(name) = line.strip_prefix("Name:") {
+            in_node = name.trim() == node_name;
+        } else if in_node && let Some(port) = line.strip_prefix("Active Port:") {
+            return Some(port.trim().to_string());
+        }
+    }
+    None
+}
+
 /// Lists real playback nodes (the host's "default" placeholders are left out).
 pub fn list_outputs() -> Result<Vec<OutputInfo>, AudioError> {
     let devices = host()?.output_devices().map_err(|e| AudioError::HostUnavailable(e.to_string()))?;
@@ -165,6 +209,29 @@ pub(crate) fn device_for(node_name: &str) -> Result<cpal::Device, AudioError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speakers_and_headphones_are_told_apart() {
+        let builtin = OutputInfo {
+            node_name: "alsa_output.pci-0000_00_1f.3.analog-stereo".into(),
+            description: "Built-in Audio Analog Stereo".into(),
+        };
+        assert_eq!(plays_on_speakers(&builtin, Some("analog-output-speaker")), Some(true));
+        assert_eq!(plays_on_speakers(&builtin, Some("analog-output-headphones")), Some(false));
+        assert_eq!(plays_on_speakers(&builtin, None), None);
+        let airpods =
+            OutputInfo { node_name: "bluez_output.AA_BB.1".into(), description: "AirPods Pro".into() };
+        assert_eq!(plays_on_speakers(&airpods, None), Some(false));
+        let echo =
+            OutputInfo { node_name: "bluez_output.CC_DD.1".into(), description: "Echo Dot-5XY".into() };
+        assert_eq!(plays_on_speakers(&echo, None), Some(true));
+        let sinks = "Sink #50\n\tName: alsa_output.pci-0000_00_1f.3.analog-stereo\n\tDescription: Built-in\n\tActive Port: analog-output-speaker\nSink #51\n\tName: other\n\tActive Port: x\n";
+        assert_eq!(
+            port_of(sinks, "alsa_output.pci-0000_00_1f.3.analog-stereo").as_deref(),
+            Some("analog-output-speaker")
+        );
+        assert_eq!(port_of(sinks, "other").as_deref(), Some("x"));
+    }
 
     fn info(node: &str, desc: &str) -> InputInfo {
         InputInfo { node_name: node.into(), description: desc.into() }

@@ -11,7 +11,12 @@ pub enum Shape {
     Siren { low: f32, top: f32 },
     /// The singer's own model take number `index` of the drill's model list (P1-24).
     Model(u32),
+    /// A steady drone on this note (MIDI) under the whole take.
+    Drone(f32),
 }
+
+/// Seconds of drone alone before a drone take's pattern plays over it.
+pub const DRONE_LEAD_S: f32 = 1.0;
 
 /// One sound of the reference, placed relative to the start of the take.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,6 +50,9 @@ pub enum Task {
     /// first `heard` of them: all of them for an echo, only the first when the singer sings an
     /// interval from its name ([`Task::label`] says what is asked).
     Melody { notes: Vec<f32>, note_s: f32, heard: u32 },
+    /// Scale degrees over a drone on `tonic` (P5-07): the drone plays under the whole take, the
+    /// pattern `notes` is played once over it, then the singer sings it against the drone.
+    Drone { tonic: f32, notes: Vec<f32>, note_s: f32 },
 }
 
 impl Task {
@@ -57,7 +65,9 @@ impl Task {
             | Task::Sustain { target }
             | Task::Vowels { target, .. }
             | Task::Messa { target } => *target,
-            Task::Scale { notes } | Task::Melody { notes, .. } => notes.first().copied().unwrap_or(0.0),
+            Task::Scale { notes } | Task::Melody { notes, .. } | Task::Drone { notes, .. } => {
+                notes.first().copied().unwrap_or(0.0)
+            }
             Task::Siren { top, .. } => *top,
             Task::Hiss { .. } => 0.0,
         }
@@ -77,7 +87,7 @@ impl Task {
             | Task::Vowels { target, .. }
             | Task::Messa { target } => vec![*target],
             Task::Hiss { .. } => Vec::new(),
-            Task::Scale { notes } | Task::Melody { notes, .. } => notes.clone(),
+            Task::Scale { notes } | Task::Melody { notes, .. } | Task::Drone { notes, .. } => notes.clone(),
             Task::Siren { low, top } => vec![*low, *top],
         }
     }
@@ -112,7 +122,29 @@ impl Task {
                 .enumerate()
                 .map(|(i, &m)| Tone { start_s: i as f32 * note_s, dur_s: *note_s, shape: Shape::Steady(m) })
                 .collect(),
+            // The drone needs the whole take's timing: see [`Task::tones`].
+            Task::Drone { notes, note_s, .. } => notes
+                .iter()
+                .enumerate()
+                .map(|(i, &m)| Tone {
+                    start_s: DRONE_LEAD_S + i as f32 * note_s,
+                    dur_s: *note_s,
+                    shape: Shape::Steady(m),
+                })
+                .collect(),
         }
+    }
+
+    /// Everything to play for a take with `timing` (from [`Task::timing`]): the reference, plus for
+    /// a drone take the drone under the whole take, listen, gap and turn.
+    pub fn tones(&self, timing: Timing) -> Vec<Tone> {
+        let mut tones = Vec::new();
+        if let Task::Drone { tonic, .. } = self {
+            let dur_s = timing.listen_s + timing.gap_s + timing.sing_s;
+            tones.push(Tone { start_s: 0.0, dur_s, shape: Shape::Drone(*tonic) });
+        }
+        tones.extend(self.reference(timing.listen_s));
+        tones
     }
 
     /// What a melody take asks for, in words: "perfect fifth up" for two notes, "melody of 5 notes"
@@ -128,6 +160,20 @@ impl Task {
                 }
             }
             Task::Melody { notes, .. } => format!("melody of {} notes", notes.len()),
+            Task::Drone { tonic, notes, .. } => {
+                let degrees: Vec<String> = notes
+                    .iter()
+                    .map(|n| {
+                        let semis = (n - tonic).round() as i32;
+                        let step = crate::theory::Mode::Major
+                            .steps()
+                            .iter()
+                            .position(|&s| s == semis.rem_euclid(12));
+                        step.map_or("?".into(), |k| (k as i32 + 1 + 7 * semis.div_euclid(12)).to_string())
+                    })
+                    .collect();
+                format!("{} over the drone", degrees.join("-"))
+            }
             _ => String::new(),
         }
     }
@@ -138,6 +184,11 @@ impl Task {
         match self {
             Task::Melody { notes, note_s, heard, .. } => Timing {
                 listen_s: *heard as f32 * note_s,
+                gap_s: drill.gap_s,
+                sing_s: drill.sing_s.max(notes.len() as f32 * note_s * 1.6 + 2.0),
+            },
+            Task::Drone { notes, note_s, .. } => Timing {
+                listen_s: DRONE_LEAD_S + notes.len() as f32 * note_s,
                 gap_s: drill.gap_s,
                 sing_s: drill.sing_s.max(notes.len() as f32 * note_s * 1.6 + 2.0),
             },

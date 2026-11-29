@@ -236,6 +236,47 @@ pub fn degree_of_step(step: i32) -> i32 {
     step.rem_euclid(7) + 1
 }
 
+/// Cents above the tonic of major-scale degrees 1–8 in just intonation (8 = the octave), for
+/// comparing a note sung against a drone with the pure interval the ear may lock onto.
+pub fn just_cents(degree: i32) -> Option<f32> {
+    const JUST: [f32; 8] = [0.0, 203.9, 386.3, 498.0, 702.0, 884.4, 1088.3, 1200.0];
+    JUST.get(usize::try_from(degree - 1).ok()?).copied()
+}
+
+/// An ordered list of major-scale degrees (1–8, 8 = the octave), up to eight of them: a plan's
+/// `degrees` for the drone drill. Small enough to copy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Degrees {
+    len: u8,
+    d: [u8; 8],
+}
+
+impl Degrees {
+    pub fn new(degrees: &[i32]) -> Result<Self, String> {
+        if degrees.is_empty() || degrees.len() > 8 {
+            return Err("needs 1 to 8 degrees".into());
+        }
+        let mut d = [0u8; 8];
+        for (slot, &x) in d.iter_mut().zip(degrees) {
+            if !(1..=8).contains(&x) {
+                return Err(format!("{x} is not a scale degree from 1 to 8"));
+            }
+            *slot = x as u8;
+        }
+        Ok(Degrees { len: degrees.len() as u8, d })
+    }
+
+    pub fn list(&self) -> Vec<i32> {
+        self.d[..self.len as usize].iter().map(|&x| i32::from(x)).collect()
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Degrees {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Degrees::new(&Vec::<i32>::deserialize(d)?).map_err(serde::de::Error::custom)
+    }
+}
+
 /// Chord qualities for the chord quiz, as stacked thirds over the root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Quality {
@@ -428,6 +469,18 @@ mod tests {
         assert_eq!(Mode::Major.semitones_of_step(-3), -5);
         assert_eq!(degree_of_step(-1), 7);
         assert_eq!(degree_of_step(9), 3);
+    }
+
+    #[test]
+    fn degrees_and_just_intonation() {
+        let d: Degrees = serde_json::from_str("[1, 3, 5, 3, 1]").unwrap();
+        assert_eq!(d.list(), [1, 3, 5, 3, 1]);
+        assert!(serde_json::from_str::<Degrees>("[0]").is_err());
+        assert!(serde_json::from_str::<Degrees>("[]").is_err());
+        assert_eq!(just_cents(5), Some(702.0));
+        assert_eq!(just_cents(9), None);
+        // The just major third is 14 cents below the tempered one.
+        assert!((just_cents(3).unwrap() - 400.0 + 13.7).abs() < 0.1);
     }
 
     #[test]

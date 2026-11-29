@@ -21,7 +21,8 @@ pub mod volume;
 
 pub use capture::{Capture, CaptureConfig, CaptureReader, CaptureStats};
 pub use devices::{
-    InputInfo, OutputInfo, list_inputs, list_outputs, select_input, select_output, system_default_output,
+    InputInfo, OutputInfo, active_port, list_inputs, list_outputs, plays_on_speakers, select_input,
+    select_output, system_default_output,
 };
 pub use error::AudioError;
 pub use playback::{PlaybackConfig, PlaybackStats, Player, Sound};

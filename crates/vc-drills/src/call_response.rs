@@ -11,7 +11,9 @@ use crate::hold::{
     HissScore, LevelPoint, MessaScore, SustainScore, VowelScore, longest_note, score_hiss, score_messa,
     score_sustain, score_vowels,
 };
-use crate::score::{MelodyScore, ScaleScore, SirenScore, score_melody, score_scale, score_siren};
+use crate::score::{
+    DroneScore, MelodyScore, ScaleScore, SirenScore, score_drone, score_melody, score_scale, score_siren,
+};
 use crate::task::{Task, Tone};
 use vc_dsp::notes::{PitchPoint, Segmentation, SungNote, segment};
 
@@ -60,6 +62,8 @@ pub enum Detail {
     Scale(ScaleScore),
     /// Interval and melody drills: notes, steps between them, and where the singer started.
     Melody(MelodyScore),
+    /// Scale degrees against a drone (boxed: it is the largest).
+    Drone(Box<DroneScore>),
     Siren(SirenScore),
     Sustain(SustainScore),
     Hiss(HissScore),
@@ -67,6 +71,18 @@ pub enum Detail {
     Vowels(Option<VowelScore>),
     /// `None` with under a second of voice.
     Messa(Option<MessaScore>),
+}
+
+impl Detail {
+    /// The note-by-note score of a take that has a pattern: scales, melodies and drone takes.
+    pub fn pattern(&self) -> Option<&ScaleScore> {
+        match self {
+            Detail::Scale(s) => Some(s),
+            Detail::Melody(m) => Some(&m.scale),
+            Detail::Drone(d) => Some(&d.melody.scale),
+            _ => None,
+        }
+    }
 }
 
 /// Result of one take.
@@ -114,6 +130,8 @@ pub struct Take {
     hold: Hold,
     /// Loudness frames from the start of the take (the gap's give the room level for hisses).
     levels: Vec<LevelPoint>,
+    /// Drone takes: pitch points of the gap, where only the drone plays (the leak check).
+    gap_points: Vec<PitchPoint>,
 }
 
 impl Take {
@@ -126,7 +144,7 @@ impl Take {
         now: f64,
     ) -> (Self, Vec<TakeEvent>) {
         let timing = task.timing(timing);
-        let events = vec![TakeEvent::Play(task.reference(timing.listen_s)), TakeEvent::Stage(Stage::Listen)];
+        let events = vec![TakeEvent::Play(task.tones(timing)), TakeEvent::Stage(Stage::Listen)];
         let take = Self {
             timing,
             output_delay_s,
@@ -137,6 +155,7 @@ impl Take {
             points: Vec::new(),
             hold: Hold::default(),
             levels: Vec::new(),
+            gap_points: Vec::new(),
         };
         (take, events)
     }
@@ -223,6 +242,11 @@ impl Take {
     pub fn push(&mut self, points: &[PitchPoint]) {
         let (from, to) = self.sing_window();
         self.points.extend(points.iter().filter(|p| p.t >= from && p.t < to));
+        if matches!(self.task, Task::Drone { .. }) {
+            // The gap after the first 0.2 s (the last reference note dying away).
+            let gap_from = from - f64::from(self.timing.gap_s) + 0.2;
+            self.gap_points.extend(points.iter().filter(|p| p.t >= gap_from && p.t < from));
+        }
     }
 
     /// Advances to time `now`.
@@ -282,7 +306,8 @@ impl Take {
                 silent >= quiet_for && self.voiced_s() >= (vowels.len() as f64 - 0.5) * f64::from(*each_s)
             }
             Task::Messa { .. } => silent >= quiet_for && self.voiced_s() >= 4.0,
-            Task::Hiss { .. } => false,
+            // The drone was rendered for the whole turn: the take runs to its end.
+            Task::Hiss { .. } | Task::Drone { .. } => false,
         }
     }
 
@@ -380,6 +405,21 @@ impl Take {
                     Outcome::Silent
                 };
                 (outcome, None, errs.get(errs.len() / 2).copied(), Detail::Scale(s))
+            }
+            Task::Drone { tonic, notes, .. } => {
+                let d = score_drone(*tonic, notes, &segmentation.notes, &self.gap_points, tol);
+                let mut errs: Vec<f32> = d.melody.scale.notes.iter().filter_map(|n| n.cents_error).collect();
+                errs.sort_by(f32::total_cmp);
+                let outcome = if d.passed() {
+                    Outcome::Hit
+                } else if !errs.is_empty() {
+                    Outcome::Miss
+                } else if sang {
+                    Outcome::NoSteadyNote
+                } else {
+                    Outcome::Silent
+                };
+                (outcome, None, errs.get(errs.len() / 2).copied(), Detail::Drone(Box::new(d)))
             }
             Task::Melody { notes, .. } => {
                 let m = score_melody(notes, &segmentation.notes, tol);

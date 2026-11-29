@@ -479,3 +479,46 @@ fn imagine_first_opens_the_turn_later() {
     let r = scored(&run(&mut d, &mic, T0 + 11.0)).pop().unwrap();
     assert_eq!(r.outcome, Outcome::Hit);
 }
+
+/// One drone take: the drone in the mic at `leak_gain` for the whole take (0 = headphones), the
+/// singer on the pattern.
+fn drone_take(leak_gain: f32) -> TakeResult {
+    let def = find("drone").unwrap();
+    let mut params = def.defaults;
+    params.reps = 1;
+    let mut probe = Drill::new(def.clone(), params, 0.0, 5);
+    probe.next_take(T0);
+    let take = probe.take().unwrap();
+    let task = take.task().clone();
+    let Task::Drone { tonic, notes, .. } = task.clone() else { panic!() };
+    let (sing_from, sing_to) = take.sing_window();
+    let mut mic = Mic::new(25.0);
+    if leak_gain > 0.0 {
+        mic.add(T0 - 0.3, leak_gain, (sing_to - T0) as f32, move |_| tonic);
+    }
+    let each = 0.6;
+    let dur = notes.len() as f32 * each;
+    mic.add(sing_from - 0.1, 1.0, dur, move |t| notes[((t / each) as usize).min(notes.len() - 1)]);
+    let mut d = Drill::new(def, params, 0.0, 5);
+    scored(&run(&mut d, &mic, T0 + 24.0)).pop().expect("the drone take was scored")
+}
+
+#[test]
+fn a_drone_take_on_headphones_is_scored_degree_by_degree() {
+    let r = drone_take(0.0);
+    let Detail::Drone(d) = &r.detail else { panic!("{r:?}") };
+    assert!(!d.leak);
+    assert_eq!(d.degrees.iter().map(|g| g.degree).collect::<Vec<_>>(), [1, 3, 5, 3, 1]);
+    assert!(d.degrees.iter().all(|g| g.et_cents.is_some_and(|c| c.abs() < 15.0)), "{:?}", d.degrees);
+    assert_eq!(r.outcome, Outcome::Hit);
+    assert!(r.task.label().starts_with("1-3-5-3-1"), "{}", r.task.label());
+}
+
+#[test]
+fn the_mic_hearing_the_drone_marks_the_take() {
+    let r = drone_take(0.8);
+    let Detail::Drone(d) = &r.detail else { panic!("{r:?}") };
+    assert!(d.leak);
+    assert_ne!(r.outcome, Outcome::Hit);
+    assert!(vc_drills::cue::after_take(&r).contains("headphones"));
+}

@@ -186,6 +186,23 @@ impl Drill {
                 each_s: self.def.hold.vowel_s.unwrap_or(1.5),
             },
             DrillKind::IntervalEcho | DrillKind::IntervalSing => self.pick_interval(lo, hi),
+            DrillKind::Drone => {
+                // A tonic that keeps every degree in range when it can.
+                let steps: Vec<i32> = self
+                    .params
+                    .drone_degrees()
+                    .iter()
+                    .map(|d| Mode::Major.semitones_of_step(d - 1))
+                    .collect();
+                let (down, up) = (*steps.iter().min().unwrap_or(&0), *steps.iter().max().unwrap_or(&0));
+                let (from, to) = (lo - down.min(0), hi - up.max(0));
+                let tonic = if from <= to { self.pick(from, to) } else { lo };
+                Task::Drone {
+                    tonic: tonic as f32,
+                    notes: steps.iter().map(|s| (tonic + s) as f32).collect(),
+                    note_s: self.def.pattern.note_s.unwrap_or(0.6),
+                }
+            }
             DrillKind::MelodyEcho => {
                 let rules = MelodyRules {
                     length: self.params.melody_length() as usize,

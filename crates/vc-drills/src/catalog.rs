@@ -179,6 +179,7 @@ pub fn focus_of(r: Option<&TakeResult>) -> Focus {
         (Detail::Siren(_), _) => Focus::General,
         (Detail::Scale(s), Outcome::Miss) if s.notes.iter().any(|n| n.note.is_none()) => Focus::Pattern,
         (Detail::Melody(m), Outcome::Miss) if m.kept() < m.expected() || !m.contour_ok() => Focus::Pattern,
+        (Detail::Drone(d), Outcome::Miss) if d.melody.kept() < d.melody.expected() => Focus::Pattern,
         (Detail::Melody(m), Outcome::Miss) => match m.interval_error_cents() {
             Some(e) if e < 0.0 => Focus::PitchLow,
             Some(_) => Focus::PitchHigh,
