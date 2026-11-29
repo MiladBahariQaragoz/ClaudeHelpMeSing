@@ -1,12 +1,21 @@
 //! Webcam capture and face metrics (mouth opening, tension) for Vocal Coach.
+//!
+//! Features: `camera` (capture) and `face` (tracking, needs ONNX Runtime); both on by default.
+//! Without them only [`models`] remains: the model list and checksum checks, for `vcoach`.
 
+#[cfg(feature = "camera")]
 pub mod camera;
+#[cfg(feature = "face")]
 pub mod face;
 pub mod models;
+#[cfg(feature = "face")]
 pub mod vision;
 
+#[cfg(feature = "camera")]
 pub use camera::{
     CameraFeed, CameraFrame, CameraHandle, CameraInfo, CameraStats, CameraStatus, list_cameras, select_camera,
 };
+#[cfg(feature = "face")]
 pub use face::{Face, FaceError, FaceTracker, TrackTiming};
+#[cfg(feature = "face")]
 pub use vision::{FaceSample, FaceStats, FaceStatus, VisionFeed};
