@@ -93,6 +93,120 @@ impl Calibrator {
     }
 }
 
+/// Length of the hold after the neutral recording, seconds.
+pub const HOLD_S: f64 = 10.0;
+/// How far the smoothed measures may stray from neutral while holding the same relaxed face (in
+/// 90% of frames): mouth opening, brow raise, and the largest head angle in degrees.
+pub const HOLD_LIMITS: HoldValues = HoldValues { mouth: 0.02, brows: 0.05, head_deg: 3.0 };
+
+/// One value per measure the hold checks.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HoldValues {
+    pub mouth: f32,
+    pub brows: f32,
+    pub head_deg: f32,
+}
+
+/// The neutral face check's second step: after recording, the singer keeps the same relaxed face
+/// for [`HOLD_S`], and the measures, smoothed as the app's meters are, should stay near zero.
+/// It shows whether the face measures are steady enough in this room and light.
+#[derive(Debug)]
+pub struct HoldCheck {
+    neutral: FaceMetrics,
+    start_ns: Option<u128>,
+    recent: std::collections::VecDeque<FaceMetrics>,
+    mouth: Vec<f32>,
+    brows: Vec<f32>,
+    head: Vec<f32>,
+    frames: usize,
+    /// The newest smoothed change from neutral.
+    pub latest: Option<HoldValues>,
+}
+
+/// The outcome of a [`HoldCheck`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HoldResult {
+    /// What 90% of the frames stayed within, ignoring the sign. `None`: no face frames.
+    pub within: Option<HoldValues>,
+    /// Share of frames without a face (0–1).
+    pub face_lost: f32,
+}
+
+impl HoldResult {
+    /// Each measure within its limit: mouth, brows, head.
+    pub fn passes(&self) -> [bool; 3] {
+        self.within.map_or([false; 3], |w| {
+            [w.mouth <= HOLD_LIMITS.mouth, w.brows <= HOLD_LIMITS.brows, w.head_deg <= HOLD_LIMITS.head_deg]
+        })
+    }
+
+    pub fn passed(&self) -> bool {
+        self.passes().iter().all(|&p| p)
+    }
+}
+
+impl HoldCheck {
+    pub fn new(neutral: FaceMetrics) -> Self {
+        Self {
+            neutral,
+            start_ns: None,
+            recent: Default::default(),
+            mouth: Vec::new(),
+            brows: Vec::new(),
+            head: Vec::new(),
+            frames: 0,
+            latest: None,
+        }
+    }
+
+    /// Seconds held so far, by capture time.
+    pub fn elapsed_s(&self, latest_ns: u128) -> f64 {
+        self.start_ns.map_or(0.0, |s| latest_ns.saturating_sub(s) as f64 / 1e9)
+    }
+
+    /// Adds a sample; returns the result once [`HOLD_S`] of frames are in.
+    pub fn push(&mut self, sample: &FaceSample) -> Option<HoldResult> {
+        let start = *self.start_ns.get_or_insert(sample.ns);
+        self.frames += 1;
+        if let Some(f) = &sample.face {
+            self.recent.push_back(FaceMetrics::from_face(f));
+            while self.recent.len() > crate::metrics::SMOOTH_FRAMES_SLOW {
+                self.recent.pop_front();
+            }
+            if let Some(m) = FaceMetrics::smoothed(self.recent.make_contiguous()) {
+                let d = m.minus(&self.neutral);
+                let v = HoldValues {
+                    mouth: d.mouth_open,
+                    brows: d.brow_raise,
+                    head_deg: [d.head_yaw_deg, d.head_pitch_deg, d.head_roll_deg]
+                        .into_iter()
+                        .max_by(|a, b| a.abs().total_cmp(&b.abs()))
+                        .unwrap_or(0.0),
+                };
+                self.mouth.push(v.mouth);
+                self.brows.push(v.brows);
+                self.head.push(v.head_deg);
+                self.latest = Some(v);
+            }
+        }
+        (sample.ns.saturating_sub(start) as f64 / 1e9 >= HOLD_S).then(|| self.result())
+    }
+
+    fn result(&self) -> HoldResult {
+        let p90 = |v: &[f32]| {
+            let mut a: Vec<f32> = v.iter().map(|x| x.abs()).collect();
+            a.sort_by(f32::total_cmp);
+            a.get((a.len() * 9 / 10).min(a.len().saturating_sub(1))).copied()
+        };
+        let within = match (p90(&self.mouth), p90(&self.brows), p90(&self.head)) {
+            (Some(mouth), Some(brows), Some(head_deg)) => Some(HoldValues { mouth, brows, head_deg }),
+            _ => None,
+        };
+        let lost = self.frames - self.mouth.len().min(self.frames);
+        HoldResult { within, face_lost: lost as f32 / self.frames.max(1) as f32 }
+    }
+}
+
 /// Something about the picture that spoils the face measures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FramingIssue {
@@ -140,6 +254,18 @@ fn luma(frame: &CameraFrame, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
     sum / n.max(1) as f32
 }
 
+/// The box around a face's landmarks, `[x0, y0, x1, y1]` in image pixels.
+pub fn face_box(face: &Face) -> [f32; 4] {
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for p in &face.landmarks {
+        x0 = x0.min(p[0]);
+        y0 = y0.min(p[1]);
+        x1 = x1.max(p[0]);
+        y1 = y1.max(p[1]);
+    }
+    [x0, y0, x1, y1]
+}
+
 /// Checks lighting and framing; the most important issue first. Empty: all good.
 pub fn check_framing(frame: &CameraFrame, face: Option<&Face>) -> Vec<FramingIssue> {
     let (w, h) = (frame.width as f32, frame.height as f32);
@@ -152,13 +278,7 @@ pub fn check_framing(frame: &CameraFrame, face: Option<&Face>) -> Vec<FramingIss
             vec![FramingIssue::NoFace]
         };
     };
-    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
-    for p in &face.landmarks {
-        x0 = x0.min(p[0]);
-        y0 = y0.min(p[1]);
-        x1 = x1.max(p[0]);
-        y1 = y1.max(p[1]);
-    }
+    let [x0, y0, x1, y1] = face_box(face);
     let mut issues = Vec::new();
     let face_luma = luma(frame, x0, y0, x1, y1);
     if face_luma < 55.0 {
@@ -299,5 +419,39 @@ mod tests {
             check_framing(&frame(140, 120, (100, 0, 540, 470)), Some(&big)),
             vec![FramingIssue::TooClose]
         );
+    }
+
+    #[test]
+    fn the_hold_passes_a_steady_face_and_fails_raised_brows() {
+        let neutral = FaceMetrics::from_face(&face_in(220.0, 120.0, 420.0, 380.0, 0.02));
+        let run = |brows: fn(u32) -> f32| {
+            let mut h = HoldCheck::new(neutral);
+            for i in 0..400u32 {
+                let mut f = face_in(220.0, 120.0, 420.0, 380.0, 0.02);
+                // Brow raise is the mean of three blendshapes (inner, outer left, outer right).
+                for name in ["browInnerUp", "browOuterUpLeft", "browOuterUpRight"] {
+                    let k = crate::face::BLENDSHAPE_NAMES.iter().position(|n| *n == name).unwrap();
+                    f.blendshapes[k] = brows(i);
+                }
+                if let Some(r) = h.push(&sample(u128::from(i) * 33_333_333, Some(f))) {
+                    return r;
+                }
+            }
+            panic!("the hold never ended");
+        };
+        // Frame-to-frame jitter of ±0.1 every few frames is smoothed away.
+        let steady = run(|i| if i % 5 == 0 { 0.1 } else { 0.0 });
+        assert!(steady.passed(), "{steady:?}");
+        assert_eq!(steady.face_lost, 0.0);
+        // Brows raised for the second half: fails on brows only.
+        let raised = run(|i| if i > 150 { 0.3 } else { 0.0 });
+        assert_eq!(raised.passes(), [true, false, true], "{raised:?}");
+
+        // No face at all: nothing to judge.
+        let mut h = HoldCheck::new(neutral);
+        let r = (0..400u32).find_map(|i| h.push(&sample(u128::from(i) * 33_333_333, None))).unwrap();
+        assert_eq!(r.within, None);
+        assert_eq!(r.face_lost, 1.0);
+        assert!(!r.passed());
     }
 }

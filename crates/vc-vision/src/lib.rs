@@ -16,7 +16,10 @@ pub mod models;
 pub mod vision;
 
 #[cfg(feature = "face")]
-pub use calibration::{CalibrationError, Calibrator, FramingIssue, NEUTRAL_S, check_framing};
+pub use calibration::{
+    CalibrationError, Calibrator, FramingIssue, HOLD_LIMITS, HOLD_S, HoldCheck, HoldResult, HoldValues,
+    NEUTRAL_S, check_framing, face_box,
+};
 #[cfg(feature = "camera")]
 pub use camera::{
     CameraFeed, CameraFrame, CameraHandle, CameraInfo, CameraStats, CameraStatus, list_cameras, select_camera,

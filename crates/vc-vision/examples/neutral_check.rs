@@ -7,17 +7,17 @@
 //! cargo run --release -p vc-vision --example neutral_check
 //! ```
 //! Passes when, holding the same relaxed face after the recording, the changes stay near zero
-//! (90% of frames, smoothed as the app's meters are: mouth within ±0.02, brows within ±0.05, head
-//! within ±3°), and framing advice appears while the face is off to one side.
+//! (`vc_vision::HoldCheck`: 90% of frames, smoothed as the app's meters are, within ±0.02 for the
+//! mouth, ±0.05 for the brows and ±3° for the head), and "Move to the middle" appears while the
+//! face is off to one side. The app's camera check runs the same first two steps.
 
 use std::io::BufRead;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use vc_vision::metrics::SMOOTH_FRAMES_SLOW;
-use vc_vision::{Calibrator, CameraFeed, FaceMetrics, VisionFeed, check_framing};
+use vc_vision::{
+    Calibrator, CameraFeed, FramingIssue, HOLD_LIMITS, HOLD_S, HoldCheck, VisionFeed, check_framing,
+};
 
-/// How long the relaxed face is held after the recording.
-const HOLD_S: u64 = 10;
 /// How long the face is kept off to one side.
 const OFF_CENTER_S: u64 = 8;
 
@@ -38,16 +38,6 @@ fn countdown(vision: &VisionFeed, seconds: u64) {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-}
-
-/// The value that 90% of the samples stay within, ignoring the sign.
-fn p90_abs(values: &[f32]) -> Option<f32> {
-    let mut v: Vec<f32> = values.iter().map(|x| x.abs()).collect();
-    if v.is_empty() {
-        return None;
-    }
-    v.sort_by(f32::total_cmp);
-    Some(v[(v.len() * 9 / 10).min(v.len() - 1)])
 }
 
 fn verdict(ok: bool) -> &'static str {
@@ -109,43 +99,30 @@ fn main() {
         "\nStep 2 of 3: keep the same relaxed face for {HOLD_S} s. The changes from neutral \
          should stay near zero:"
     );
-    let (mut mouth, mut brows, mut head) = (Vec::new(), Vec::new(), Vec::new());
-    let mut no_face = 0usize;
-    // The newest frames, smoothed the way the app's meters are (brows over about half a second).
-    let mut recent: std::collections::VecDeque<FaceMetrics> = std::collections::VecDeque::new();
+    let mut hold = HoldCheck::new(neutral);
     let start = Instant::now();
     let mut next = Duration::from_secs(1);
-    let mut last: Option<FaceMetrics> = None;
-    while start.elapsed() < Duration::from_secs(HOLD_S) {
+    let result = 'hold: loop {
         for s in vision.samples() {
-            match s.face {
-                Some(f) => {
-                    recent.push_back(FaceMetrics::from_face(&f));
-                    while recent.len() > SMOOTH_FRAMES_SLOW {
-                        recent.pop_front();
-                    }
-                    let Some(m) = FaceMetrics::smoothed(recent.make_contiguous()) else { continue };
-                    let d = m.minus(&neutral);
-                    mouth.push(d.mouth_open);
-                    brows.push(d.brow_raise);
-                    head.push(d.head_yaw_deg.abs().max(d.head_pitch_deg.abs()).max(d.head_roll_deg.abs()));
-                    last = Some(d);
-                }
-                None => no_face += 1,
+            if let Some(r) = hold.push(&s) {
+                break 'hold r;
             }
         }
         if start.elapsed() >= next {
             next += Duration::from_secs(1);
-            match last {
-                Some(d) => println!(
-                    "  mouth {:+.3}  brows {:+.3}  yaw {:+.1}°  pitch {:+.1}°  roll {:+.1}°",
-                    d.mouth_open, d.brow_raise, d.head_yaw_deg, d.head_pitch_deg, d.head_roll_deg
-                ),
+            match hold.latest {
+                Some(v) => {
+                    println!("  mouth {:+.3}  brows {:+.3}  head {:+.1}°", v.mouth, v.brows, v.head_deg)
+                }
                 None => println!("  no face"),
             }
         }
+        if start.elapsed() > Duration::from_secs_f64(HOLD_S + 5.0) {
+            println!("No camera frames.");
+            return;
+        }
         std::thread::sleep(Duration::from_millis(10));
-    }
+    };
 
     wait_for_enter(
         &vision,
@@ -177,23 +154,39 @@ fn main() {
     }
 
     println!("\nResult");
-    let line = |name: &str, p: Option<f32>, limit: f32, unit: &str| match p {
-        Some(p) => println!(
-            "  {}  {name:<6} 90% of frames within ±{p:.3}{unit} (limit ±{limit}{unit})",
-            verdict(p <= limit)
-        ),
-        None => println!("  FAIL  {name:<6} no face frames"),
-    };
-    line("mouth", p90_abs(&mouth), 0.02, "");
-    line("brows", p90_abs(&brows), 0.05, "");
-    line("head", p90_abs(&head), 3.0, "°");
-    let total = mouth.len() + no_face;
-    if total > 0 && no_face * 10 > total {
-        println!("  note   face lost in {no_face} of {total} frames while holding still");
+    let [mouth_ok, brows_ok, head_ok] = result.passes();
+    match result.within {
+        Some(w) => {
+            let l = HOLD_LIMITS;
+            println!(
+                "  {}  mouth  90% of frames within ±{:.3} (limit ±{})",
+                verdict(mouth_ok),
+                w.mouth,
+                l.mouth
+            );
+            println!(
+                "  {}  brows  90% of frames within ±{:.3} (limit ±{})",
+                verdict(brows_ok),
+                w.brows,
+                l.brows
+            );
+            println!(
+                "  {}  head   90% of frames within ±{:.1}° (limit ±{}°)",
+                verdict(head_ok),
+                w.head_deg,
+                l.head_deg
+            );
+        }
+        None => println!("  FAIL  no face frames while holding still"),
     }
+    if result.face_lost > 0.1 {
+        println!("  note   face lost in {:.0}% of frames while holding still", result.face_lost * 100.0);
+    }
+    let off_center = advice_seen.contains(&FramingIssue::OffCenter.advice());
     println!(
-        "  {}  framing advice off to one side: {}",
-        verdict(!advice_seen.is_empty()),
+        "  {}  \"{}\" off to one side (other advice: {})",
+        verdict(off_center),
+        FramingIssue::OffCenter.advice(),
         if advice_seen.is_empty() { "none".to_string() } else { advice_seen.join(" ") }
     );
 }
