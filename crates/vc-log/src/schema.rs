@@ -137,7 +137,7 @@ pub struct Cue {
 }
 
 /// The numbers a coach reads first.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TakeMetrics {
     /// "hit", "miss", "no-steady-note" or "silent".
     pub outcome: String,
@@ -185,6 +185,31 @@ pub struct TakeMetrics {
     /// Siren takes: register flips and cut-outs found.
     #[serde(default)]
     pub breaks: Option<u32>,
+    /// Voice measures of the take (phase 2, from its audio; absent in older takes until
+    /// `vcoach analyze` fills them): medians over the sung frames. See [`VoiceRecord`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpps_db: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spr_db: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub h1_h2_db: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub f1_hz: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub f2_hz: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vtl_cm: Option<f64>,
+    /// Vibrato of the longest held note (absent: no note long enough, or a straight tone).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vibrato_rate_hz: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vibrato_extent_cents: Option<f64>,
+    /// Onset of the first held note: rise time, ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onset_rise_ms: Option<f64>,
+    /// Loudness trend over the longest held note, dB per second.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loudness_slope_db_per_s: Option<f64>,
 }
 
 /// Per-take ratings by the singer, each 0–10 or `null` when skipped.
@@ -237,6 +262,88 @@ pub struct TakeDetail {
     /// earlier in the session), "raw" (none was recorded yet), or `null` (no face data).
     #[serde(default)]
     pub face_baseline: Option<String>,
+    /// Voice measures from the take's audio (phase 2). Absent in older takes until `vcoach analyze`
+    /// fills it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<VoiceRecord>,
+}
+
+/// Version of the voice analysis that filled a [`VoiceRecord`]; raised when the measures change,
+/// so `vcoach analyze` knows what to redo.
+pub const VOICE_ANALYSIS_VERSION: u32 = 1;
+
+/// Median and 10th/90th percentiles of a measure over frames.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Spread {
+    pub median: f64,
+    pub p10: f64,
+    pub p90: f64,
+}
+
+/// Voice measures of one take, from its audio (`docs/schema/v1.md`, "voice").
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VoiceRecord {
+    pub analysis_version: u32,
+    /// Voiced 10 ms frames in the scored window.
+    pub voiced_frames: u32,
+    /// Over every voiced frame of the scored window.
+    pub cpps_db: Option<Spread>,
+    /// Over the held parts of notes (not glides).
+    pub spr_db: Option<Spread>,
+    pub h1_h2_db: Option<Spread>,
+    /// Over the held parts of notes sung at 350 Hz or lower.
+    pub f1_hz: Option<Spread>,
+    pub f2_hz: Option<Spread>,
+    pub f3_hz: Option<Spread>,
+    pub vtl_cm: Option<Spread>,
+    /// One entry per held note of the take, in order.
+    pub notes: Vec<NoteVoice>,
+}
+
+/// Voice measures of one held note.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NoteVoice {
+    /// The note's held part, seconds on the session clock (as in `notes`).
+    pub start_s: f64,
+    pub end_s: f64,
+    pub cpps_db: Option<f64>,
+    pub spr_db: Option<f64>,
+    pub h1_h2_db: Option<f64>,
+    pub f1_hz: Option<f64>,
+    pub f2_hz: Option<f64>,
+    pub vtl_cm: Option<f64>,
+    /// `null` when the note is under 0.6 s; `"straight"` or `"vibrato"` otherwise.
+    pub tone: Option<String>,
+    pub vibrato: Option<VibratoRecord>,
+    pub onset: Option<OnsetRecord>,
+    pub loudness: Option<LoudnessRecord>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VibratoRecord {
+    pub rate_hz: f64,
+    /// Half the peak-to-peak swing.
+    pub extent_cents: f64,
+    /// 0–1: how periodic the swing is.
+    pub regularity: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OnsetRecord {
+    /// "hard", "balanced" or "breathy".
+    pub kind: String,
+    /// Loudness rise from 10% to 90%, ms.
+    pub rise_ms: f64,
+    /// Sound before the pitch started, ms.
+    pub unvoiced_lead_ms: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LoudnessRecord {
+    pub median_dbfs: f64,
+    /// Standard deviation around the straight-line trend, dB.
+    pub wobble_db: f64,
+    pub slope_db_per_s: f64,
 }
 
 /// Stage boundaries, seconds on the session clock.

@@ -77,7 +77,12 @@
         "notes_hit": null,
         "range_low_midi": null,
         "range_high_midi": null,
-        "breaks": null
+        "breaks": null,
+        "cpps_db": 13.4,
+        "f1_hz": 211.0,
+        "f2_hz": 231.0,
+        "vtl_cm": 25.6,
+        "loudness_slope_db_per_s": 0.01
       },
       "plan_block": null,
       "ratings": null

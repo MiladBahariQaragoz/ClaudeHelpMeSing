@@ -109,7 +109,7 @@ impl VocalCoachApp {
                 model_save: None,
             }
         });
-        let audio = log.as_ref().and_then(|l| l.writer.audio_sink());
+        let audio = log.as_ref().map(|l| l.writer.audio_sink());
         Self {
             engine: Engine::start(cc.egui_ctx.clone(), opts, audio),
             phase: Phase::Starting,

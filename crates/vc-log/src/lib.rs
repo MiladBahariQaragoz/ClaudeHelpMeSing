@@ -22,6 +22,7 @@ pub mod paths;
 pub mod saved_neutral;
 pub mod schema;
 pub mod self_model;
+pub mod voice;
 pub mod writer;
 
 pub use index::{Index, RebuildReport};

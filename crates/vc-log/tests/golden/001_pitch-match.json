@@ -74,5 +74,56 @@
     "text": "Send the note to the far wall of the room, as if someone there should hear it clearly."
   },
   "tolerance_changed_to": null,
-  "face_baseline": "neutral"
+  "face_baseline": "neutral",
+  "voice": {
+    "analysis_version": 1,
+    "voiced_frames": 2,
+    "cpps_db": {
+      "median": 13.4,
+      "p10": 13.0,
+      "p90": 13.4
+    },
+    "spr_db": null,
+    "h1_h2_db": null,
+    "f1_hz": {
+      "median": 211.0,
+      "p10": 211.0,
+      "p90": 211.0
+    },
+    "f2_hz": {
+      "median": 231.0,
+      "p10": 231.0,
+      "p90": 231.0
+    },
+    "f3_hz": {
+      "median": 2212.0,
+      "p10": 2212.0,
+      "p90": 2212.0
+    },
+    "vtl_cm": {
+      "median": 25.6,
+      "p10": 25.6,
+      "p90": 25.6
+    },
+    "notes": [
+      {
+        "start_s": 5.17,
+        "end_s": 6.4,
+        "cpps_db": 13.0,
+        "spr_db": null,
+        "h1_h2_db": null,
+        "f1_hz": 211.0,
+        "f2_hz": 231.0,
+        "vtl_cm": 25.6,
+        "tone": null,
+        "vibrato": null,
+        "onset": null,
+        "loudness": {
+          "median_dbfs": -15.1,
+          "wobble_db": 0.21,
+          "slope_db_per_s": 0.01
+        }
+      }
+    ]
+  }
 }

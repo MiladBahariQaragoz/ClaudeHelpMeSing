@@ -5440,6 +5440,7 @@ dependencies = [
  "serde",
  "serde_json",
  "vc-core",
+ "vc-dsp",
 ]
 
 [[package]]

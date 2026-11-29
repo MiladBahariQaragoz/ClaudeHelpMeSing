@@ -71,6 +71,7 @@ pub fn take(index: u32) -> TakeRecord {
             range_low_midi: None,
             range_high_midi: None,
             breaks: None,
+            ..TakeMetrics::default()
         },
         plan_block: None,
         ratings: None,
@@ -107,6 +108,7 @@ pub fn take(index: u32) -> TakeRecord {
         pattern_notes: Vec::new(),
         siren: None,
         face_baseline: Some("neutral".into()),
+        voice: None,
     };
     let frames = vec![
         FrameRow {

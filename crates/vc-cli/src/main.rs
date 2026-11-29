@@ -24,6 +24,9 @@ commands:
                   summary of the recent sessions (span: 7d, 2w, 36h, or a date 2026-12-01)
   session show <id> [--json]
                   one session take by take (id, folder name, or the start of either)
+  analyze [session…] [--force]
+                  fill in the voice measures of takes saved with audio (default: every session;
+                  --force redoes takes that already have them)
   plan validate [file]
                   check a plan (default: the installed plan/current.json)
   plan install <file>
@@ -39,6 +42,7 @@ fn main() -> ExitCode {
     match args.as_slice() {
         ["digest", rest @ ..] => digest_cmd(rest),
         ["session", "show", key, rest @ ..] => session_cmd(key, rest),
+        ["analyze", rest @ ..] => analyze_cmd(rest),
         ["plan", "validate"] => plan_cmd::validate(None),
         ["plan", "validate", file] => plan_cmd::validate(Some(file)),
         ["plan", "install", file] => plan_cmd::install(file),
@@ -103,6 +107,58 @@ fn digest_cmd(args: &[&str]) -> ExitCode {
         out!("{}", digest::render(&d).trim_end());
     }
     ExitCode::SUCCESS
+}
+
+fn analyze_cmd(args: &[&str]) -> ExitCode {
+    let force = args.contains(&"--force");
+    let keys: Vec<&str> = args.iter().copied().filter(|a| *a != "--force").collect();
+    if keys.iter().any(|k| k.starts_with("--")) {
+        return usage();
+    }
+    let Some(root) = data_dir() else { return ExitCode::FAILURE };
+    let (sessions, _) = digest::load_sessions(&root);
+    let chosen: Vec<&digest::Loaded> = if keys.is_empty() {
+        sessions.iter().collect()
+    } else {
+        let mut v = Vec::new();
+        for k in keys {
+            match digest::find_session(&sessions, k) {
+                Ok(s) => v.push(s),
+                Err(e) => {
+                    eprintln!("vcoach: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        v
+    };
+    if chosen.is_empty() {
+        out!("No sessions yet.");
+        return ExitCode::SUCCESS;
+    }
+    let mut ok = true;
+    for s in chosen {
+        match vc_log::voice::analyze_session(&root, &s.folder, force) {
+            Ok(r) => {
+                out!(
+                    "{}: {} analyzed, {} already done, {} without audio",
+                    s.folder,
+                    r.analyzed,
+                    r.up_to_date,
+                    r.without_audio
+                );
+                for (file, why) in r.failed {
+                    ok = false;
+                    out!("  could not analyze {file}: {why}");
+                }
+            }
+            Err(e) => {
+                ok = false;
+                eprintln!("vcoach: {}: {e}", s.folder);
+            }
+        }
+    }
+    if ok { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 fn session_cmd(key: &str, args: &[&str]) -> ExitCode {
