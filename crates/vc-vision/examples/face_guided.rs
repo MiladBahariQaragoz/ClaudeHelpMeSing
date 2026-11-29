@@ -98,7 +98,10 @@ fn main() {
     let mouth = ["relaxed", "small-ah", "medium-ah", "wide-ah"].map(|n| get(n).mouth_open);
     let monotonic = mouth.windows(2).all(|w| w[1] > w[0]);
     let brows = change(relaxed.brow_raise.max(0.01), get("brows-up").brow_raise);
-    let squint = change(relaxed.eye_open, get("squint").eye_open);
+    let eye = change(relaxed.eye_open, get("squint").eye_open);
+    // The squint meter uses the blendshape; the landmark eye opening is shown for reference (it fell
+    // only 23% on a clear squint in the user's run, 2026-11-29, while the blendshape rose 157%).
+    let squint = change(relaxed.squint.max(0.01), get("squint").squint);
     println!("\nSummary");
     println!(
         "  mouth opening relaxed → small → medium → wide: {:.3} → {:.3} → {:.3} → {:.3}  {}",
@@ -115,12 +118,12 @@ fn main() {
         if brows >= 30.0 { "PASS" } else { "FAIL" }
     );
     println!(
-        "  eye opening relaxed {:.3} → squint {:.3} ({squint:+.0}%), squint blendshape {:.2} → {:.2}  {}",
-        relaxed.eye_open,
-        get("squint").eye_open,
+        "  squint blendshape relaxed {:.2} → squint {:.2} ({squint:+.0}%)  {}   (eye opening {:.3} → {:.3}, {eye:+.0}%)",
         relaxed.squint,
         get("squint").squint,
-        if squint <= -30.0 { "PASS" } else { "FAIL" }
+        if squint >= 30.0 { "PASS" } else { "FAIL" },
+        relaxed.eye_open,
+        get("squint").eye_open,
     );
     println!(
         "  smile (lip-corner pull) {:.2} → {:.2};  chin lift: head pitch {:+.0}° → {:+.0}°",

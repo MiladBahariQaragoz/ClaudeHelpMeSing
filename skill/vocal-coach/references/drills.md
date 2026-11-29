@@ -55,7 +55,7 @@ worse.
 - Without a `cue`, the block uses the app's own after-take tips (type `result`): how the take went,
   plus one thing to change.
 - With a `cue`, that cue is in effect for every take of the block. The singer sees it before each
-  take and rates how much it helped (`cue_clicked`).
+  take and, when take ratings are on, rates how much it helped (`cue_clicked`).
 - `{"type": "self-model"}` works in `pitch-match` blocks only. The app plays the singer's own saved
   model takes (good earlier takes) as targets, and falls back to piano tones while there are none.
   The singer saves a model from a good take's result card.

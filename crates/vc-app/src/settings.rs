@@ -20,6 +20,9 @@ pub struct Settings {
     /// showing that advice. A face too dark to measure is still reported.
     #[serde(default)]
     pub backlight_ok: bool,
+    /// Ask "How did it feel?" (effort, ease, tip helped) on every result card. Off by default.
+    #[serde(default)]
+    pub rate_takes: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -42,7 +45,13 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { mic_volume: BTreeMap::new(), record_audio: true, pitch_match: None, backlight_ok: false }
+        Self {
+            mic_volume: BTreeMap::new(),
+            record_audio: true,
+            pitch_match: None,
+            backlight_ok: false,
+            rate_takes: false,
+        }
     }
 }
 

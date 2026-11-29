@@ -60,7 +60,9 @@ The correlations need a moving pitch (sirens and scales). On a single held note 
 
 ## Ratings (the singer's own)
 
-After a take the singer can rate it from 0 to 10. Ratings are optional.
+After a take the singer can rate it from 0 to 10. The rating rows are off by default
+(`rate_takes = true` in the app's `settings.toml` turns them on), so most takes have no ratings.
+When they are missing, ask the singer in the conversation how the session felt instead.
 
 - `effort`: how hard it felt (0 = no effort, 10 = maximum).
 - `ease`: how free it felt (0 = stuck, 10 = effortless).
@@ -89,6 +91,9 @@ that kind of cue.
 4. **Compare like with like**: the same drill, a similar range, and the same feedback level. Blind
    takes score worse than seen ones at first; that is expected.
 5. **Face values** depend on light, distance and camera angle. Use them as trends within a session
-   and across similar setups.
+   and across similar setups. The face model's expression values also leak into each other: a smile
+   raises the brow value, a squint raises the smile value, and a wide-open "ah" raises the brows a
+   little. Before calling out brow tension, check that the mouth or smile did not move at the same
+   time.
 6. **In-session scores flatter.** A retention ("cold") block at the start of a later session shows what
    was actually learned.
