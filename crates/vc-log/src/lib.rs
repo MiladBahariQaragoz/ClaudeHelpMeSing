@@ -18,6 +18,7 @@
 pub mod bands;
 pub mod digest;
 pub mod flac;
+pub mod gain;
 pub mod index;
 pub mod map;
 pub mod paths;

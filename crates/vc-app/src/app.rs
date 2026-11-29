@@ -347,9 +347,27 @@ impl VocalCoachApp {
                 reported_latency_ms: round(p.stats().latest_latency_us as f64 / 1000.0, 1),
                 measured_latency_ms: None,
             });
+            // Echo cancelling, noise suppression or auto gain on the mic change level and tone.
+            let processing = self.engine.input().map_or_else(Vec::new, |i| {
+                let props = vc_audio::processing::source_properties(&i.node_name);
+                vc_audio::processing::detect(&i.node_name, &i.description, &props)
+            });
+            if !processing.is_empty() {
+                let what: Vec<&str> = processing.iter().map(|p| p.label()).collect();
+                self.level_note = Some(LevelNote {
+                    text: format!(
+                        "This mic input runs through {} before the app hears it, which changes loudness and tone. For accurate measures, pick the raw microphone (--mic) or turn that filter off.",
+                        what.join(" and ")
+                    ),
+                    colors: theme::NEAR,
+                    expires: None,
+                });
+            }
+            let processing: Vec<String> = processing.iter().map(|p| p.as_str().to_string()).collect();
             log.writer.update(move |s| {
                 s.devices.input = input;
                 s.devices.output = output;
+                s.setup.input_processing = (!processing.is_empty()).then_some(processing);
             });
         }
         for o in output {
