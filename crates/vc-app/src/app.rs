@@ -796,6 +796,12 @@ impl eframe::App for VocalCoachApp {
                     self.face_setup.check_view(ui);
                     return;
                 }
+                if self.ear.is_open() && self.phase == Phase::Listening {
+                    // The mic hears the check's tones, so the pitch lane would show which one was
+                    // higher and give the answer away. Hide it until the check is closed.
+                    ear_lane_hidden(ui);
+                    return;
+                }
                 self.lane.show(ui, &self.history, self.now, &self.drill.overlay());
             });
         if let Some(c) = command {
@@ -894,6 +900,23 @@ fn banner(ui: &mut egui::Ui, text: &str, (fg, bg): Colors) {
     egui::Frame::new().fill(bg).corner_radius(theme::RADIUS).inner_margin(14).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(egui::RichText::new(text).color(fg));
+    });
+}
+
+/// What the central area shows during the ear check, in place of the pitch lane.
+fn ear_lane_hidden(ui: &mut egui::Ui) {
+    ui.add_space(ui.available_height() * 0.4);
+    ui.vertical_centered(|ui| {
+        ui.label(
+            egui::RichText::new("Listen with your ears only").font(theme::font(22.0)).color(theme::TEXT),
+        );
+        ui.add_space(6.0);
+        ui.label(
+            egui::RichText::new(
+                "The pitch line is hidden during the ear check, because the mic hears the tones too.",
+            )
+            .color(theme::MUTED),
+        );
     });
 }
 
