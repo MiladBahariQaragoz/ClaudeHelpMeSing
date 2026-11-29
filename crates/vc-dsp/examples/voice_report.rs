@@ -7,9 +7,10 @@
 //! cargo run --release -p vc-dsp --example voice_report -- --voiced a.wav   # one line per voiced stretch
 //! ```
 
+use vc_dsp::notes::points_from_frames;
 use vc_dsp::pitch::PitchTracker;
 use vc_dsp::pitch::mpm::{Mpm, MpmConfig};
-use vc_dsp::voice::cpps;
+use vc_dsp::voice::{cpps, formant_track, vocal_tract_length_cm};
 
 /// Shortest voiced stretch reported with `--voiced`, seconds.
 const MIN_STRETCH_S: f64 = 0.4;
@@ -45,12 +46,32 @@ fn voiced_stretches(x: &[f32], sr: u32) -> Vec<(f64, f64)> {
     out
 }
 
+fn median(mut v: Vec<f32>) -> Option<f32> {
+    v.sort_by(f32::total_cmp);
+    v.get(v.len() / 2).copied()
+}
+
+fn json(v: Option<f32>) -> String {
+    v.map_or("null".into(), |v| format!("{v:.2}"))
+}
+
 fn report(path: &str, x: &[f32], sr: u32, from: f64, to: f64) {
     let s = |t: f64| ((t * f64::from(sr)) as usize).min(x.len());
-    let c = cpps(&x[s(from)..s(to)], sr, 60.0, 330.0);
+    let seg = &x[s(from)..s(to)];
+    let c = cpps(seg, sr, 60.0, 330.0);
+    let mut mpm = Mpm::new(MpmConfig { sample_rate: sr, hop: sr as usize / 100, ..MpmConfig::default() });
+    let mut frames = Vec::new();
+    mpm.push(seg, &mut frames);
+    let f = formant_track(seg, sr, &points_from_frames(&frames, sr));
+    let fk = |k: usize| median(f.iter().filter_map(|x| [x.f1, x.f2, x.f3][k]).collect());
+    let vtl = median(f.iter().filter_map(|x| x.all()).map(vocal_tract_length_cm).collect());
     println!(
-        "{{\"file\": {path:?}, \"from\": {from:.3}, \"to\": {to:.3}, \"cpps\": {}}}",
-        c.map_or("null".into(), |v| format!("{v:.2}"))
+        "{{\"file\": {path:?}, \"from\": {from:.3}, \"to\": {to:.3}, \"cpps\": {}, \"f1\": {}, \"f2\": {}, \"f3\": {}, \"vtl_cm\": {}}}",
+        json(c),
+        json(fk(0)),
+        json(fk(1)),
+        json(fk(2)),
+        json(vtl)
     );
 }
 
