@@ -62,6 +62,30 @@ pub fn load_sessions(root: &Path) -> (Vec<Loaded>, Vec<(PathBuf, String)>) {
     (found, skipped)
 }
 
+/// How many recent siren takes set the battery's range.
+pub const RANGE_TAKES: usize = 6;
+
+/// The singer's usual range (MIDI): the medians of the lowest and highest notes in the last
+/// `last` siren takes. Medians, so one cracked top note or growled bottom does not move it.
+pub fn siren_range(sessions: &[Loaded], last: usize) -> Option<(f64, f64)> {
+    let takes: Vec<(f64, f64)> = sessions
+        .iter()
+        .flat_map(|l| &l.session.takes)
+        .filter(|t| t.drill_id == "siren")
+        .filter_map(|t| Some((t.summary.range_low_midi?, t.summary.range_high_midi?)))
+        .collect();
+    let recent = &takes[takes.len().saturating_sub(last)..];
+    if recent.is_empty() {
+        return None;
+    }
+    let median = |mut v: Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        let n = v.len();
+        if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 }
+    };
+    Some((median(recent.iter().map(|r| r.0).collect()), median(recent.iter().map(|r| r.1).collect())))
+}
+
 /// The session whose id or folder name is `key`, or starts with it (when only one does).
 pub fn find_session<'a>(sessions: &'a [Loaded], key: &str) -> Result<&'a Loaded, String> {
     if let Some(s) = sessions.iter().find(|s| s.session.session_id == key || s.folder == key) {

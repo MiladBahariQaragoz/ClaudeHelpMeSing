@@ -3,6 +3,7 @@
 //! No audio, camera or GUI dependencies: drills are driven by a clock value and pitch points, and
 //! tell the caller when to play a tone. That makes them testable with synthetic frames.
 
+pub mod battery;
 pub mod call_response;
 pub mod catalog;
 pub mod cue;

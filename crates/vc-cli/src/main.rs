@@ -32,6 +32,9 @@ commands:
   plan install <file>
                   check a plan and make it the current one (the old one goes to plan/history/)
   plan show       the installed plan
+  battery [--print]
+                  make the diagnostic battery today's plan, on notes from the recent sirens
+                  (--print: only print it)
   models fetch    download the face models (pinned files, SHA-256 checked)
   models status   check the face model files
   version         print the version";
@@ -47,6 +50,8 @@ fn main() -> ExitCode {
         ["plan", "validate", file] => plan_cmd::validate(Some(file)),
         ["plan", "install", file] => plan_cmd::install(file),
         ["plan", "show"] => plan_cmd::show(),
+        ["battery"] => plan_cmd::battery(false),
+        ["battery", "--print"] => plan_cmd::battery(true),
         ["models", action @ ("fetch" | "status")] => models_cmd(action),
         ["version" | "--version"] => {
             out!("vcoach {}", env!("CARGO_PKG_VERSION"));

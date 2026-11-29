@@ -33,6 +33,24 @@ straining to beat them teaches the wrong thing.
 The defaults (A2–A3) suit a low voice. Set ranges from the digest (the siren `range` and the
 targets that were hit), not from voice-type charts.
 
+## The battery
+
+`vcoach battery` makes the diagnostic battery today's plan (`vcoach battery --print` only prints
+it). It runs every battery drill in a fixed order, on notes taken from the medians of the last six
+sirens' lowest and highest notes (A2–A3 before any siren), so its results compare across weeks:
+
+1. `siren` ×3 over the range (warm-up and range map)
+2. `max-sustain` ×2 on the comfortable note (about a third of the way up the range)
+3. `s-z` ×4 (s, z, s, z)
+4. `sustain` ×1 each: low (two semitones above the bottom), comfortable, high (two below the top)
+5. `vowel-ladder` ×2 and `messa-di-voce` ×2 on the comfortable note
+6. `five-note-scale` ×4 over the range
+
+All blocks use `after-take` feedback and no cue; it takes about 8–10 minutes. Suggest the battery
+about every two weeks, or when the user asks what to work on and there is no recent one. Plan ids
+start with `battery-`. Do not change its blocks: write your own plan for training, and use the
+battery only to measure.
+
 ## What a plan block can set
 
 ```json

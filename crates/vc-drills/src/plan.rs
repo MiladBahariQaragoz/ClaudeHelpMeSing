@@ -24,6 +24,8 @@ pub const TAKE_OVERHEAD_S: f32 = 8.0;
 
 /// Limits (also in the schema).
 pub const MAX_BLOCKS: usize = 12;
+/// Expected length of a battery turn that ends when the sound stops, seconds.
+const TYPICAL_HOLD_S: f32 = 15.0;
 pub const MAX_REPS: u64 = 50;
 /// Notes a plan may use (the app's range pickers): C2 to C6.
 pub const LOWEST: i32 = 36;
@@ -421,8 +423,10 @@ impl Block {
     pub fn describe(&self) -> String {
         let name = def::find(&self.drill_id).map_or(self.drill_id.clone(), |d| d.name);
         let p = &self.params;
-        let mut s =
-            format!("{name}: {} takes, {}–{}, feedback {}", p.reps, p.low, p.high, p.feedback.as_str());
+        let takes = if p.reps == 1 { "1 take".to_string() } else { format!("{} takes", p.reps) };
+        // One note (a sustain or swell) reads as the note, not as a range.
+        let notes = if p.low == p.high { p.low.to_string() } else { format!("{}–{}", p.low, p.high) };
+        let mut s = format!("{name}: {takes}, {notes}, feedback {}", p.feedback.as_str());
         if let Some(t) = p.tolerance_cents {
             s.push_str(&format!(", ±{t:.0} cents"));
         }
@@ -440,8 +444,11 @@ impl Plan {
         self.blocks
             .iter()
             .filter_map(|b| {
-                let t = def::find(&b.drill_id)?.timing;
-                Some(f64::from(t.listen_s + t.gap_s + t.sing_s + TAKE_OVERHEAD_S) * f64::from(b.params.reps))
+                let d = def::find(&b.drill_id)?;
+                let t = d.timing;
+                // Battery turns end when the sound stops; their long windows are a ceiling.
+                let sing = if d.kind.is_battery() { t.sing_s.min(TYPICAL_HOLD_S) } else { t.sing_s };
+                Some(f64::from(t.listen_s + t.gap_s + sing + TAKE_OVERHEAD_S) * f64::from(b.params.reps))
             })
             .sum::<f64>()
             / 60.0

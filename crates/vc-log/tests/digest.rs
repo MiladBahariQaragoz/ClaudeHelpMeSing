@@ -255,3 +255,16 @@ fn session_show_lists_every_take() {
     compare(&text, "session_show.txt");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn the_battery_range_is_the_median_of_the_recent_sirens() {
+    let root = common::temp_root("digest-siren-range");
+    assert_eq!(digest::siren_range(&digest::load_sessions(&root).0, digest::RANGE_TAKES), None);
+    week(&root);
+    let (sessions, _) = digest::load_sessions(&root);
+    let (low, high) = digest::siren_range(&sessions, digest::RANGE_TAKES).unwrap();
+    // Lows sit at 44.8–45.2; highs are 57+ when reached and 55.4 when not.
+    assert!((44.7..=45.3).contains(&low), "{low}");
+    assert!((55.3..=58.6).contains(&high), "{high}");
+    std::fs::remove_dir_all(root).unwrap();
+}
