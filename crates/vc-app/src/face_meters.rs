@@ -10,7 +10,7 @@ use vc_vision::FaceMetrics;
 /// Frames the meters are smoothed over (median; about 0.15 s at 30 fps).
 const SMOOTH_FRAMES: usize = 5;
 /// Panel width.
-pub const WIDTH: f32 = 176.0;
+pub const WIDTH: f32 = 256.0;
 
 struct Meter {
     label: &'static str,
@@ -63,7 +63,7 @@ pub fn show(ui: &mut egui::Ui, face: Option<&FaceMetrics>, calibrated: bool) {
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let painter = ui.painter_at(rect);
         let col_w = rect.width() / METERS.len() as f32;
-        let label_h = 38.0;
+        let label_h = 42.0;
         for (i, m) in METERS.iter().enumerate() {
             let x0 = rect.left() + col_w * i as f32;
             let bar = Rect::from_min_max(
@@ -103,7 +103,7 @@ pub fn show(ui: &mut egui::Ui, face: Option<&FaceMetrics>, calibrated: bool) {
                 theme::MUTED,
             );
             painter.text(
-                Pos2::new(cx, rect.bottom() - label_h + 21.0),
+                Pos2::new(cx, rect.bottom() - label_h + 24.0),
                 egui::Align2::CENTER_TOP,
                 text,
                 theme::mono(12.0),
@@ -144,6 +144,55 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// Screen rectangles of the texts drawn in one headless frame.
+    fn text_rects(output: &egui::FullOutput) -> Vec<(String, Rect)> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => {
+                    Some((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2())))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn meter_labels_and_values_do_not_overlap() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        // The panel keeps a 12 px right margin, so the card gets WIDTH - 12.
+        let input = || egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(WIDTH - 12.0, 700.0))),
+            ..Default::default()
+        };
+        // Widest values: negative, two decimals or degrees.
+        let face = FaceMetrics {
+            mouth_open: -0.55,
+            brow_raise: -0.18,
+            head_pitch_deg: -19.0,
+            squint: 0.55,
+            ..FaceMetrics::default()
+        };
+        let mut rects = Vec::new();
+        for _ in 0..3 {
+            let out = ctx.run_ui(input(), |ui| show(ui, Some(&face), true));
+            rects = text_rects(&out);
+            out.drop_without_applying_deltas();
+        }
+        let row: Vec<&(String, Rect)> = rects
+            .iter()
+            .filter(|(t, _)| METERS.iter().any(|m| m.label == t) || t.starts_with(['+', '-']))
+            .collect();
+        assert_eq!(row.len(), 2 * METERS.len(), "{rects:?}");
+        for (i, (a, ra)) in row.iter().enumerate() {
+            for (b, rb) in &row[i + 1..] {
+                assert!(!ra.intersects(*rb), "{a:?} {ra:?} overlaps {b:?} {rb:?}");
+            }
+        }
     }
 
     #[test]
