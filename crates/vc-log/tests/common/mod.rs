@@ -72,6 +72,7 @@ pub fn take(index: u32) -> TakeRecord {
             range_high_midi: None,
             breaks: None,
         },
+        plan_block: None,
         ratings: None,
     };
     let detail = TakeDetail {

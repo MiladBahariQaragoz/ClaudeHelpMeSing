@@ -114,6 +114,9 @@ pub struct TakeSummary {
     #[serde(default)]
     pub cue_in_effect: Option<Cue>,
     pub summary: TakeMetrics,
+    /// Block of the session's plan (`plan_id`) this take belonged to, from 1; `null` outside a plan.
+    #[serde(default)]
+    pub plan_block: Option<u32>,
     /// The singer's ratings; `null` when none were given.
     pub ratings: Option<Ratings>,
 }

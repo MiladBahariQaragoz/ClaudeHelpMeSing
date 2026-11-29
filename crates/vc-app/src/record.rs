@@ -242,6 +242,7 @@ pub fn take_record(
             range_high_midi: None,
             breaks: None,
         },
+        plan_block: t.plan_block,
         ratings: None,
     };
     let kind = |k: GlideKind| match k {
@@ -430,6 +431,7 @@ mod tests {
             result: result.unwrap(),
             cue: Some("cue".into()),
             cue_in_effect: None,
+            plan_block: None,
             tolerance_change: None,
             take_start_s: start,
             gap_s: take.gap_s(),
@@ -585,6 +587,7 @@ mod tests {
             result: result.unwrap(),
             cue: Some("cue".into()),
             cue_in_effect: None,
+            plan_block: Some(2),
             tolerance_change: None,
             take_start_s: 10.0,
             gap_s: take.gap_s(),
@@ -631,6 +634,7 @@ mod tests {
         let effect = d.cue_in_effect.as_ref().unwrap();
         assert_eq!((effect.kind.as_str(), effect.id.as_deref()), ("imagery", Some("pitch-imagery-stairs")));
         assert_eq!(log.session().takes[0].cue_in_effect.as_ref(), Some(effect));
+        assert_eq!(log.session().takes[0].plan_block, Some(2), "the plan block is logged per take");
         assert_eq!(d.cue.as_ref().unwrap().kind, "result", "the after-take sentence stays in `cue`");
         assert_eq!(d.pattern_notes.len(), 9);
         assert_eq!(d.pattern_notes[0].target.note, "C3");

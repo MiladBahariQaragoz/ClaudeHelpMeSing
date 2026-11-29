@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use vc_audio::Sound;
 use vc_core::Note;
+use vc_drills::plan::Plan;
 use vc_drills::{
     Catalog, CuePicker, CueType, Detail, Drill, DrillDef, DrillEvent, DrillKind, Feedback, Focus, Outcome,
     Params, Shape, Stage, TakeEvent, TakeResult, Task, Tone, cue, focus_of,
@@ -40,6 +41,8 @@ pub enum DrillOutput {
     Rated(Ratings),
     /// Save the most recent take's held note as a self-model.
     SaveModel(ModelRequest),
+    /// Today's plan started (its id goes into the session log).
+    PlanStarted(String),
 }
 
 /// What to save as a self-model: the held note's stable part, on the session clock.
@@ -100,6 +103,8 @@ pub struct FinishedTake {
     /// The cue the singer was trying during this take.
     pub cue_in_effect: Option<Cue>,
     pub tolerance_change: Option<f32>,
+    /// Block of today's plan the take belongs to (from 1), if a plan is running.
+    pub plan_block: Option<u32>,
     pub take_start_s: f64,
     pub gap_s: f64,
     pub sing_from_s: f64,
@@ -129,6 +134,21 @@ struct Running {
     next_cue: Option<Cue>,
     /// The singer's ratings of the take on screen.
     ratings: Ratings,
+    /// A plan block's cue: tried in every take, instead of picked ones.
+    fixed_cue: Option<Cue>,
+    /// Block of today's plan being run (from 1).
+    plan_block: Option<u32>,
+}
+
+/// Today's plan, as far as it has been run in this session.
+pub struct PlanRun {
+    pub plan: Plan,
+    /// The block running, or next to run.
+    pub block: usize,
+    /// Blocks finished this session.
+    pub done: Vec<bool>,
+    /// A block of it is on screen (not a free drill).
+    active: bool,
 }
 
 pub struct DrillView {
@@ -151,6 +171,7 @@ pub struct DrillView {
     /// Rendered reference sounds by (low or steady MIDI, top MIDI, length in ms).
     tones: HashMap<(i32, i32, u32), Sound>,
     output: Vec<DrillOutput>,
+    plan: Option<PlanRun>,
 }
 
 impl DrillView {
@@ -184,11 +205,49 @@ impl DrillView {
             cue_type: CueType::Result,
             tones: HashMap::new(),
             output: Vec::new(),
+            plan: None,
         }
     }
 
     pub fn is_open(&self) -> bool {
         !matches!(self.state, State::Closed)
+    }
+
+    /// Today's plan as run so far, if one was started this session.
+    pub fn plan_run(&self) -> Option<&PlanRun> {
+        self.plan.as_ref()
+    }
+
+    /// Runs today's plan from block `from` (0-based): no setup card; each block uses the plan's
+    /// parameters and cue.
+    pub fn start_plan(&mut self, plan: Plan, from: usize, now: f64, engine: &mut Engine) {
+        let same = self.plan.as_ref().is_some_and(|r| r.plan == plan);
+        if !same {
+            self.output.push(DrillOutput::PlanStarted(plan.plan_id.clone()));
+            let n = plan.blocks.len();
+            self.plan = Some(PlanRun { plan, block: 0, done: vec![false; n], active: false });
+        }
+        if let Some(r) = &mut self.plan {
+            r.block = from.min(r.plan.blocks.len().saturating_sub(1));
+        }
+        self.start_block(now, engine);
+    }
+
+    fn start_block(&mut self, now: f64, engine: &mut Engine) {
+        let Some(run) = &mut self.plan else { return };
+        run.active = true;
+        let b = run.plan.blocks[run.block].clone();
+        let index = run.block as u32 + 1;
+        let Some(def) = vc_drills::def::find(&b.drill_id) else { return };
+        self.def = def;
+        let self_model = b.cue.as_ref().is_some_and(|c| c.kind == CueType::SelfModel);
+        // Model takes set their own cue per take; without any, the block falls back to tones.
+        let fixed = b.cue.filter(|c| c.kind != CueType::SelfModel).map(|c| Cue {
+            kind: c.kind.as_str().into(),
+            id: c.id,
+            text: c.text,
+        });
+        self.start_with(b.params, self_model, fixed, Some(index), now, engine);
     }
 
     /// Opens the setup card of drill `id` (a built-in drill).
@@ -263,6 +322,7 @@ impl DrillView {
         self.start(now, engine);
     }
 
+    /// Starts the drill set up on the setup card.
     fn start(&mut self, now: f64, engine: &mut Engine) {
         let mut params = self.def.defaults;
         params.low = self.low;
@@ -274,15 +334,33 @@ impl DrillView {
             blind: self.feedback != Feedback::Live,
             feedback: Some(self.feedback.as_str().into()),
         });
+        if let Some(r) = &mut self.plan {
+            r.active = false;
+        }
+        self.start_with(params, self.use_models, None, None, now, engine);
+    }
+
+    fn start_with(
+        &mut self,
+        params: Params,
+        use_models: bool,
+        fixed_cue: Option<Cue>,
+        plan_block: Option<u32>,
+        now: f64,
+        engine: &mut Engine,
+    ) {
         let seed = (now * 1000.0) as u64 ^ 0x9E37_79B9_7F4A_7C15;
         let mut drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed);
-        if self.models_on() {
+        if use_models && self.def.kind == DrillKind::PitchMatch && !self.models.is_empty() {
             drill = drill.with_models(self.models.iter().map(|m| m.pitch.midi as f32).collect());
         }
         self.model_status = None;
         self.saved_take = None;
         let mut picker = CuePicker::new(self.cue_type);
-        let next_cue = catalog_cue(&mut picker, &self.catalog, &self.def.id, Focus::General);
+        let next_cue = match &fixed_cue {
+            Some(_) => None,
+            None => catalog_cue(&mut picker, &self.catalog, &self.def.id, Focus::General),
+        };
         self.state = State::Running(Box::new(Running {
             drill,
             frames: Vec::new(),
@@ -295,6 +373,8 @@ impl DrillView {
             cue_in_effect: None,
             next_cue,
             ratings: Ratings::default(),
+            fixed_cue,
+            plan_block,
         }));
         self.next(now, engine);
     }
@@ -317,7 +397,7 @@ impl DrillView {
                     r.task = task;
                     r.frames.clear();
                     r.result = None;
-                    r.cue_in_effect = r.next_cue.take();
+                    r.cue_in_effect = r.fixed_cue.clone().or_else(|| r.next_cue.take());
                     if let Task::Model { index, .. } = &r.task
                         && let Some(m) = self.models.get(*index as usize)
                     {
@@ -342,7 +422,9 @@ impl DrillView {
                 DrillEvent::Take(TakeEvent::Scored(res)) => {
                     let c = cue::after_take(&res);
                     let shown = r.drill.params().feedback.shows_each_result();
-                    r.next_cue = if r.picker.kind == CueType::Result {
+                    r.next_cue = if r.fixed_cue.is_some() {
+                        None
+                    } else if r.picker.kind == CueType::Result {
                         // The result sentence is only a tip if the singer saw it.
                         shown.then(|| Cue { kind: "result".into(), id: None, text: c.clone() })
                     } else {
@@ -367,6 +449,7 @@ impl DrillView {
                 cue: r.drill.params().feedback.shows_each_result().then(|| cue.clone()),
                 cue_in_effect: r.cue_in_effect.clone(),
                 tolerance_change: r.tolerance_change,
+                plan_block: r.plan_block,
                 take_start_s: take.started(),
                 gap_s: take.gap_s(),
                 sing_from_s,
@@ -418,11 +501,6 @@ impl DrillView {
         out.into()
     }
 
-    /// Whether this run matches model takes.
-    fn models_on(&self) -> bool {
-        self.def.kind == DrillKind::PitchMatch && self.use_models && !self.models.is_empty()
-    }
-
     /// Model take `i` ready to play (silence if it cannot be read).
     fn model_sound(&mut self, i: usize, dur_s: f32, sr: u32) -> Sound {
         let (Some(m), Some(root)) = (self.models.get(i), vc_log::paths::data_dir()) else {
@@ -456,6 +534,9 @@ impl DrillView {
         errs.sort_by(|a, b| a.total_cmp(b));
         let median_abs_cents = errs.get(errs.len() / 2).copied();
         let tolerance_cents = r.drill.tolerance_cents();
+        if let Some(run) = self.plan.as_mut().filter(|p| p.active) {
+            run.done[run.block] = true;
+        }
         self.state = State::Summary { hits, takes: results.len(), median_abs_cents, tolerance_cents };
     }
 
@@ -477,6 +558,9 @@ impl DrillView {
             (_, _, true) => Some(Action::Close),
             (State::Setup, true, _) => Some(Action::Start),
             (State::Running(r), true, _) if r.stage == Stage::Done => Some(Action::Next),
+            (State::Summary { .. }, true, _) if self.plan_active() => {
+                self.next_block().map(|_| Action::NextBlock).or(Some(Action::Close))
+            }
             (State::Summary { .. }, true, _) => Some(Action::Start),
             _ => None,
         });
@@ -489,7 +573,22 @@ impl DrillView {
                     self.next(now, engine);
                 }
             }
-            Some(Action::Close) => self.state = State::Closed,
+            Some(Action::NextBlock) => {
+                if let Some(next) = self.next_block()
+                    && let Some(r) = &mut self.plan
+                {
+                    r.block = next;
+                    self.start_block(now, engine);
+                }
+            }
+            Some(Action::Close) => {
+                if let Some(r) = &mut self.plan {
+                    r.active = false;
+                    // Continue later from the first block not done.
+                    r.block = r.done.iter().position(|d| !d).unwrap_or(r.block);
+                }
+                self.state = State::Closed;
+            }
             None => {}
         }
     }
@@ -589,7 +688,11 @@ impl DrillView {
         let State::Running(r) = &mut self.state else { return None };
         let mut action = None;
         ui.horizontal(|ui| {
-            caption(ui, &format!("TAKE {} OF {}", r.index, r.drill.params().reps));
+            let take = format!("TAKE {} OF {}", r.index, r.drill.params().reps);
+            match (r.plan_block, &self.plan) {
+                (Some(b), Some(p)) => caption(ui, &format!("PLAN {b}/{} · {take}", p.plan.blocks.len())),
+                _ => caption(ui, &take),
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let tol = r.take_tolerance();
                 theme::pill(ui, &format!("±{tol:.0} CENTS"), theme::INFO);
@@ -647,7 +750,17 @@ impl DrillView {
                         }));
                     }
                 }
-                if !r.drill.is_finished() {
+                if !r.drill.is_finished()
+                    && let Some(c) = &r.fixed_cue
+                {
+                    ui.add_space(14.0);
+                    caption(ui, "NEXT TAKE");
+                    ui.label(
+                        egui::RichText::new(format!("Again: {}", c.text))
+                            .font(theme::font(15.0))
+                            .color(theme::INFO.0),
+                    );
+                } else if !r.drill.is_finished() {
                     ui.add_space(14.0);
                     caption(ui, "NEXT TAKE");
                     let mut kind = r.picker.kind;
@@ -727,6 +840,16 @@ impl DrillView {
         action
     }
 
+    fn plan_active(&self) -> bool {
+        self.plan.as_ref().is_some_and(|p| p.active)
+    }
+
+    /// The next block of the running plan not done yet, after the current one.
+    fn next_block(&self) -> Option<usize> {
+        let r = self.plan.as_ref().filter(|p| p.active)?;
+        (r.block + 1..r.plan.blocks.len()).find(|&i| !r.done[i])
+    }
+
     fn summary_ui(&self, ui: &mut egui::Ui) -> Option<Action> {
         let State::Summary { hits, takes, median_abs_cents, tolerance_cents } = &self.state else {
             return None;
@@ -752,6 +875,47 @@ impl DrillView {
                 .color(theme::MUTED),
         );
         ui.add_space(18.0);
+        if let Some(run) = self.plan.as_ref().filter(|p| p.active) {
+            let next = self.next_block();
+            match next {
+                Some(i) => {
+                    let name =
+                        vc_drills::def::find(&run.plan.blocks[i].drill_id).map_or(String::new(), |d| d.name);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Next in today's plan: {name} (block {} of {}).",
+                            i + 1,
+                            run.plan.blocks.len()
+                        ))
+                        .color(theme::MUTED),
+                    );
+                }
+                None => {
+                    ui.label(
+                        egui::RichText::new("Today's plan is done. Well sung.")
+                            .font(theme::font(16.0))
+                            .color(theme::GOOD.0),
+                    );
+                }
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if next.is_some() {
+                    if ui.add(theme::primary_button("Next block").min_size(Vec2::new(120.0, 32.0))).clicked()
+                    {
+                        action = Some(Action::NextBlock);
+                    }
+                    if ui.add(theme::secondary_button("Stop plan").min_size(Vec2::new(100.0, 32.0))).clicked()
+                    {
+                        action = Some(Action::Close);
+                    }
+                } else if ui.add(theme::primary_button("Done").min_size(Vec2::new(100.0, 32.0))).clicked() {
+                    action = Some(Action::Close);
+                }
+            });
+            key_hint(ui, if next.is_some() { "for the next block" } else { "to finish" });
+            return action;
+        }
         ui.horizontal(|ui| {
             if ui.add(theme::primary_button("Again").min_size(Vec2::new(100.0, 32.0))).clicked() {
                 action = Some(Action::Start);
@@ -774,6 +938,8 @@ impl Running {
 enum Action {
     Start,
     Next,
+    /// Today's plan: on to the next block.
+    NextBlock,
     Close,
 }
 
@@ -1052,7 +1218,7 @@ fn rating_row(ui: &mut egui::Ui, label: &str, anchors: &str, value: &mut Option<
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use eframe::egui::{Pos2, Rect};
     use vc_drills::{Break, BreakKind, ScaleNote, ScaleScore, SirenScore};
@@ -1093,7 +1259,7 @@ mod tests {
         texts
     }
 
-    fn texts_of(f: impl FnMut(&mut egui::Ui)) -> Vec<String> {
+    pub(crate) fn texts_of(f: impl FnMut(&mut egui::Ui)) -> Vec<String> {
         let ctx = egui::Context::default();
         theme::install(&ctx);
         let input = egui::RawInput {
