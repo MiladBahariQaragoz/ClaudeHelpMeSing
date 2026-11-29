@@ -244,6 +244,14 @@ pub struct TakeMetrics {
     /// Pitch discrimination check: the smallest difference heard about 71% of the time, cents.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discrimination_cents: Option<f64>,
+    /// Interval and melody takes: median step error (cents), notes sung, and whether every step
+    /// went the right way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interval_error_cents: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes_kept: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contour_ok: Option<bool>,
 }
 
 /// Per-take ratings by the singer, each 0–10 or `null` when skipped.
@@ -308,10 +316,50 @@ pub struct TakeDetail {
     /// Pitch discrimination check (`pitch-discrimination` takes): every trial and the threshold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discrimination: Option<DiscriminationRecord>,
+    /// Interval and melody takes (phase 5): what was asked and every step between the notes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub melody: Option<MelodyRecord>,
     /// Voice measures from the take's audio (phase 2). Absent in older takes until `vcoach analyze`
     /// fills it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<VoiceRecord>,
+}
+
+/// An interval or melody take: the notes asked (as `pattern_notes`, matched after allowing for
+/// where the singer started) and the steps between them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MelodyRecord {
+    /// What was asked, for example "perfect fifth up" or "melody of 5 notes".
+    pub label: String,
+    /// Notes of the reference that were played (all for an echo, the first when the interval was
+    /// named instead).
+    pub heard: u32,
+    pub note_s: f64,
+    /// Median offset of the sung notes from the asked ones, cents: where the singer started.
+    pub offset_cents: Option<f64>,
+    /// Median of the step errors, cents.
+    pub interval_error_cents: Option<f64>,
+    pub notes_kept: u32,
+    pub notes_expected: u32,
+    /// Every judged step went the right way.
+    pub contour_ok: bool,
+    pub steps: Vec<MelodyStepRecord>,
+}
+
+/// One step between two consecutive asked notes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MelodyStepRecord {
+    /// Pattern note numbers of the step (from 1).
+    pub from: u32,
+    pub to: u32,
+    /// Asked step, semitones (negative = down).
+    pub expected_semitones: f64,
+    /// Sung step, cents; `null` when either note was not sung.
+    pub sung_cents: Option<f64>,
+    /// Sung minus asked, cents (negative: the second note came out too low).
+    pub error_cents: Option<f64>,
+    pub contour_ok: Option<bool>,
+    pub hit: bool,
 }
 
 /// A pitch discrimination check: two tones per trial, "was the second higher or lower?", with a

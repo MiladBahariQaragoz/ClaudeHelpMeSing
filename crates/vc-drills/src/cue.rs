@@ -4,7 +4,7 @@
 //! The full cue catalog with variants and logging comes in P1-23.
 
 use crate::call_response::{Detail, Outcome, TakeResult};
-use crate::score::{BreakKind, ScaleScore, SirenScore};
+use crate::score::{BreakKind, MelodyScore, ScaleScore, SirenScore};
 use vc_core::Note;
 
 /// Pitch wobble (standard deviation, cents) above which a hit gets a steadiness cue. Vibrato
@@ -22,6 +22,7 @@ pub fn note_name(midi: f32) -> String {
 pub fn after_take(r: &TakeResult) -> String {
     match &r.detail {
         Detail::Scale(s) => return scale_cue(r, s),
+        Detail::Melody(m) => return melody_cue(r, m),
         Detail::Siren(s) => return siren_cue(r, s),
         Detail::Sustain(_) | Detail::Hiss(_) | Detail::Vowels(_) | Detail::Messa(_) => return battery_cue(r),
         Detail::Single => {}
@@ -64,6 +65,55 @@ pub fn after_take(r: &TakeResult) -> String {
                 "A little low. Lift up to meet the tone, like reaching for the top shelf.".into()
             }
         }
+    }
+}
+
+/// Interval and melody takes: about the steps between the notes, not where the singer started.
+fn melody_cue(r: &TakeResult, m: &MelodyScore) -> String {
+    let (kept, n) = (m.kept(), m.expected());
+    match r.outcome {
+        Outcome::Silent => return SILENT.into(),
+        Outcome::NoSteadyNote => {
+            return "Give each note its own moment, like stepping from stone to stone.".into();
+        }
+        _ => {}
+    }
+    if kept < n {
+        return format!(
+            "You kept {kept} of {n} notes. Next time play the whole tune back in your head before the first note."
+        );
+    }
+    if !m.contour_ok() {
+        return "A step went the wrong way. Picture the tune as a path up and down a hill, and follow its shape.".into();
+    }
+    let start = m.offset_cents.filter(|o| o.abs() >= 100.0).map(|o| {
+        let semis = (o / 100.0).round().abs() as i32;
+        let dir = if o > 0.0 { "high" } else { "low" };
+        let unit = if semis == 1 { "semitone" } else { "semitones" };
+        format!("You started about {semis} {unit} {dir}, ")
+    });
+    let e = m.interval_error_cents().unwrap_or(0.0);
+    if m.passed() {
+        return match start {
+            Some(s) => {
+                format!("{s}but every step was the right size. Next time, start on the note you heard.")
+            }
+            None => "Every step landed. Remember the size of those jumps.".into(),
+        };
+    }
+    let text = if e < 0.0 {
+        format!(
+            "The steps came out about {:.0} cents too narrow. Reach a little further, like stretching for the next stair.",
+            -e
+        )
+    } else {
+        format!(
+            "The steps came out about {e:.0} cents too wide. Land a little short, like stepping onto a closer stair."
+        )
+    };
+    match start {
+        Some(s) => format!("{s}and {}{}", text[..1].to_lowercase(), &text[1..]),
+        None => text,
     }
 }
 

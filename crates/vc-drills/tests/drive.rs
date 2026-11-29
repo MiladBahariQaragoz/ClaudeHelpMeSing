@@ -339,3 +339,73 @@ fn pitch_matching_against_model_takes_plays_them_and_scores_against_their_pitch(
     }
     assert!(picked.windows(2).all(|w| w[0] != w[1]), "{picked:?}");
 }
+
+/// Runs one melody take on the drill clock without a drill file: the singer sings `sung` (MIDI per
+/// note, 0.55 s each with a short slide in) in the turn.
+fn melody_take(task: Task, sung: Vec<f32>) -> TakeResult {
+    use vc_drills::{Take, Timing};
+    let timing = Timing { listen_s: 1.0, gap_s: 0.5, sing_s: 4.0 };
+    let (mut take, _) = Take::start(timing, 0.0, task, 50.0, T0);
+    let (sing_from, _) = take.sing_window();
+    let mut mic = Mic::new(20.0);
+    let each = 0.55;
+    let dur = sung.len() as f32 * each;
+    mic.add(sing_from - 0.1, 1.0, dur, move |t| {
+        let i = ((t / each) as usize).min(sung.len() - 1);
+        let into = t - i as f32 * each;
+        if i > 0 && into < 0.04 { sung[i - 1] + (sung[i] - sung[i - 1]) * into / 0.04 } else { sung[i] }
+    });
+    let points = mic.points();
+    let mut fed = 0;
+    let mut now = T0;
+    while now < T0 + 19.0 {
+        now += 0.02;
+        while fed < points.len() && points[fed].t <= now {
+            take.push(&points[fed..=fed]);
+            fed += 1;
+        }
+        for e in take.tick(now) {
+            if let TakeEvent::Scored(r) = e {
+                return r;
+            }
+        }
+    }
+    panic!("the melody take was not scored");
+}
+
+#[test]
+fn a_melody_sung_a_bit_flat_with_the_right_steps_is_a_hit() {
+    let notes = vec![50.0, 52.0, 54.0, 50.0, 45.0];
+    let task = Task::Melody { notes: notes.clone(), note_s: 0.5, heard: 5 };
+    // 80 cents flat throughout: every step right.
+    let r = melody_take(task, notes.iter().map(|m| m - 0.8).collect());
+    let Detail::Melody(m) = &r.detail else { panic!("{r:?}") };
+    assert_eq!((m.kept(), m.expected()), (5, 5), "{m:#?}");
+    assert!(m.interval_error_cents().unwrap().abs() < 15.0, "{:?}", m.interval_error_cents());
+    assert!((m.offset_cents.unwrap() + 80.0).abs() < 15.0, "{:?}", m.offset_cents);
+    assert_eq!(r.outcome, Outcome::Hit);
+    let tip = vc_drills::cue::after_take(&r);
+    assert!(tip.contains("Every step landed"), "{tip}");
+}
+
+#[test]
+fn a_melody_with_two_notes_forgotten_keeps_the_rest() {
+    let notes = vec![48.0, 50.0, 52.0, 53.0, 55.0, 48.0];
+    let task = Task::Melody { notes: notes.clone(), note_s: 0.5, heard: 6 };
+    let r = melody_take(task, notes[..4].to_vec());
+    let Detail::Melody(m) = &r.detail else { panic!("{r:?}") };
+    assert_eq!(m.kept(), 4, "{m:#?}");
+    assert!(m.contour_ok());
+    assert_eq!(r.outcome, Outcome::Miss);
+    let tip = vc_drills::cue::after_take(&r);
+    assert!(tip.contains("kept 4 of 6"), "{tip}");
+}
+
+#[test]
+fn a_fifth_sung_forty_cents_small_shows_on_its_step() {
+    let task = Task::Melody { notes: vec![48.0, 55.0], note_s: 0.7, heard: 2 };
+    let r = melody_take(task, vec![48.0, 54.6]);
+    let Detail::Melody(m) = &r.detail else { panic!("{r:?}") };
+    let e = m.steps[0].error_cents.unwrap();
+    assert!((e + 40.0).abs() < 12.0, "{e}");
+}

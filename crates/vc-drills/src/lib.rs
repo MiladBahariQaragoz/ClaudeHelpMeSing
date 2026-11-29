@@ -23,6 +23,6 @@ pub use def::{DrillDef, DrillKind, Feedback, Hold, Params, SUMMARY_EVERY, Timing
 pub use hold::{HissScore, LevelPoint, MessaScore, SustainScore, VowelScore, VowelWindow};
 pub use plan::{Block, Plan, PlanCue, PlanError};
 pub use runner::{Drill, DrillEvent};
-pub use score::{Break, BreakKind, ScaleNote, ScaleScore, SirenScore};
+pub use score::{Break, BreakKind, MelodyScore, MelodyStep, ScaleNote, ScaleScore, SirenScore};
 pub use task::{Shape, Task, Tone};
 pub use tolerance::Tolerance;

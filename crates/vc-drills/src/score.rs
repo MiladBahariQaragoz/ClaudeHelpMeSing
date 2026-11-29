@@ -94,6 +94,134 @@ pub fn score_scale(expected: &[f32], sung: &[SungNote], tolerance_cents: f32) ->
     ScaleScore { notes, extra_notes: extra }
 }
 
+/// One step between two consecutive expected notes of a melody take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MelodyStep {
+    /// Index of the first note of the step in the melody (the second is `from + 1`).
+    pub from: usize,
+    /// Asked step, semitones (negative = down).
+    pub expected_semitones: f32,
+    /// Sung step between the two matched notes, cents; `None` when either note is missing.
+    pub sung_cents: Option<f32>,
+    /// Sung step minus asked step, cents (negative = the step came out smaller going up, or larger
+    /// going down: too low on the second note either way).
+    pub error_cents: Option<f32>,
+    /// The sung step goes the same way as the asked one (a repeated note: within 50 cents).
+    pub contour_ok: Option<bool>,
+    /// The step's error is within tolerance.
+    pub hit: bool,
+}
+
+/// Scoring of a melody take (interval and melody drills, P5-03).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MelodyScore {
+    /// Note by note against the asked pitches, matched after allowing for the singer starting off
+    /// pitch (so a transposed melody still matches note for note).
+    pub scale: ScaleScore,
+    /// Median offset of the sung notes from the asked ones, cents: where the singer started from.
+    pub offset_cents: Option<f32>,
+    pub steps: Vec<MelodyStep>,
+}
+
+impl MelodyScore {
+    /// Notes the singer sang (in tune or not).
+    pub fn kept(&self) -> usize {
+        self.scale.notes.iter().filter(|n| n.note.is_some()).count()
+    }
+
+    pub fn expected(&self) -> usize {
+        self.scale.notes.len()
+    }
+
+    /// Median step error over the sung steps, cents.
+    pub fn interval_error_cents(&self) -> Option<f32> {
+        median(self.steps.iter().filter_map(|s| s.error_cents).collect())
+    }
+
+    /// Every step that could be judged went the right way, and at least one could.
+    pub fn contour_ok(&self) -> bool {
+        let judged: Vec<bool> = self.steps.iter().filter_map(|s| s.contour_ok).collect();
+        !judged.is_empty() && judged.iter().all(|&ok| ok)
+    }
+
+    /// A hit: every note sung, every step the right way, and at least [`SCALE_PASS_SHARE`] of the
+    /// steps within tolerance. Where the singer started does not count: this is about the steps.
+    pub fn passed(&self) -> bool {
+        let hits = self.steps.iter().filter(|s| s.hit).count() as f32;
+        self.kept() == self.expected()
+            && self.contour_ok()
+            && hits >= SCALE_PASS_SHARE * self.steps.len() as f32 - 1e-4
+    }
+}
+
+fn median(mut v: Vec<f32>) -> Option<f32> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(f32::total_cmp);
+    let n = v.len();
+    Some(if n % 2 == 1 { v[n / 2] } else { 0.5 * (v[n / 2 - 1] + v[n / 2]) })
+}
+
+/// Scores a sung melody: matches held notes to the asked notes (allowing for a constant offset, so
+/// a singer who started a third low still has every note matched), then judges every step between
+/// consecutive asked notes by the sung interval (research: interval errors do not depend on where
+/// the singer started).
+pub fn score_melody(expected: &[f32], sung: &[SungNote], tolerance_cents: f32) -> MelodyScore {
+    // First pass on absolute pitch, then again with the median offset taken out.
+    let first = score_scale(expected, sung, tolerance_cents);
+    let offset = median(first.notes.iter().filter_map(|n| n.note.map(|s| s.midi - n.target_midi)).collect());
+    let matched = match offset {
+        Some(o) if o.abs() >= 0.5 => {
+            let shifted: Vec<f32> = expected.iter().map(|e| e + o).collect();
+            let s = score_scale(&shifted, sung, tolerance_cents);
+            // Errors stay against the asked pitches.
+            let notes = s
+                .notes
+                .iter()
+                .zip(expected)
+                .map(|(n, &target)| {
+                    let cents_error = n.note.map(|x| x.cents_error(target));
+                    ScaleNote {
+                        target_midi: target,
+                        note: n.note,
+                        cents_error,
+                        hit: cents_error.is_some_and(|c| c.abs() <= tolerance_cents),
+                    }
+                })
+                .collect();
+            ScaleScore { notes, extra_notes: s.extra_notes }
+        }
+        _ => first,
+    };
+    let offset_cents = median(
+        matched.notes.iter().filter_map(|n| n.note.map(|s| (s.midi - n.target_midi) * 100.0)).collect(),
+    );
+    let steps = matched
+        .notes
+        .windows(2)
+        .enumerate()
+        .map(|(from, w)| {
+            let expected_semitones = w[1].target_midi - w[0].target_midi;
+            let sung_cents = match (w[0].note, w[1].note) {
+                (Some(a), Some(b)) => Some((b.midi - a.midi) * 100.0),
+                _ => None,
+            };
+            let error_cents = sung_cents.map(|c| c - expected_semitones * 100.0);
+            let contour_ok = sung_cents.map(|c| {
+                if expected_semitones.abs() < 0.01 {
+                    c.abs() <= 50.0
+                } else {
+                    c.signum() == expected_semitones.signum() && c.abs() >= 50.0
+                }
+            });
+            let hit = error_cents.is_some_and(|e| e.abs() <= tolerance_cents);
+            MelodyStep { from, expected_semitones, sung_cents, error_cents, contour_ok, hit }
+        })
+        .collect();
+    MelodyScore { scale: matched, offset_cents, steps }
+}
+
 /// A sudden change during a siren: where the voice flips register, or cuts out.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Break {
@@ -339,5 +467,48 @@ mod tests {
         );
         assert!((s.low_midi.unwrap() - 45.0).abs() < 0.2, "{:?}", s.low_midi);
         assert!((s.high_midi.unwrap() - 57.0).abs() < 0.1, "{:?}", s.high_midi);
+    }
+
+    fn sing(notes: &[f32]) -> Vec<SungNote> {
+        notes.iter().enumerate().map(|(i, &m)| note(m, i as f64 * 0.5)).collect()
+    }
+
+    #[test]
+    fn a_melody_started_off_pitch_still_has_its_steps_right() {
+        let asked = [48.0, 52.0, 55.0, 52.0, 48.0];
+        // 80 cents flat throughout: every note out of tune, every step right.
+        let flat: Vec<f32> = asked.iter().map(|m| m - 0.8).collect();
+        let m = score_melody(&asked, &sing(&flat), 50.0);
+        assert_eq!((m.kept(), m.scale.hits()), (5, 0));
+        assert!(m.interval_error_cents().unwrap().abs() < 1.0);
+        assert!((m.offset_cents.unwrap() + 80.0).abs() < 1.0);
+        assert!(m.contour_ok() && m.passed());
+        // Three semitones low (as on the battery's vowel ladder): still matched note for note.
+        let low: Vec<f32> = asked.iter().map(|m| m - 3.0).collect();
+        let m = score_melody(&asked, &sing(&low), 50.0);
+        assert_eq!(m.kept(), 5);
+        assert!(m.passed(), "{m:?}");
+    }
+
+    #[test]
+    fn compressed_fifths_show_on_those_steps() {
+        let asked = [48.0, 55.0, 48.0, 55.0];
+        // Fifths sung 40 cents small: the top note 40 cents flat.
+        let m = score_melody(&asked, &sing(&[48.0, 54.6, 48.0, 54.6]), 30.0);
+        let errs: Vec<f32> = m.steps.iter().map(|s| s.error_cents.unwrap()).collect();
+        assert!((errs[0] + 40.0).abs() < 0.5 && (errs[1] - 40.0).abs() < 0.5, "{errs:?}");
+        assert!(!m.passed());
+    }
+
+    #[test]
+    fn a_dropped_note_is_not_kept_and_its_steps_are_not_judged() {
+        let asked = [48.0, 50.0, 52.0, 53.0, 55.0, 48.0];
+        let m = score_melody(&asked, &sing(&[48.0, 50.0, 52.0, 53.0]), 50.0);
+        assert_eq!(m.kept(), 4);
+        assert_eq!(m.steps.iter().filter(|s| s.error_cents.is_some()).count(), 3);
+        assert!(m.contour_ok() && !m.passed());
+        // A step that goes the wrong way breaks the contour.
+        let m = score_melody(&[48.0, 50.0, 48.0], &sing(&[48.0, 47.0, 48.0]), 50.0);
+        assert!(!m.contour_ok());
     }
 }

@@ -1,5 +1,7 @@
 //! What one take asks for, and the reference the singer hears before their turn.
 
+use crate::def::Timing;
+
 /// The pitch course of one reference sound.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
@@ -39,6 +41,10 @@ pub enum Task {
     Vowels { target: f32, vowels: Vec<String>, each_s: f32 },
     /// One note, soft → loud → soft.
     Messa { target: f32 },
+    /// A melody or interval (P5-03): `notes` (MIDI), each `note_s` long. The reference plays the
+    /// first `heard` of them: all of them for an echo, only the first when the singer sings an
+    /// interval from its name ([`Task::label`] says what is asked).
+    Melody { notes: Vec<f32>, note_s: f32, heard: u32 },
 }
 
 impl Task {
@@ -51,7 +57,7 @@ impl Task {
             | Task::Sustain { target }
             | Task::Vowels { target, .. }
             | Task::Messa { target } => *target,
-            Task::Scale { notes } => notes.first().copied().unwrap_or(0.0),
+            Task::Scale { notes } | Task::Melody { notes, .. } => notes.first().copied().unwrap_or(0.0),
             Task::Siren { top, .. } => *top,
             Task::Hiss { .. } => 0.0,
         }
@@ -71,7 +77,7 @@ impl Task {
             | Task::Vowels { target, .. }
             | Task::Messa { target } => vec![*target],
             Task::Hiss { .. } => Vec::new(),
-            Task::Scale { notes } => notes.clone(),
+            Task::Scale { notes } | Task::Melody { notes, .. } => notes.clone(),
             Task::Siren { low, top } => vec![*low, *top],
         }
     }
@@ -100,6 +106,42 @@ impl Task {
             Task::Model { index, .. } => {
                 vec![Tone { start_s: 0.0, dur_s: listen_s, shape: Shape::Model(*index) }]
             }
+            Task::Melody { notes, note_s, heard, .. } => notes
+                .iter()
+                .take(*heard as usize)
+                .enumerate()
+                .map(|(i, &m)| Tone { start_s: i as f32 * note_s, dur_s: *note_s, shape: Shape::Steady(m) })
+                .collect(),
+        }
+    }
+
+    /// What a melody take asks for, in words: "perfect fifth up" for two notes, "melody of 5 notes"
+    /// for more. Empty for other tasks.
+    pub fn label(&self) -> String {
+        match self {
+            Task::Melody { notes, .. } if notes.len() == 2 => {
+                let semis = (notes[1] - notes[0]).round() as i32;
+                match crate::theory::Interval::from_semitones(semis.abs()) {
+                    Some(i) => format!("{} {}", i.long(), if semis > 0 { "up" } else { "down" }),
+                    None if semis == 0 => "the same note twice".into(),
+                    None => format!("{} semitones {}", semis.abs(), if semis > 0 { "up" } else { "down" }),
+                }
+            }
+            Task::Melody { notes, .. } => format!("melody of {} notes", notes.len()),
+            _ => String::new(),
+        }
+    }
+
+    /// The take's timing: the drill's, except that a melody's reference lasts as long as its heard
+    /// notes and the turn is long enough for all of its notes (1.6 × their length plus 2 s).
+    pub fn timing(&self, drill: Timing) -> Timing {
+        match self {
+            Task::Melody { notes, note_s, heard, .. } => Timing {
+                listen_s: *heard as f32 * note_s,
+                gap_s: drill.gap_s,
+                sing_s: drill.sing_s.max(notes.len() as f32 * note_s * 1.6 + 2.0),
+            },
+            _ => drill,
         }
     }
 }
@@ -118,5 +160,25 @@ mod tests {
         let s = Task::Siren { low: 45.0, top: 57.0 };
         assert_eq!(s.reference(4.0)[0].shape, Shape::Siren { low: 45.0, top: 57.0 });
         assert_eq!(s.main_target(), 57.0);
+    }
+
+    #[test]
+    fn a_melody_plays_its_heard_notes_and_sets_its_own_timing() {
+        let echo = Task::Melody { notes: vec![48.0, 55.0], note_s: 0.7, heard: 2 };
+        let r = echo.reference(99.0);
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[1], Tone { start_s: 0.7, dur_s: 0.7, shape: Shape::Steady(55.0) });
+        let drill = Timing { listen_s: 1.2, gap_s: 0.5, sing_s: 4.0 };
+        let t = echo.timing(drill);
+        assert!((t.listen_s - 1.4).abs() < 1e-6 && t.gap_s == 0.5 && t.sing_s == 4.24);
+        let named = Task::Melody { notes: vec![48.0, 55.0], note_s: 0.7, heard: 1 };
+        assert_eq!(named.reference(99.0).len(), 1);
+        assert!((named.timing(drill).listen_s - 0.7).abs() < 1e-6);
+        assert_eq!(Task::Single { target: 50.0 }.timing(drill), drill);
+        assert_eq!(echo.label(), "perfect fifth up");
+        let down = Task::Melody { notes: vec![55.0, 52.0], note_s: 0.7, heard: 1 };
+        assert_eq!(down.label(), "minor third down");
+        let tune = Task::Melody { notes: vec![48.0, 50.0, 52.0], note_s: 0.5, heard: 3 };
+        assert_eq!(tune.label(), "melody of 3 notes");
     }
 }
