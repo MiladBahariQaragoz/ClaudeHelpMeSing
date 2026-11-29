@@ -34,6 +34,10 @@ const TREND_FROM_S: f64 = 0.001;
 /// Window for SPR and H1–H2 (long enough to separate harmonics of 80 Hz).
 const SPECTRUM_WINDOW_S: f64 = 0.04;
 
+/// Beyond these the second band or harmonic is missing rather than weak, dB.
+const MAX_SPR_DB: f32 = 60.0;
+const MAX_H1_H2_DB: f32 = 40.0;
+
 /// Tone measures at one moment.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ToneFrame {
@@ -187,13 +191,15 @@ fn spectral_measures(
         return (None, None);
     }
     let s = spec.spectrum(&x[center - half..center + half]);
+    // Voices give roughly 10–45 dB; far beyond that the band holds no voice energy to compare
+    // (a pure tone, or a heavily filtered mic), so there is nothing to measure.
     let spr = match (s.peak_in(50.0, 2000.0), s.peak_in(2000.0, 4000.0)) {
-        (Some((_, lo)), Some((_, hi))) => Some(lo - hi),
+        (Some((_, lo)), Some((_, hi))) if lo - hi <= MAX_SPR_DB => Some(lo - hi),
         _ => None,
     };
     let h1h2 = if f0 >= 80.0 {
         match (s.harmonic(f0, 1), s.harmonic(f0, 2)) {
-            (Some((_, h1)), Some((_, h2))) => Some(h1 - h2),
+            (Some((_, h1)), Some((_, h2))) if (h1 - h2).abs() <= MAX_H1_H2_DB => Some(h1 - h2),
             _ => None,
         }
     } else {
