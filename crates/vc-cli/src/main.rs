@@ -100,6 +100,7 @@ fn digest_cmd(args: &[&str]) -> ExitCode {
     let (sessions, skipped) = digest::load_sessions(&root);
     let (now_s, now) = digest::now();
     let d = digest::build(&sessions, &since, now_s, &now, &skipped);
+    let d = digest::with_map(d, &root, &sessions, &since, now_s);
     if json {
         match serde_json::to_string_pretty(&d) {
             Ok(text) => out!("{text}"),

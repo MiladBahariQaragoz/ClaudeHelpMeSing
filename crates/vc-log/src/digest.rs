@@ -182,6 +182,9 @@ pub struct Digest {
     pub days: Vec<DayLoad>,
     /// Things to know before reading the numbers.
     pub notes: Vec<String>,
+    /// Range, breaks and comfortable band over at least the last 30 days (see `with_map`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice_map: Option<crate::map::VoiceMap>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -408,6 +411,7 @@ pub fn build(
         best_cue: best_cue(&takes),
         days,
         notes,
+        voice_map: None,
     }
 }
 
@@ -677,6 +681,16 @@ fn phonation_spike(days: &[DayLoad]) -> Option<String> {
 }
 
 /// The digest as plain text.
+/// Adds the voice map, built from the take files under `root`, over the sessions of the period or
+/// of the last `map::MAP_DAYS` days, whichever reaches further back.
+pub fn with_map(mut d: Digest, root: &Path, all: &[Loaded], since: &Since, now_s: i64) -> Digest {
+    let window = Since::Seconds(crate::map::MAP_DAYS * 86_400);
+    let sessions: Vec<&Loaded> =
+        all.iter().filter(|s| since.includes(s, now_s) || window.includes(s, now_s)).collect();
+    d.voice_map = crate::map::build(root, &sessions);
+    d
+}
+
 pub fn render(d: &Digest) -> String {
     let mut o = String::new();
     let _ = writeln!(o, "Vocal Coach digest, {}", d.period);
@@ -694,6 +708,9 @@ pub fn render(d: &Digest) -> String {
     if let Some(l) = &d.latest {
         o.push('\n');
         render_latest(&mut o, l);
+    }
+    if let Some(m) = &d.voice_map {
+        let _ = writeln!(o, "\n{}", crate::map::render(m));
     }
     if !d.trends.is_empty() {
         let _ = writeln!(o, "\nBy session, oldest first:");
