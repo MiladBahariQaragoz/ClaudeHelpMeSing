@@ -448,8 +448,8 @@ fn mouth_closed(p: &Period) -> Option<Draft> {
     let (space, s2) = p.values(&["vowel-ladder"], |m| m.vowel_space_hz2);
     if let Some(m) = median(space.clone()).filter(|m| *m < 250_000.0) {
         evidence.push(format!(
-            "small vowel space: {:.0} kHz² (median of {} vowel ladders)",
-            m / 1e6 * 1000.0,
+            "small vowel space: {:.2} kHz² (median of {} vowel ladders; under 0.25 counts as small)",
+            m / 1e6,
             space.len()
         ));
         strength = strength.max((250_000.0 - m) / 150_000.0);

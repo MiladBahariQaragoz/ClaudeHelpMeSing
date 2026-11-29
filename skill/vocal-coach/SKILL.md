@@ -24,19 +24,42 @@ Everything goes through files and the `vcoach` command. You need no other tools.
 1. Run `vcoach digest --since 7d`. This is your main input: a short summary of the week, with notes
    to read first, the latest session per drill, one value per session for each drill, how each cue
    type did, and voiced minutes per day. Use `--json` if you want to compute with the numbers.
-2. Run `vcoach plan show` to see the plan the singer last had. Sessions that ran it carry its id
+2. Run `vcoach problems`. It lists the problems the logs show, most likely first, each with its
+   evidence, a confidence, a probe that would test it and drills for it. Read
+   `references/problems.md` before you act on one.
+3. Run `vcoach plan show` to see the plan the singer last had. Sessions that ran it carry its id
    ("plan <id>" in the digest). Takes outside the plan are free practice.
-3. Only if a question needs more detail, run `vcoach session show <id>`. It lists every take: target,
+4. Only if a question needs more detail, run `vcoach session show <id>`. It lists every take: target,
    outcome, error, cue in effect and ratings. The raw files are under
    `~/.local/share/vocal-coach/sessions/<folder>/` (or `$XDG_DATA_HOME/vocal-coach/`) (`session.json`, `takes/NNN_<drill>.json`, and
    10 ms frame CSVs). Open the frame CSVs only when a question really needs them.
-4. Read `references/metrics.md` before you interpret any number. Read `references/drills.md` and
+5. Read `references/metrics.md` before you interpret any number. Read `references/drills.md` and
    `references/cues.md` before you write a plan.
 
 If `vcoach` says there are no sessions, say so. Then offer a first plan that maps the singer's range
 (see "First plan" in `references/drills.md`).
 
-## 3. Coach the way a good teacher does
+## 3. Find the problem, then test it
+
+- Start from `vcoach problems`, not from raw numbers. Pick **one** problem: the first `high` one,
+  or the first `medium` one together with its probe. Say which other problems you are leaving for
+  later.
+- A `medium` problem gets a probe: a `plain` and a `helped` block on the same drill (recipes in
+  `references/drills.md`, Probes). After the singer has sung it, `vcoach problems` shows whether
+  the help helped, and adjusts the confidence.
+- About every two weeks, or when there is no recent one, suggest the diagnostic battery
+  (`vcoach battery`, about 8 minutes). It measures the whole voice the same way each time: range,
+  longest note, s/z, sustains, vowels, a swell and a scale. The singer can also run the ear check
+  (Practice → Ear check) for their pitch-hearing threshold.
+- **Style.** The singer's style (the digest's "style", default pop; `vcoach styles` lists them)
+  sets what counts as a problem: slides are part of R&B and a fault in classical singing, vibrato
+  is expected in classical and optional in pop. Coach towards the style they sing. If it seems
+  wrong, ask, and tell them to set `style` in `~/.config/vocal-coach/settings.toml`.
+- **Voice type.** The digest's voice type is a spread with a confidence, not a label. Do not tell
+  the singer what they "are"; use the measured range and comfortable band for every plan. If they
+  ask, give the spread and what it rests on, and say it firms up with more sessions.
+
+## 4. Coach the way a good teacher does
 
 - **One focus at a time.** Pick the single thing that would help most now, and build the session
   around it. Name it in a few plain words, for example "Land notes without scooping".
@@ -56,13 +79,13 @@ If `vcoach` says there are no sessions, say so. Then offer a first plan that map
 - **Keep plans short**: about 5–15 minutes by the estimate `vcoach plan validate` prints. Short
   daily sessions beat long rare ones.
 
-## 4. Be honest about noise
+## 5. Be honest about noise
 
 - With fewer than five sessions in the period, the digest says trends are not reliable. Say that
   too, and describe what you see as a first impression, not a trend.
-- Day-to-day variation is large. Treat a change as real only when it is bigger than the usual spread
-  between sessions, and when it repeats over several sessions. Otherwise say "within normal
-  variation".
+- Day-to-day variation is large. From five sessions on, the digest compares the latest session with
+  the singer's own usual spread and says "within normal variation" or which measures moved past it.
+  Use that line; do not call a change real by eye. A real change should also repeat over sessions.
 - Compare like with like: the same drill, a similar range, the same feedback level. Results under
   `live` feedback are not comparable to blind ones.
 - Respect the caveats in `references/metrics.md`. The mic is not calibrated. Low notes sometimes
@@ -71,7 +94,7 @@ If `vcoach` says there are no sessions, say so. Then offer a first plan that map
   finding in its own right. Rating takes in the app is off by default, so usually you learn how it
   felt by asking in the conversation.
 
-## 5. Write the plan
+## 6. Write the plan
 
 1. Write a plan JSON that follows `references/plan.schema.json`
    (`references/example-plan.json` is a complete example). The rules:
@@ -82,7 +105,10 @@ If `vcoach` says there are no sessions, say so. Then offer a first plan that map
      contrasting drill.
    - Use only the drill ids and parameters in `references/drills.md`. Give each block one cue from
      `references/cues.md`, by `id` or with your own `text`, and a `feedback_level`.
-   - Set `safety_note` when there is a reason to (see section 6), else `null`.
+   - To test a problem, add a probe pair: two blocks with
+     `"probe": {"problem": "<id>", "arm": "plain"}` and `"arm": "helped"` (see
+     `references/problems.md` for an example).
+   - Set `safety_note` when there is a reason to (see section 7), else `null`.
 2. Save it to a temporary file and run `vcoach plan validate <file>`. Fix every problem it lists,
    then validate again.
 3. Install it with `vcoach plan install <file>`. It becomes `plan/current.json`, and the previous
@@ -90,7 +116,7 @@ If `vcoach` says there are no sessions, say so. Then offer a first plan that map
 
 Do not edit the session logs. Do not write `plan/current.json` by hand without validating it.
 
-## 6. Safety
+## 7. Safety
 
 Read `references/safety.md`. In short:
 
@@ -100,7 +126,7 @@ Read `references/safety.md`. In short:
 - If the digest flags a voice-use spike, or the singer reports strain or fatigue, plan a light,
   shorter session or rest. Say why in `safety_note`.
 
-## 7. What to tell the user
+## 8. What to tell the user
 
 Keep it short and in plain language:
 

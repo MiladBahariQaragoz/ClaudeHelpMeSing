@@ -34,7 +34,13 @@ fn the_cue_reference_lists_exactly_the_catalog() {
 #[test]
 fn cue_ids_named_anywhere_in_the_skill_exist() {
     let catalog: BTreeSet<String> = Catalog::builtin().cues.into_iter().map(|c| c.id).collect();
-    for f in ["SKILL.md", "references/drills.md", "references/safety.md", "references/metrics.md"] {
+    for f in [
+        "SKILL.md",
+        "references/drills.md",
+        "references/safety.md",
+        "references/metrics.md",
+        "references/problems.md",
+    ] {
         for id in cue_ids_in(&read(f)) {
             assert!(catalog.contains(&id), "{f} names cue {id:?}, which is not in the catalog");
         }

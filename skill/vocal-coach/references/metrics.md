@@ -1,4 +1,4 @@
-# Metrics (phase 1)
+# Metrics
 
 What the app measures, how to read each number, and what to be careful about. The full file format
 is in the app repository at `docs/schema/v1.md`. This page covers what a coach needs.
@@ -81,6 +81,48 @@ that kind of cue.
 - Devices: a Bluetooth mic is narrowband (pitch only, less reliable). Output latency matters only for
   timing.
 
+## Voice measures (phase 2)
+
+Measured from the take's audio over voiced frames, as medians per take; the take file's `voice`
+block has the spread (p10–p90) and per-note values. Old takes get them from `vcoach analyze`.
+
+| Measure | What it is | How to read it |
+|---|---|---|
+| `cpps_db` (CPPS) | How clearly the voice's harmonics stand out (cepstral peak prominence, as in Praat) | Higher = clearer. A clean sung tone on this laptop mic reads about 14–17 dB; noisy, breathy or rough voice lower. Under about 11 dB is worth a look. Matches Praat within 0.1 dB on average |
+| `spr_db` (SPR) | Strongest peak 0–2 kHz minus strongest peak 2–4 kHz | **Smaller = more ring** (the "singer's formant"). About 30 dB is ordinary untrained singing here. The laptop mic and room colour it, so compare only with the same setup |
+| `h1_h2_db` (H1–H2) | First harmonic minus second, dB | Higher = breathier, lower (negative) = more pressed. Vowel and pitch move it, so compare the same drill and notes |
+| `f1_hz`, `f2_hz` | First two formants (mouth and tongue shape) | F1 rises as the jaw opens. Only on notes at 350 Hz or lower; LPC pulls F1 towards a nearby harmonic, so expect ±8% |
+| `vtl_cm` | Apparent vocal tract length from formant spacing | Reads short on an open sung "ah" (about 15 cm for a low male voice). Only a weak hint of voice type |
+| `vibrato_rate_hz`, `vibrato_extent_cents` | Vibrato of the longest note (0.6 s or more) | Typical 4.5–7 Hz; extent ±20–120 cents depending on style. Absent = straight tone |
+| `onset_rise_ms` | Loudness rise time of the first note (10% → 90%) | Under 25 ms reads hard, over 120 ms breathy. **These thresholds are first guesses**: the singer's takes mostly read about 100 ms, so compare against their own usual before calling it |
+| `loudness_slope_db_per_s` | Loudness trend over the longest note | Negative = fading. Over −2 dB per second on sustains suggests running out of air |
+
+Battery measures (see `drills.md`):
+
+| Measure | How to read it |
+|---|---|
+| `held_s` (longest note, `max-sustain`) | Maximum phonation time. Under 10 s is a warning sign for breath; healthy adults usually reach 15 s or more. Never coach it as a contest |
+| s/z ratio (digest `s_z_ratio`) | Longest /s/ divided by longest /z/. About 1 is typical; above 1.4 can mean air escaping while the voice runs. Needs both sounds in one session |
+| `swell_db`, `cents_per_10db` (`messa-di-voce`) | How far the swell rises and falls (6 dB or more each way is a good swell), and how the pitch moves as it gets louder (negative = flat when loud) |
+| `vowel_space_hz2` (`vowel-ladder`) | Area of the five vowels in the F1–F2 plane. Bigger = clearer vowels, usually a more open mouth. Under 0.25 kHz² counts as small |
+| `discrimination_cents` (ear check) | The smallest pitch difference the singer hears the right way round about 7 times in 10. Untrained listeners land around 10–50 cents. Hearing and singing are separate skills: someone can hear 10 cents and still sing 40 off, which points at production, not the ear |
+
+## Maps, bands and estimates (digest)
+
+- **Voice map**: the usual range (medians of the sirens' lowest and highest notes), register breaks
+  seen in two or more sirens, and the comfortable band (the run of notes held closest to the
+  singer's best steadiness and CPPS). The band can only cover notes that were practised: if the
+  plans only used A2–A3, the band cannot show anything outside it.
+- **Noise bands**: from five earlier sessions on, the digest compares the latest session with the
+  singer's own usual spread for each measure and says "within normal variation" or which measures
+  moved past it (better or worse). Use this instead of judging changes by eye.
+- **Voice type**: a spread over six types, with a confidence, never a verdict. Low confidence under
+  five sessions. Mention it only if the singer asks, or to explain why a range suits them; never
+  set ranges from it (use the measured range).
+- **Gain drift and input processing**: notes when the mic gain seemed to move on its own or the
+  input runs through echo cancelling, noise suppression or auto gain. Then loudness, onset, breath
+  and tone numbers are unreliable.
+
 ## Caveats
 
 1. **Noise between days is large.** With fewer than five sessions, describe impressions, not trends.
@@ -95,5 +137,7 @@ that kind of cue.
    raises the brow value, a squint raises the smile value, and a wide-open "ah" raises the brows a
    little. Before calling out brow tension, check that the mouth or smile did not move at the same
    time.
-6. **In-session scores flatter.** A retention ("cold") block at the start of a later session shows what
+6. **Voice measures depend on the mic and the room.** CPPS, SPR and H1–H2 from a laptop mic are
+   only comparable with the same mic, distance and room. Compare the singer with themselves.
+7. **In-session scores flatter.** A retention ("cold") block at the start of a later session shows what
    was actually learned.
