@@ -197,7 +197,7 @@ impl Take {
         };
         let silent = now - last;
         match &self.task {
-            Task::Single { .. } => {
+            Task::Single { .. } | Task::Model { .. } => {
                 silent >= EARLY_END_SILENCE_S
                     && segment(&self.points, HOP_S).notes.iter().any(|n| n.duration_s() >= EARLY_END_NOTE_S)
             }
@@ -217,7 +217,7 @@ impl Take {
         let tol = self.tolerance_cents;
         let sang = voiced_s >= 0.2;
         let (outcome, note, cents_error, detail) = match &self.task {
-            Task::Single { target } => {
+            Task::Single { target } | Task::Model { target, .. } => {
                 let note = segmentation
                     .notes
                     .iter()

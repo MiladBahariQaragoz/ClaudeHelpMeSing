@@ -33,6 +33,9 @@ pub struct Drill {
     take: Option<Take>,
     results: Vec<TakeResult>,
     last_target: Option<i32>,
+    /// Pitches of the singer's model takes to match instead of tones (pitch matching only).
+    models: Vec<f32>,
+    last_model: Option<u32>,
 }
 
 impl Drill {
@@ -48,7 +51,17 @@ impl Drill {
             take: None,
             results: Vec::new(),
             last_target: None,
+            models: Vec::new(),
+            last_model: None,
         }
+    }
+
+    /// Pitch matching against the singer's own model takes (their sung pitches, MIDI) instead of
+    /// tones from the range; each take picks one, never the same twice in a row when there are
+    /// more. Ignored for other drill kinds.
+    pub fn with_models(mut self, pitches: Vec<f32>) -> Self {
+        self.models = pitches;
+        self
     }
 
     pub fn def(&self) -> &DrillDef {
@@ -128,6 +141,15 @@ impl Drill {
     fn pick_task(&mut self) -> Task {
         let (lo, hi) = (self.params.low.midi(), self.params.high.midi());
         match self.def.kind {
+            DrillKind::PitchMatch if !self.models.is_empty() => {
+                let n = self.models.len() as u32;
+                let mut index = self.next_random() as u32 % n;
+                if n > 1 && Some(index) == self.last_model {
+                    index = (index + 1) % n;
+                }
+                self.last_model = Some(index);
+                Task::Model { index, target: self.models[index as usize] }
+            }
             DrillKind::PitchMatch => Task::Single { target: self.pick(lo, hi) as f32 },
             DrillKind::Scale => {
                 let steps = &self.def.pattern.steps;
@@ -149,16 +171,19 @@ impl Drill {
     fn pick(&mut self, lo: i32, hi: i32) -> i32 {
         let span = (hi - lo + 1).max(1) as u64;
         loop {
-            // xorshift64*
-            self.rng ^= self.rng >> 12;
-            self.rng ^= self.rng << 25;
-            self.rng ^= self.rng >> 27;
-            let r = self.rng.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33;
-            let m = lo + (r % span) as i32;
+            let m = lo + (self.next_random() % span) as i32;
             if span == 1 || Some(m) != self.last_target {
                 self.last_target = Some(m);
                 return m;
             }
         }
+    }
+
+    /// xorshift64*
+    fn next_random(&mut self) -> u64 {
+        self.rng ^= self.rng >> 12;
+        self.rng ^= self.rng << 25;
+        self.rng ^= self.rng >> 27;
+        self.rng.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33
     }
 }

@@ -299,3 +299,40 @@ fn a_siren_that_turns_back_early_or_flips_is_reported() {
     assert!(!jumps.is_empty(), "{:?}", s.breaks);
     assert!((jumps[0].to_midi - jumps[0].from_midi - 3.0).abs() < 1.0, "{jumps:?}");
 }
+
+#[test]
+fn pitch_matching_against_model_takes_plays_them_and_scores_against_their_pitch() {
+    let def = find("pitch-match").unwrap();
+    let mut params = def.defaults;
+    params.reps = 4;
+    let models = vec![45.1, 47.0, 50.2];
+    let mut drill = Drill::new(def, params, 0.0, 3).with_models(models.clone());
+    let mut picked = Vec::new();
+    let mut now = T0;
+    for _ in 0..4 {
+        let ev = drill.next_take(now);
+        let Some(DrillEvent::TakeStarted { task: Task::Model { index, target }, .. }) = ev.first() else {
+            panic!("{ev:?}")
+        };
+        assert_eq!(*target, models[*index as usize]);
+        let tones = ev.iter().find_map(|e| match e {
+            DrillEvent::Take(TakeEvent::Play(t)) => Some(t.clone()),
+            _ => None,
+        });
+        assert_eq!(tones.unwrap()[0].shape, vc_drills::Shape::Model(*index));
+        picked.push(*index);
+        // Sing the model's pitch 10 cents sharp.
+        let (from, _) = drill.take().unwrap().sing_window();
+        let t = *target + 0.1;
+        let pts: Vec<PitchPoint> = (0..250)
+            .map(|i| PitchPoint { t: from + i as f64 * 0.01, midi: (i < 100).then_some(t) })
+            .collect();
+        drill.push(&pts);
+        now = from + 2.0;
+        let ev = drill.tick(now);
+        let r = scored(&ev).pop().expect("scored");
+        assert_eq!(r.outcome, Outcome::Hit);
+        assert!((r.cents_error.unwrap() - 10.0).abs() < 1.0);
+    }
+    assert!(picked.windows(2).all(|w| w[0] != w[1]), "{picked:?}");
+}

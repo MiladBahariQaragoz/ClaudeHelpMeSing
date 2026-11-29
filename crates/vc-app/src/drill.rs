@@ -16,6 +16,7 @@ use vc_drills::{
     Params, Shape, Stage, TakeEvent, TakeResult, Task, Tone, cue, focus_of,
 };
 use vc_dsp::notes::PitchPoint;
+use vc_log::self_model::{self, SelfModel};
 use vc_log::{Cue, Ratings};
 use vc_synth::{Speaker, reference_tone, siren_tone};
 
@@ -37,6 +38,55 @@ pub enum DrillOutput {
     Take(Box<FinishedTake>),
     /// New ratings for the most recent take (sent on every change).
     Rated(Ratings),
+    /// Save the most recent take's held note as a self-model.
+    SaveModel(ModelRequest),
+}
+
+/// What to save as a self-model: the held note's stable part, on the session clock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelRequest {
+    pub drill_id: String,
+    pub from_s: f64,
+    pub to_s: f64,
+    pub sung_midi: f32,
+    pub target_midi: f32,
+    pub cents_error: Option<f32>,
+}
+
+/// Loudness of a model take when played back (RMS, dBFS), like the reference tones.
+const MODEL_RMS_DBFS: f32 = -18.0;
+/// Fade at both ends of a model take, seconds.
+const MODEL_FADE_S: f32 = 0.03;
+
+/// A recorded model take made ready to play as a reference: resampled to the output rate,
+/// cut to `dur_s`, faded in and out, and brought to the reference tones' loudness.
+pub fn prepare_model(samples: &[f32], from_sr: u32, to_sr: u32, dur_s: f32) -> Vec<f32> {
+    let ratio = f64::from(from_sr) / f64::from(to_sr);
+    let len = (((samples.len() as f64) / ratio) as usize).min((dur_s * to_sr as f32) as usize);
+    let mut out: Vec<f32> = (0..len)
+        .map(|i| {
+            let x = i as f64 * ratio;
+            let (k, f) = (x.floor() as usize, (x - x.floor()) as f32);
+            let a = samples.get(k).copied().unwrap_or(0.0);
+            let b = samples.get(k + 1).copied().unwrap_or(a);
+            a + (b - a) * f
+        })
+        .collect();
+    let mean = out.iter().sum::<f32>() / out.len().max(1) as f32;
+    out.iter_mut().for_each(|v| *v -= mean);
+    let fade = ((MODEL_FADE_S * to_sr as f32) as usize).min(len / 2).max(1);
+    for i in 0..fade.min(len) {
+        let g = i as f32 / fade as f32;
+        out[i] *= g;
+        out[len - 1 - i] *= g;
+    }
+    let rms = (out.iter().map(|v| v * v).sum::<f32>() / len.max(1) as f32).sqrt();
+    let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    if rms > 1e-6 {
+        let gain = (10f32.powf(MODEL_RMS_DBFS / 20.0) / rms).min(0.7 / peak);
+        out.iter_mut().for_each(|v| *v *= gain);
+    }
+    out
 }
 
 /// A scored take with everything the session log needs.
@@ -86,6 +136,14 @@ pub struct DrillView {
     low: Note,
     high: Note,
     blind: bool,
+    /// The singer's pitch-matching model takes, newest first.
+    models: Vec<SelfModel>,
+    /// Pitch matching uses the model takes as targets instead of tones.
+    use_models: bool,
+    /// Outcome of the last "save as model" (text, success), shown on the result card.
+    model_status: Option<(String, bool)>,
+    /// Take index whose note was saved, so it is offered once.
+    saved_take: Option<u32>,
     catalog: Catalog,
     /// Cue type for the next run.
     cue_type: CueType,
@@ -110,6 +168,10 @@ impl DrillView {
             low,
             high,
             blind,
+            models: load_models(),
+            use_models: false,
+            model_status: None,
+            saved_take: None,
             catalog: Catalog::builtin(),
             cue_type: CueType::Result,
             tones: HashMap::new(),
@@ -196,7 +258,12 @@ impl DrillView {
             blind: self.blind,
         });
         let seed = (now * 1000.0) as u64 ^ 0x9E37_79B9_7F4A_7C15;
-        let drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed);
+        let mut drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed);
+        if self.models_on() {
+            drill = drill.with_models(self.models.iter().map(|m| m.pitch.midi as f32).collect());
+        }
+        self.model_status = None;
+        self.saved_take = None;
         let mut picker = CuePicker::new(self.cue_type);
         let next_cue = catalog_cue(&mut picker, &self.catalog, &self.def.id, Focus::General);
         self.state = State::Running(Box::new(Running {
@@ -234,6 +301,19 @@ impl DrillView {
                     r.frames.clear();
                     r.result = None;
                     r.cue_in_effect = r.next_cue.take();
+                    if let Task::Model { index, .. } = &r.task
+                        && let Some(m) = self.models.get(*index as usize)
+                    {
+                        r.cue_in_effect = Some(Cue {
+                            kind: CueType::SelfModel.as_str().into(),
+                            id: Some(m.id.clone()),
+                            text: format!(
+                                "Match your model take ({}, {}).",
+                                m.pitch.note,
+                                short_date(&m.created_at)
+                            ),
+                        });
+                    }
                     r.tolerance_change = None;
                     r.ratings = Ratings::default();
                 }
@@ -301,6 +381,7 @@ impl DrillView {
                         .entry((low.round() as i32, top.round() as i32, ms))
                         .or_insert_with(|| siren_tone(hz(low), hz(top), t.dur_s, sr, speaker).into())
                         .clone(),
+                    Shape::Model(i) => self.model_sound(i as usize, t.dur_s, sr),
                 };
                 ((t.start_s * sr as f32).round() as usize, sound)
             })
@@ -316,6 +397,36 @@ impl DrillView {
             }
         }
         out.into()
+    }
+
+    /// Whether this run matches model takes.
+    fn models_on(&self) -> bool {
+        self.def.kind == DrillKind::PitchMatch && self.use_models && !self.models.is_empty()
+    }
+
+    /// Model take `i` ready to play (silence if it cannot be read).
+    fn model_sound(&mut self, i: usize, dur_s: f32, sr: u32) -> Sound {
+        let (Some(m), Some(root)) = (self.models.get(i), vc_log::paths::data_dir()) else {
+            return Arc::from(Vec::new());
+        };
+        match self_model::load_audio(&root, m) {
+            Ok((samples, from_sr)) => prepare_model(&samples, from_sr, sr, dur_s).into(),
+            Err(e) => {
+                eprintln!("vocal-coach: could not read model take {}: {e}", m.id);
+                Arc::from(Vec::new())
+            }
+        }
+    }
+
+    /// The app reports how saving a model went.
+    pub fn model_saved(&mut self, result: std::io::Result<()>) {
+        self.model_status = Some(match result {
+            Ok(()) => {
+                self.models = load_models();
+                ("Saved as your model take. Use it under Target in the setup.".into(), true)
+            }
+            Err(e) => (format!("Could not save it: {e}."), false),
+        });
     }
 
     fn finish(&mut self) {
@@ -392,6 +503,26 @@ impl DrillView {
         };
         ui.label(egui::RichText::new(explain).color(theme::MUTED));
         ui.add_space(14.0);
+        if self.def.kind == DrillKind::PitchMatch {
+            caption(ui, "TARGET");
+            ui.horizontal(|ui| {
+                theme::light_hover(ui);
+                ui.selectable_value(&mut self.use_models, false, "Piano tone");
+                let n = self.models.len();
+                ui.add_enabled_ui(n > 0, |ui| {
+                    ui.selectable_value(&mut self.use_models, true, format!("My model takes ({n})"));
+                });
+            });
+            let explain = if self.models.is_empty() {
+                "No model takes yet: after a good take, choose \"Save as my model take\"."
+            } else if self.use_models {
+                "Each take plays one of your own good takes; match it."
+            } else {
+                "A piano-like tone from your range."
+            };
+            ui.label(egui::RichText::new(explain).color(theme::MUTED));
+            ui.add_space(14.0);
+        }
         caption(ui, "TIPS");
         let types = self.catalog.types_for(&self.def.id);
         if !types.contains(&self.cue_type) {
@@ -447,6 +578,34 @@ impl DrillView {
                 if res.outcome != Outcome::Silent && ratings_ui(ui, &mut r.ratings, tip) {
                     self.output.push(DrillOutput::Rated(r.ratings));
                 }
+                // A good held note can become a model take (pitch matching).
+                if let (Some(note), Outcome::Hit, DrillKind::PitchMatch) =
+                    (res.note, res.outcome, self.def.kind)
+                {
+                    ui.add_space(12.0);
+                    if self.saved_take == Some(r.index) {
+                        if let Some((text, ok)) = &self.model_status {
+                            let color = if *ok { theme::GOOD.0 } else { theme::OFF.0 };
+                            ui.label(egui::RichText::new(text).font(theme::font(13.0)).color(color));
+                        }
+                    } else if ui
+                        .add(theme::secondary_button("Save as my model take"))
+                        .on_hover_text("Keep this note to match against in later takes.")
+                        .clicked()
+                    {
+                        let listen = f64::from(self.def.timing.listen_s);
+                        self.saved_take = Some(r.index);
+                        self.model_status = Some(("Saving…".into(), true));
+                        self.output.push(DrillOutput::SaveModel(ModelRequest {
+                            drill_id: self.def.id.clone(),
+                            from_s: note.start_s,
+                            to_s: note.end_s.min(note.start_s + listen),
+                            sung_midi: note.midi,
+                            target_midi: res.target_midi,
+                            cents_error: res.cents_error,
+                        }));
+                    }
+                }
                 if !r.drill.is_finished() {
                     ui.add_space(14.0);
                     caption(ui, "NEXT TAKE");
@@ -475,6 +634,9 @@ impl DrillView {
             (stage, _) => {
                 let kind = self.def.kind;
                 let (title, body) = match (stage, kind) {
+                    (Stage::Listen, DrillKind::PitchMatch) if matches!(r.task, Task::Model { .. }) => {
+                        ("Listen", "Hear your model take. Don't sing yet.")
+                    }
                     (Stage::Listen, DrillKind::PitchMatch) => ("Listen", "Hear the note. Don't sing yet."),
                     (Stage::Listen, DrillKind::Scale) => {
                         ("Listen", "Hear the notes go up and back down. Don't sing yet.")
@@ -568,6 +730,21 @@ enum Action {
     Start,
     Next,
     Close,
+}
+
+/// The pitch-matching model takes, newest first.
+fn load_models() -> Vec<SelfModel> {
+    vc_log::paths::data_dir()
+        .map(|root| self_model::list(&root).into_iter().filter(|m| m.drill_id == "pitch-match").collect())
+        .unwrap_or_default()
+}
+
+/// "Dec 3" from an RFC 3339 time.
+fn short_date(rfc3339: &str) -> String {
+    rfc3339
+        .parse::<jiff::Timestamp>()
+        .map(|t| t.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%b %-d").to_string())
+        .unwrap_or_else(|_| rfc3339.chars().take(10).collect())
 }
 
 /// A catalog cue as logged; `None` with result tips or when the drill has none of the type.
@@ -820,6 +997,20 @@ mod tests {
             .collect();
         out.drop_without_applying_deltas();
         texts
+    }
+
+    #[test]
+    fn a_model_take_is_made_ready_to_play() {
+        // A quiet 1.5 s recording at 44.1 kHz with a DC offset, played at 48 kHz in a 1.2 s slot.
+        let rec: Vec<f32> = (0..66_150).map(|i| 0.02 + 0.01 * (i as f32 * 0.0157).sin()).collect();
+        let out = prepare_model(&rec, 44_100, 48_000, 1.2);
+        assert_eq!(out.len(), 57_600, "cut to the slot");
+        assert!(out[0].abs() < 1e-6 && out[out.len() - 1].abs() < 1e-4, "faded");
+        let rms = (out.iter().map(|v| v * v).sum::<f32>() / out.len() as f32).sqrt();
+        assert!((20.0 * rms.log10() - MODEL_RMS_DBFS).abs() < 1.0, "as loud as the tones: {rms}");
+        assert!(out.iter().all(|v| v.abs() <= 0.7 + 1e-6));
+        // A short recording keeps its length.
+        assert_eq!(prepare_model(&rec[..24_000], 48_000, 48_000, 1.2).len(), 24_000);
     }
 
     #[test]
