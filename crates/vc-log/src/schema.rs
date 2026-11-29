@@ -25,6 +25,10 @@ pub struct Session {
     pub setup: Setup,
     /// Plan the session followed, if any.
     pub plan_id: Option<String>,
+    /// Singing style the session was sung in (`data/styles.toml` id; absent in older sessions,
+    /// which count as the default, pop).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
     pub takes: Vec<TakeSummary>,
     /// Seconds with a voiced pitch during takes.
     pub phonation_seconds: f64,

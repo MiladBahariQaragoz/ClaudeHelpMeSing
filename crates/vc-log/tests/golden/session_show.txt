@@ -1,4 +1,4 @@
-Session: 2026-12-05 19:05, 16 min, 21 takes, plan plan-2026-12-05 (id dd0005).
+Session: 2026-12-05 19:05, 16 min, 21 takes, plan plan-2026-12-05, style pop (id dd0005).
 Setup: mic Built-in Audio Analog Stereo; output Built-in Audio Analog Stereo (15 ms); noise floor -52 dBFS; neutral face recorded.
 - siren: 5 takes (live); 4 hit, 1 miss; range A2–A#3; 0.4 breaks per take; tolerance 50; face: mouth 0.21; effort 4.0 ease 8.0 (5 rated)
 - pitch-match: 10 takes (live); 9 hit, 0 miss, 1 silent; typical error -6 cents (flat); steadiness 13 cents; 2 scooped; tolerance 50→30; face: mouth 0.23, brows~pitch r +0.41; effort 5.0 ease 6.0 (5 rated)

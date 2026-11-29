@@ -99,9 +99,15 @@ impl VocalCoachApp {
         let log = vc_log::paths::data_dir().map(|root| {
             let session_id = SessionId::random().to_string();
             let started = jiff::ZonedDateTime::now();
-            let log = SessionLog::new(root, &session_id, &started, env!("CARGO_PKG_VERSION"), SAMPLE_RATE);
+            let settings = Settings::load();
+            let style = vc_log::styles::or_default(settings.style.as_deref());
+            if settings.style.as_deref().is_some_and(|s| s != style.id) {
+                eprintln!("vocal-coach: unknown style {:?} in settings; using {}", settings.style, style.id);
+            }
+            let log = SessionLog::new(root, &session_id, &started, env!("CARGO_PKG_VERSION"), SAMPLE_RATE)
+                .with_style(&style.id);
             SessionLogger {
-                writer: LogWriter::spawn(log, Settings::load().record_audio),
+                writer: LogWriter::spawn(log, settings.record_audio),
                 session_id,
                 takes: 0,
                 devices_logged: false,

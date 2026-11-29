@@ -198,6 +198,8 @@ pub struct SessionDigest {
     /// `null` when the session did not close (still running, or the app stopped).
     pub minutes: Option<f64>,
     pub plan_id: Option<String>,
+    /// Singing style (`data/styles.toml` id); older sessions without one count as the default.
+    pub style: String,
     pub input: Option<String>,
     pub output: Option<String>,
     /// Output delay, measured if available, else reported, ms.
@@ -439,6 +441,7 @@ fn session_digest(l: &Loaded) -> SessionDigest {
         started_at: s.started_at.clone(),
         minutes,
         plan_id: s.plan_id.clone(),
+        style: crate::styles::or_default(s.style.as_deref()).id.clone(),
         input: s.devices.input.as_ref().map(|d| d.name.clone()),
         output: out.map(|d| d.name.clone()),
         output_latency_ms: out.map(|d| d.measured_latency_ms.unwrap_or(d.reported_latency_ms)),
@@ -772,8 +775,9 @@ fn render_latest(o: &mut String, l: &SessionDigest) {
     let plan = l.plan_id.as_deref().unwrap_or("none");
     let _ = writeln!(
         o,
-        "Latest session: {when}, {length}, {}, plan {plan} (id {}).",
+        "Latest session: {when}, {length}, {}, plan {plan}, style {} (id {}).",
         plural(l.takes, "take"),
+        l.style,
         l.session_id
     );
     let mut setup = Vec::new();

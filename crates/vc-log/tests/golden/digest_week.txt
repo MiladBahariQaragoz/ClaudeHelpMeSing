@@ -3,7 +3,7 @@ Vocal Coach digest, last 7 days
 Note: 1 session folder(s) could not be read and are left out: 2026-12-04T10-00-00_broken (EOF while parsing an object at line 1 column 1).
 Note: The latest session has no end time (still running, or the app stopped).
 
-Latest session: 2026-12-07 19:05, not closed, 21 takes, plan plan-2026-12-05 (id ff0007).
+Latest session: 2026-12-07 19:05, not closed, 21 takes, plan plan-2026-12-05, style pop (id ff0007).
 Setup: mic Built-in Audio Analog Stereo; output Built-in Audio Analog Stereo (15 ms); noise floor -52 dBFS; neutral face recorded.
 - siren: 5 takes (live); 4 hit, 1 miss; range A2–B3; 0.4 breaks per take; tolerance 50; face: mouth 0.21; effort 4.0 ease 8.0 (5 rated)
 - pitch-match: 10 takes (live); 9 hit, 0 miss, 1 silent; typical error +0 cents (centred); steadiness 13 cents; 3 scooped; tolerance 50→30; face: mouth 0.25, brows~pitch r +0.41; effort 5.0 ease 6.0 (5 rated)

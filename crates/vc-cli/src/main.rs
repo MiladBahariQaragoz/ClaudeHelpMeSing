@@ -35,6 +35,8 @@ commands:
   battery [--print]
                   make the diagnostic battery today's plan, on notes from the recent sirens
                   (--print: only print it)
+  styles          the singing styles and what each allows (set one with style = <id> in
+                  ~/.config/vocal-coach/settings.toml; default pop)
   models fetch    download the face models (pinned files, SHA-256 checked)
   models status   check the face model files
   version         print the version";
@@ -52,6 +54,7 @@ fn main() -> ExitCode {
         ["plan", "show"] => plan_cmd::show(),
         ["battery"] => plan_cmd::battery(false),
         ["battery", "--print"] => plan_cmd::battery(true),
+        ["styles"] => styles_cmd(),
         ["models", action @ ("fetch" | "status")] => models_cmd(action),
         ["version" | "--version"] => {
             out!("vcoach {}", env!("CARGO_PKG_VERSION"));
@@ -59,6 +62,26 @@ fn main() -> ExitCode {
         }
         _ => usage(),
     }
+}
+
+fn styles_cmd() -> ExitCode {
+    for s in vc_log::styles::all() {
+        let default = if s.id == vc_log::styles::DEFAULT_STYLE { " (default)" } else { "" };
+        out!("{}: {}{default}", s.id, s.name);
+        out!("  {}", s.description);
+        out!(
+            "  resonance {}, vibrato {} ({:.0}–{:.0} cents), in tune within ±{:.0} cents, scoops past {:.0} cents, breathy above H1–H2 {:.0} dB{}",
+            s.resonance,
+            s.vibrato,
+            s.vibrato_extent_cents[0],
+            s.vibrato_extent_cents[1],
+            s.pitch_tolerance_cents,
+            s.scoop_tolerance_cents,
+            s.max_h1_h2_db,
+            if s.loud_high_notes { ", high notes loud" } else { "" }
+        );
+    }
+    ExitCode::SUCCESS
 }
 
 fn usage() -> ExitCode {
