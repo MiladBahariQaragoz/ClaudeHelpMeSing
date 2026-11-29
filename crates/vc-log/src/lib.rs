@@ -15,6 +15,7 @@
 //!
 //! [`digest`] turns the files into the plain-language summary `vcoach digest` prints.
 
+pub mod bands;
 pub mod digest;
 pub mod flac;
 pub mod index;

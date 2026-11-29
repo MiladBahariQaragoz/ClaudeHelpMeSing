@@ -418,5 +418,117 @@
   "notes": [
     "1 session folder(s) could not be read and are left out: 2026-12-04T10-00-00_broken (EOF while parsing an object at line 1 column 1).",
     "The latest session has no end time (still running, or the app stopped)."
+  ],
+  "bands": [
+    {
+      "drill_id": "siren",
+      "measure": "hit_pct",
+      "latest": 80.0,
+      "median": 80.0,
+      "low": 35.28,
+      "high": 124.72,
+      "sessions": 5,
+      "status": "within",
+      "better": null
+    },
+    {
+      "drill_id": "siren",
+      "measure": "mouth_open_median",
+      "latest": 0.21,
+      "median": 0.21,
+      "low": 0.16,
+      "high": 0.26,
+      "sessions": 5,
+      "status": "within",
+      "better": null
+    },
+    {
+      "drill_id": "pitch-match",
+      "measure": "hit_pct",
+      "latest": 100.0,
+      "median": 100.0,
+      "low": 80.0,
+      "high": 120.0,
+      "sessions": 5,
+      "status": "within",
+      "better": null
+    },
+    {
+      "drill_id": "pitch-match",
+      "measure": "abs_cents_median",
+      "latest": 4.0,
+      "median": 8.0,
+      "low": -3.12,
+      "high": 19.12,
+      "sessions": 5,
+      "status": "within",
+      "better": null
+    },
+    {
+      "drill_id": "pitch-match",
+      "measure": "steadiness_median",
+      "latest": 13.0,
+      "median": 12.0,
+      "low": 7.0,
+      "high": 17.0,
+      "sessions": 5,
+      "status": "within",
+      "better": null
+    },
+    {
+      "drill_id": "pitch-match",
+      "measure": "mouth_open_median",
+      "latest": 0.25,
+      "median": 0.21,
+      "low": 0.14,
+      "high": 0.28,
+      "sessions": 5,
+      "status": "within",
+      "better": null
+    },
+    {
+      "drill_id": "five-note-scale",
+      "measure": "hit_pct",
+      "latest": 100.0,
+      "median": 67.0,
+      "low": 19.01,
+      "high": 114.99,
+      "sessions": 5,
+      "status": "within",
+      "better": null
+    },
+    {
+      "drill_id": "five-note-scale",
+      "measure": "abs_cents_median",
+      "latest": 23.0,
+      "median": 23.0,
+      "low": 13.0,
+      "high": 33.0,
+      "sessions": 5,
+      "status": "within",
+      "better": null
+    },
+    {
+      "drill_id": "five-note-scale",
+      "measure": "steadiness_median",
+      "latest": 11.0,
+      "median": 11.0,
+      "low": 6.0,
+      "high": 16.0,
+      "sessions": 5,
+      "status": "within",
+      "better": null
+    },
+    {
+      "drill_id": "five-note-scale",
+      "measure": "mouth_open_median",
+      "latest": 0.21,
+      "median": 0.21,
+      "low": 0.16,
+      "high": 0.26,
+      "sessions": 5,
+      "status": "within",
+      "better": null
+    }
   ]
 }
