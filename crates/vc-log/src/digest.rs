@@ -230,7 +230,9 @@ pub struct DrillStats {
     pub miss: u32,
     pub no_steady_note: u32,
     pub silent: u32,
-    /// Hits of the takes that were sung (silent takes left out), %.
+    /// Takes that are not scored as hit or miss, such as a finished or stopped ear check.
+    pub checks: u32,
+    /// Hits of the takes that were sung (silent takes and checks left out), %.
     pub hit_pct: Option<f64>,
     pub feedback_levels: Vec<String>,
     pub tolerance_first: Option<f64>,
@@ -494,13 +496,14 @@ pub fn drill_stats(drill_id: &str, takes: &[&TakeSummary]) -> DrillStats {
             "hit" => d.hit += 1,
             "miss" => d.miss += 1,
             "no-steady-note" => d.no_steady_note += 1,
-            _ => d.silent += 1,
+            "silent" => d.silent += 1,
+            _ => d.checks += 1,
         }
         if !d.feedback_levels.contains(&t.feedback_level) {
             d.feedback_levels.push(t.feedback_level.clone());
         }
     }
-    let sung = d.takes - d.silent;
+    let sung = d.takes - d.silent - d.checks;
     d.hit_pct = (sung > 0).then(|| round(100.0 * f64::from(d.hit) / f64::from(sung), 0));
     d.tolerance_first = takes.first().map(|t| t.summary.tolerance_cents);
     d.tolerance_last = takes.last().map(|t| t.summary.tolerance_cents);
@@ -632,7 +635,7 @@ fn cue_stats(takes: &[&TakeSummary]) -> Vec<CueStats> {
             }
         };
         out[i].takes += 1;
-        if t.summary.outcome != "silent" {
+        if is_scored(&t.summary.outcome) {
             hits[i].1 += 1;
             hits[i].0 += u32::from(t.summary.outcome == "hit");
         }
@@ -887,15 +890,25 @@ fn render_latest(o: &mut String, l: &SessionDigest) {
     }
 }
 
+/// Whether a take outcome counts as sung and scored (hit or miss) in hit rates.
+fn is_scored(outcome: &str) -> bool {
+    matches!(outcome, "hit" | "miss" | "no-steady-note")
+}
+
 fn drill_line(d: &DrillStats) -> String {
     let mut parts =
         vec![format!("{}: {} ({})", d.drill_id, plural(d.takes, "take"), d.feedback_levels.join(", "))];
-    let mut outcome = format!("{} hit, {} miss", d.hit, d.miss);
+    let only_checks = d.checks > 0 && d.hit + d.miss + d.no_steady_note + d.silent == 0;
+    let mut outcome = if only_checks { String::new() } else { format!("{} hit, {} miss", d.hit, d.miss) };
     if d.no_steady_note > 0 {
         let _ = write!(outcome, ", {} no steady note", d.no_steady_note);
     }
     if d.silent > 0 {
         let _ = write!(outcome, ", {} silent", d.silent);
+    }
+    if d.checks > 0 {
+        let sep = if outcome.is_empty() { "" } else { ", " };
+        let _ = write!(outcome, "{sep}{}", plural(d.checks, "check"));
     }
     parts.push(outcome);
     if let (Some(h), Some(e)) = (d.notes_hit, d.notes_expected) {
@@ -932,7 +945,9 @@ fn drill_line(d: &DrillStats) -> String {
             parts.push(format!("{} found the note after trying others", d.searched));
         }
     }
-    if let (Some(a), Some(b)) = (d.tolerance_first, d.tolerance_last) {
+    if let (Some(a), Some(b)) = (d.tolerance_first, d.tolerance_last)
+        && !only_checks
+    {
         parts.push(if a == b { format!("tolerance {a:.0}") } else { format!("tolerance {a:.0}→{b:.0}") });
     }
     let mut face = Vec::new();
@@ -1188,5 +1203,32 @@ mod tests {
         assert_eq!(d.abs_cents_median, Some(22.0));
         // Two hits came after other notes; the miss is not "found".
         assert_eq!(d.searched, 2);
+    }
+
+    #[test]
+    fn ear_checks_are_counted_as_checks_not_silent_takes() {
+        // The battery run of 2026-11-29 printed three ear checks as "0 hit, 0 miss, 3 silent".
+        let check = |outcome: &str| -> TakeSummary {
+            serde_json::from_value(serde_json::json!({
+                "index": 1, "drill_id": "pitch-discrimination", "file": "takes/021_pitch-discrimination.json",
+                "frames_csv": null, "audio_flac": null, "started_s": 0.0, "ended_s": 90.0,
+                "feedback_level": "after-take", "cue": null,
+                "summary": {
+                    "outcome": outcome, "target_note": null, "target_hz": null, "cents_error": null,
+                    "tolerance_cents": 0.0, "notes": 26, "median_abs_cents": null,
+                    "within_tolerance_pct": 80.8, "steadiness_cents": null, "onset_cents": null,
+                    "phonation_s": 0.0, "discrimination_cents": 13.2
+                },
+                "ratings": null
+            }))
+            .expect("a valid take summary")
+        };
+        let takes = [check("done"), check("done"), check("stopped")];
+        let refs: Vec<&TakeSummary> = takes.iter().collect();
+        let d = drill_stats("pitch-discrimination", &refs);
+        assert_eq!((d.silent, d.checks, d.hit_pct), (0, 3, None));
+        let line = drill_line(&d);
+        assert!(line.contains("3 checks"), "{line}");
+        assert!(!line.contains("silent") && !line.contains("hit") && !line.contains("tolerance"), "{line}");
     }
 }
