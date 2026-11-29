@@ -135,10 +135,24 @@ pub struct TakeSummary {
     /// "Imagine first": seconds of silent imagining between the reference and the turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imagine_s: Option<f64>,
+    /// Ear takes (phase 5): every item practised and whether it was right, for spaced repetition
+    /// (`vcoach ear`). One entry per attempt, so an item can appear more than once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ItemResult>,
     /// The singer's ratings; `null` when none were given.
     pub ratings: Option<Ratings>,
 }
 
+/// One attempt at an item in an ear take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ItemResult {
+    /// The item, in the drill's own terms: `P5 up` (interval drills), `length 4` (melody echo),
+    /// `degree 3` (drone), or a quiz answer (`m3`, `minor`, `5`).
+    pub item: String,
+    pub right: bool,
+}
+
+/// The probe a take belonged to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProbeRecord {
     pub problem: String,

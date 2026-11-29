@@ -44,6 +44,10 @@
         },
         "reps": { "description": "Takes in the block; for a quiz, questions (default 30). Not for pitch-discrimination, which ends by itself.", "type": "integer", "minimum": 1, "maximum": 50 },
         "params": { "$ref": "#/$defs/params" },
+        "items": {
+          "description": "\"due\": at block start the app swaps the block's intervals (interval-echo, interval-sing: 3) or answers (quizzes: 4) for the items due for review in `vcoach ear`, topped up with the weakest. Without history the block's own are kept.",
+          "oneOf": [{ "type": "null" }, { "const": "due" }]
+        },
         "cue": {
           "description": "The cue the singer tries in every take of the block. Leave it out (or null) for the app's own after-take tips.",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/cue" }]

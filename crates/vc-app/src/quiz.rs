@@ -9,8 +9,8 @@ use std::sync::Arc;
 use vc_drills::quiz::{Answer, Family, Quiz};
 use vc_drills::task::{Shape, Tone};
 use vc_log::{
-    QuizRecord, QuizTrial, SCHEMA_VERSION, TakeDetail, TakeMetrics, TakeRecord, TakeSummary, TakeTiming,
-    round,
+    ItemResult, QuizRecord, QuizTrial, SCHEMA_VERSION, TakeDetail, TakeMetrics, TakeRecord, TakeSummary,
+    TakeTiming, round,
 };
 use vc_synth::{Speaker, reference_tone};
 
@@ -374,6 +374,11 @@ pub fn take_record(index: u32, session_id: &str, f: &Finished) -> TakeRecord {
         plan_block: f.plan_block,
         probe: None,
         imagine_s: None,
+        items: q
+            .answered
+            .iter()
+            .map(|a| ItemResult { item: a.trial.asked.key(), right: a.correct() })
+            .collect(),
         ratings: None,
     };
     let detail = TakeDetail {

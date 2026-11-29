@@ -9,7 +9,7 @@
 use crate::catalog::{Catalog, CueType};
 use crate::def::{self, DrillDef, DrillKind, Feedback, Params};
 use crate::quiz::{Answer, Family};
-use crate::theory::{Degrees, Directions, IntervalSet};
+use crate::theory::{Degrees, Directions, Interval, IntervalSet};
 use serde_json::{Map, Value};
 use std::fmt;
 use vc_core::Note;
@@ -60,7 +60,14 @@ pub struct Block {
     /// A listening block (the ear check or a quiz): nothing is sung. `params.reps` is the number
     /// of questions and `params.low`/`high` the range of the stimuli.
     pub listen: Option<Listen>,
+    /// `items: "due"`: at block start the app replaces the block's intervals (interval drills) or
+    /// answers (quizzes) with the items due for review (`vcoach ear`), topped up with the weakest.
+    pub due_items: bool,
 }
+
+/// Items a due-items block asks for: intervals for an interval drill, answers for a quiz.
+pub const DUE_INTERVALS: usize = 3;
+pub const DUE_ANSWERS: usize = 4;
 
 /// Listening drills a plan may name besides the sung ones (phase 5).
 pub const LISTEN_DRILLS: [&str; 4] =
@@ -151,7 +158,8 @@ impl fmt::Display for PlanError {
 
 pub const TOP_KEYS: [&str; 8] =
     ["schema_version", "plan_id", "written_by", "written_at", "focus", "rationale", "blocks", "safety_note"];
-pub const BLOCK_KEYS: [&str; 7] = ["drill_id", "reps", "params", "cue", "feedback_level", "note", "probe"];
+pub const BLOCK_KEYS: [&str; 8] =
+    ["drill_id", "reps", "params", "cue", "feedback_level", "note", "probe", "items"];
 /// Problems a probe block may test (the ids of `vcoach problems`).
 pub const PROBE_PROBLEMS: [&str; 12] = [
     "inaccurate-pitch",
@@ -533,10 +541,11 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
             None
         }
     };
+    let due_items = items(c, &at("items"), b.get("items"), def.is_some_and(|d| d.kind.is_interval()));
     if c.errors.len() > before {
         return None;
     }
-    Some(Block { drill_id: def?.id.clone(), params: params?, cue, note, probe, listen: None })
+    Some(Block { drill_id: def?.id.clone(), params: params?, cue, note, probe, listen: None, due_items })
 }
 
 /// A listening block: the ear check or a quiz. Only `reps` (quizzes), the range and the answer set
@@ -595,6 +604,7 @@ fn listen_block(
         c.err(&at("params"), format!("low ({}) is above high ({})", params.low, params.high));
     }
     let note = c.opt_text(&at("note"), b.get("note"), 300);
+    let due_items = items(c, &at("items"), b.get("items"), family.is_some());
     if c.errors.len() > before {
         return None;
     }
@@ -602,7 +612,24 @@ fn listen_block(
         Some(family) => Listen::Quiz { family, answers },
         None => Listen::Discrimination,
     };
-    Some(Block { drill_id: id.into(), params, cue: None, note, probe: None, listen: Some(listen) })
+    Some(Block { drill_id: id.into(), params, cue: None, note, probe: None, listen: Some(listen), due_items })
+}
+
+/// The block's `items` key: `"due"` (only where `allowed`), or absent / null.
+fn items(c: &mut Check, path: &str, v: Option<&Value>, allowed: bool) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(v) if v.as_str() == Some("due") => {
+            if !allowed {
+                c.err(path, "only for interval drills (interval-echo, interval-sing) and quizzes");
+            }
+            allowed
+        }
+        Some(v) => {
+            c.err(path, format!("{v} is not an items choice (only \"due\")"));
+            false
+        }
+    }
 }
 
 /// A quiz's fixed answer set: 2 or more different answers of the family, by short form.
@@ -725,6 +752,43 @@ fn plan_cue(
 }
 
 impl Block {
+    /// How many items a due-items block asks for.
+    pub fn due_count(&self) -> usize {
+        if self.listen.is_some() { DUE_ANSWERS } else { DUE_INTERVALS }
+    }
+
+    /// Puts `items` (from `vc_log::ear::pick`, due first) in place of the block's own intervals or
+    /// answers. Returns whether they were used: a family with no history keeps the plan's own.
+    pub fn use_items(&mut self, items: &[String]) -> bool {
+        match &mut self.listen {
+            Some(Listen::Quiz { family, answers }) => {
+                let picked: Vec<Answer> = items.iter().filter_map(|k| family.answer(k)).collect();
+                if picked.len() < 2 {
+                    return false;
+                }
+                *answers = Some(picked);
+                true
+            }
+            Some(Listen::Discrimination) => false,
+            None => {
+                let picked: Vec<(Interval, bool)> =
+                    items.iter().filter_map(|i| Interval::from_item(i)).collect();
+                if picked.is_empty() {
+                    return false;
+                }
+                let set: Vec<Interval> = picked.iter().map(|p| p.0).collect();
+                self.params.intervals = Some(IntervalSet::of(&set));
+                self.params.direction =
+                    Some(match (picked.iter().all(|p| p.1), picked.iter().any(|p| p.1)) {
+                        (true, _) => Directions::Up,
+                        (false, false) => Directions::Down,
+                        (false, true) => Directions::Both,
+                    });
+                true
+            }
+        }
+    }
+
     /// One line for lists: drill, takes, range, feedback, cue.
     pub fn describe(&self) -> String {
         let p = &self.params;
@@ -735,6 +799,7 @@ impl Block {
             }
             Some(Listen::Quiz { family, answers }) => {
                 let set = match answers {
+                    _ if self.due_items => "due answers first".into(),
                     Some(a) => format!("answers {}", a.iter().map(|a| a.key()).collect::<Vec<_>>().join(" ")),
                     None => "answer set grows with you".into(),
                 };
@@ -764,6 +829,9 @@ impl Block {
                 let degrees: Vec<String> = p.drone_degrees().iter().map(i32::to_string).collect();
                 s.push_str(&format!(", degrees {} over a drone (headphones)", degrees.join("-")));
             }
+        }
+        if self.due_items {
+            s.push_str(", due items first");
         }
         if let Some(p) = &self.probe {
             s.push_str(&format!("; probe {} ({})", p.problem, p.arm.as_str()));
@@ -803,7 +871,6 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theory::Interval;
 
     fn one_block(block: &str) -> Result<Plan, Vec<PlanError>> {
         parse(&format!(
@@ -1030,6 +1097,54 @@ mod tests {
         assert!(
             errors(r#"{"drill_id": "pitch-match", "params": {"answers": ["m3", "M3"]}}"#)[0]
                 .contains("only for quiz drills")
+        );
+    }
+
+    #[test]
+    fn due_items_replace_the_blocks_own_targets() {
+        let mut p = parse(
+            r#"{"schema_version": 1, "plan_id": "plan-due", "written_by": "t", "written_at": "2026-12-01T10:00:00Z",
+                "focus": "Review", "blocks": [
+                {"drill_id": "interval-echo", "reps": 6, "items": "due"},
+                {"drill_id": "interval-names", "reps": 20, "items": "due"},
+                {"drill_id": "interval-sing", "items": null}
+            ]}"#,
+        )
+        .unwrap();
+        assert!(p.blocks[0].due_items && p.blocks[1].due_items && !p.blocks[2].due_items);
+        assert!(p.blocks[0].describe().ends_with("due items first"), "{}", p.blocks[0].describe());
+        assert!(p.blocks[1].describe().contains("due answers first"));
+        assert_eq!((p.blocks[0].due_count(), p.blocks[1].due_count()), (DUE_INTERVALS, DUE_ANSWERS));
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let b = &mut p.blocks[0];
+        assert!(b.use_items(&s(&["P4 up", "m3 down"])));
+        assert_eq!(b.params.interval_set().names(), ["m3", "P4"]);
+        assert_eq!(b.params.directions(), Directions::Both);
+        assert!(b.use_items(&s(&["M2 down"])));
+        assert_eq!((b.params.interval_set().names(), b.params.directions()), (vec!["M2"], Directions::Down));
+        assert!(!b.use_items(&[]), "no history: keep the plan's own");
+        let q = &mut p.blocks[1];
+        assert!(!q.use_items(&s(&["m3"])), "one answer is no choice");
+        assert!(q.use_items(&s(&["m3", "M3", "P5"])));
+        let thirds =
+            [Interval::MinorThird, Interval::MajorThird, Interval::PerfectFifth].map(Answer::Interval);
+        assert_eq!(
+            q.listen,
+            Some(Listen::Quiz { family: Family::IntervalNames, answers: Some(thirds.to_vec()) })
+        );
+        let errors =
+            |b: &str| one_block(b).unwrap_err().into_iter().map(|e| e.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            errors(r#"{"drill_id": "melody-echo", "items": "due"}"#),
+            ["blocks[0].items: only for interval drills (interval-echo, interval-sing) and quizzes"]
+        );
+        assert_eq!(
+            errors(r#"{"drill_id": "chord-quality", "items": "all"}"#),
+            ["blocks[0].items: \"all\" is not an items choice (only \"due\")"]
+        );
+        assert!(
+            errors(r#"{"drill_id": "pitch-discrimination", "items": "due"}"#)[0]
+                .contains("only for interval drills")
         );
     }
 }

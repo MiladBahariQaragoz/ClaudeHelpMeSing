@@ -314,6 +314,7 @@ pub fn take_record(index: u32, session_id: &str, f: &Finished) -> TakeRecord {
         plan_block: f.plan_block,
         probe: None,
         imagine_s: None,
+        items: Vec::new(),
         ratings: None,
     };
     let detail = TakeDetail {

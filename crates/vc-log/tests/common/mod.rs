@@ -76,6 +76,7 @@ pub fn take(index: u32) -> TakeRecord {
         plan_block: None,
         probe: None,
         imagine_s: None,
+        items: Vec::new(),
         ratings: None,
     };
     let detail = TakeDetail {

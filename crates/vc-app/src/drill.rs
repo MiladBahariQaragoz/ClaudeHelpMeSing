@@ -304,7 +304,8 @@ impl DrillView {
         }
         let Some(run) = &mut self.plan else { return };
         run.active = true;
-        let b = run.plan.blocks[run.block].clone();
+        let mut b = run.plan.blocks[run.block].clone();
+        with_due_items(&mut b);
         let index = run.block as u32 + 1;
         let Some(def) = vc_drills::def::find(&b.drill_id) else { return };
         self.def = def;
@@ -322,7 +323,11 @@ impl DrillView {
     /// quiz); returns whether it was one. Needs no audio until the card plays its first stimulus.
     fn start_listen_block(&mut self) -> bool {
         let Some(run) = &mut self.plan else { return false };
-        let b = &run.plan.blocks[run.block];
+        let mut b = run.plan.blocks[run.block].clone();
+        if b.listen.is_none() {
+            return false;
+        }
+        with_due_items(&mut b);
         let Some(listen) = &b.listen else { return false };
         run.active = true;
         let index = run.block as u32 + 1;
@@ -1290,6 +1295,19 @@ fn held_back_ui(
 }
 
 /// The pitch-matching model takes, newest first.
+/// A due-items block (`items: "due"`): its intervals or answers become the items due for review,
+/// from the logs. Without any history the block keeps the plan's own.
+fn with_due_items(b: &mut vc_drills::plan::Block) {
+    if !b.due_items {
+        return;
+    }
+    let Some(root) = vc_log::paths::data_dir() else { return };
+    let (all, _) = vc_log::digest::load_sessions(&root);
+    let states = vc_log::ear::states(&vc_log::ear::attempts(&all), vc_log::ear::today());
+    let items = vc_log::ear::pick(&states, &b.drill_id, b.due_count());
+    b.use_items(&items);
+}
+
 fn load_models() -> Vec<SelfModel> {
     vc_log::paths::data_dir()
         .map(|root| self_model::list(&root).into_iter().filter(|m| m.drill_id == "pitch-match").collect())
