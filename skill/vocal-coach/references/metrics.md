@@ -91,6 +91,9 @@ that kind of cue.
 4. **Compare like with like**: the same drill, a similar range, and the same feedback level. Blind
    takes score worse than seen ones at first; that is expected.
 5. **Face values** depend on light, distance and camera angle. Use them as trends within a session
-   and across similar setups.
+   and across similar setups. The face model's expression values also leak into each other: a smile
+   raises the brow value, a squint raises the smile value, and a wide-open "ah" raises the brows a
+   little. Before calling out brow tension, check that the mouth or smile did not move at the same
+   time.
 6. **In-session scores flatter.** A retention ("cold") block at the start of a later session shows what
    was actually learned.
