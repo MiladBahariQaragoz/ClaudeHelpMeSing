@@ -23,6 +23,10 @@ pub const WIDTH: u32 = 640;
 pub const HEIGHT: u32 = 480;
 pub const FPS: u32 = 30;
 
+/// `V4L2_CID_EXPOSURE_AUTO_PRIORITY` ("exposure, dynamic framerate"): when on, the camera may
+/// stretch exposure in dim light and drop to ~10 fps.
+const EXPOSURE_AUTO_PRIORITY: u32 = 0x009a_0903;
+
 /// How often to look for a camera when there is none.
 const SEARCH_EVERY: Duration = Duration::from_secs(1);
 /// Longest wait for a frame before the stream counts as stalled (and the stop flag is checked).
@@ -159,13 +163,30 @@ impl CameraFeed {
     }
 
     pub fn status(&self) -> CameraStatus {
-        self.shared
-            .lock()
-            .map_or(CameraStatus::Searching, |s| s.status.clone().unwrap_or(CameraStatus::Searching))
+        self.handle().status()
     }
 
     pub fn stats(&self) -> CameraStats {
-        self.shared.lock().map(|s| s.stats).unwrap_or_default()
+        self.handle().stats()
+    }
+
+    /// Status and stats, readable from another thread while this feed is used elsewhere.
+    pub fn handle(&self) -> CameraHandle {
+        CameraHandle(self.shared.clone())
+    }
+}
+
+/// Read-only view of a [`CameraFeed`]'s status and stats.
+#[derive(Clone, Debug)]
+pub struct CameraHandle(Arc<Mutex<Shared>>);
+
+impl CameraHandle {
+    pub fn status(&self) -> CameraStatus {
+        self.0.lock().map_or(CameraStatus::Searching, |s| s.status.clone().unwrap_or(CameraStatus::Searching))
+    }
+
+    pub fn stats(&self) -> CameraStats {
+        self.0.lock().map(|s| s.stats).unwrap_or_default()
     }
 }
 
@@ -310,6 +331,10 @@ fn open(path: &Path) -> std::io::Result<Device> {
     let mut params = dev.params()?;
     params.interval = Fraction::new(1, FPS);
     dev.set_params(&params)?;
+    // Keep 30 fps in dim light (a darker picture tracks better than a slow one). Off is the
+    // driver's default; cameras without the control ignore this.
+    let _ = dev
+        .set_control(v4l::Control { id: EXPOSURE_AUTO_PRIORITY, value: v4l::control::Value::Boolean(false) });
     Ok(dev)
 }
 

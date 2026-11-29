@@ -7,7 +7,7 @@ exclude = ["spikes"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.92"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/MiladBahariQaragoz/ClaudeHelpMeSing"
 
@@ -19,7 +19,7 @@ vc-audio = { path = "crates/vc-audio" }
 vc-synth = { path = "crates/vc-synth" }
 vc-drills = { path = "crates/vc-drills" }
 vc-log = { path = "crates/vc-log" }
-vc-vision = { path = "crates/vc-vision" }
+vc-vision = { path = "crates/vc-vision", default-features = false }
 proptest = "1"
 
 [workspace.lints.rust]
@@ -36,4 +36,9 @@ debug = "line-tables-only"
 
 # The JPEG decoder takes ~70 ms per camera frame unoptimized (30 fps needs < 33 ms); ~1 ms optimized.
 [profile.dev.package.zune-jpeg]
+opt-level = 3
+
+# Image preprocessing for the face models (two resamplings per frame) needs optimizing to keep
+# 30 fps under `cargo run`.
+[profile.dev.package.vc-vision]
 opt-level = 3

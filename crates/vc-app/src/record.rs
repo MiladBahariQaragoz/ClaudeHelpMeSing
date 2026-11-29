@@ -189,7 +189,7 @@ mod tests {
                 .map(|f| PitchPoint { t: f.t, midi: f.f0_hz.map(|hz| 69.0 + 12.0 * (hz / 440.0).log2()) })
                 .collect();
             take.push(&points);
-            let now = batch[2].t + if n % 2 == 0 { 0.0 } else { 0.004 };
+            let now = batch[2].t + if n.is_multiple_of(2) { 0.0 } else { 0.004 };
             for e in take.tick(now) {
                 if let TakeEvent::Scored(r) = e {
                     result = Some(r);

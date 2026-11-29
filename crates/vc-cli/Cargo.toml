@@ -13,6 +13,9 @@ name = "vcoach"
 path = "src/main.rs"
 
 [dependencies]
+vc-log.workspace = true
+vc-vision.workspace = true
+ureq = "3.5.2"
 
 [lints]
 workspace = true
