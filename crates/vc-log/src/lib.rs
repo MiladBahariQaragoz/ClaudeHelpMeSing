@@ -18,6 +18,7 @@
 pub mod digest;
 pub mod flac;
 pub mod index;
+pub mod map;
 pub mod paths;
 pub mod saved_neutral;
 pub mod schema;
