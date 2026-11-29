@@ -53,6 +53,21 @@ In a plan, name a catalog cue by `id` (its text is used), or give `type` and `te
 
 A catalog `id` must fit the block's drill and cue type, or `vcoach plan validate` refuses it.
 
+## Cues for ear drills
+
+The catalog has no cues for the ear drills yet: give a block's cue as your own `text`. Good ear
+cues send attention to the sound in the head before the voice moves:
+
+- Imagery: "Hear the second note land before you sing it, like a ball you watch drop into a cup."
+- External: "Sing the tune back to the speaker, as if answering it."
+- Analogy: "Copy the tune like tracing a drawing: the shape first, then the details."
+
+On result cards the app gives its own tips for these drills: how many notes were kept and to play
+the tune back in the head (memory), the step that went the wrong way (shape), whether the steps
+came out too narrow or too wide ("reach a little further, like stretching for the next stair"),
+and against a drone which degree was off and to let it settle "until the two sounds stop beating".
+Listening drills (the ear check and the quizzes) take no cue.
+
 ## Catalog
 
 The cues built into the app. "Drills" lists where each cue can be used. "Helps with" lists the

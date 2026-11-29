@@ -27,13 +27,15 @@ Everything goes through files and the `vcoach` command. You need no other tools.
 2. Run `vcoach problems`. It lists the problems the logs show, most likely first, each with its
    evidence, a confidence, a probe that would test it and drills for it. Read
    `references/problems.md` before you act on one.
-3. Run `vcoach plan show` to see the plan the singer last had. Sessions that ran it carry its id
+3. If the digest has an **Ear** section or a problem is one of `pitch-hearing`, `pitch-mapping`,
+   `melody-memory` or `interval-size`, run `vcoach ear` too and read `references/ear.md`.
+4. Run `vcoach plan show` to see the plan the singer last had. Sessions that ran it carry its id
    ("plan <id>" in the digest). Takes outside the plan are free practice.
-4. Only if a question needs more detail, run `vcoach session show <id>`. It lists every take: target,
+5. Only if a question needs more detail, run `vcoach session show <id>`. It lists every take: target,
    outcome, error, cue in effect and ratings. The raw files are under
    `~/.local/share/vocal-coach/sessions/<folder>/` (or `$XDG_DATA_HOME/vocal-coach/`) (`session.json`, `takes/NNN_<drill>.json`, and
    10 ms frame CSVs). Open the frame CSVs only when a question really needs them.
-5. Read `references/metrics.md` before you interpret any number. Read `references/drills.md` and
+6. Read `references/metrics.md` before you interpret any number. Read `references/drills.md` and
    `references/cues.md` before you write a plan.
 
 If `vcoach` says there are no sessions, say so. Then offer a first plan that maps the singer's range
@@ -49,8 +51,15 @@ If `vcoach` says there are no sessions, say so. Then offer a first plan that map
   the help helped, and adjusts the confidence.
 - About every two weeks, or when there is no recent one, suggest the diagnostic battery
   (`vcoach battery`, about 8 minutes). It measures the whole voice the same way each time: range,
-  longest note, s/z, sustains, vowels, a swell and a scale. The singer can also run the ear check
-  (Practice → Ear check) for their pitch-hearing threshold.
+  longest note, s/z, sustains, vowels, a swell and a scale. For the ear, `vcoach battery --ear`
+  (add `--headphones` only if they wear them) measures hearing, interval and melody singing the same
+  way each time.
+- **Pitch problems: hearing, mapping or memory?** Missing notes can come from the ear, from turning
+  what is heard into the voice, or from losing the tune. `references/ear.md` says how to tell them
+  apart and what to plan for each. Without an ear check in the logs, put a `pitch-discrimination`
+  block (about 3 minutes, nothing to sing) at the start of the next plan before you decide.
+- **Rest days.** When the voice needs rest (see section 7), offer `vcoach plan quiet`: listening
+  only, about 10 minutes.
 - **Style.** The singer's style (the digest's "style", default pop; `vcoach styles` lists them)
   sets what counts as a problem: slides are part of R&B and a fault in classical singing, vibrato
   is expected in classical and optional in pop. Coach towards the style they sing. If it seems
@@ -103,8 +112,12 @@ If `vcoach` says there are no sessions, say so. Then offer a first plan that map
      mostly 30–60 cents flat").
    - Use 2–5 `blocks`. A typical order is a siren warm-up, then the focus drill, then a short
      contrasting drill.
-   - Use only the drill ids and parameters in `references/drills.md`. Give each block one cue from
-     `references/cues.md`, by `id` or with your own `text`, and a `feedback_level`.
+   - Use only the drill ids and parameters in `references/drills.md`. Give each sung block one cue
+     from `references/cues.md`, by `id` or with your own `text`, and a `feedback_level`.
+   - Listening blocks (`pitch-discrimination`, `interval-names`, `chord-quality`,
+     `scale-degrees`) take no cue or feedback level. For routine ear practice give interval and quiz
+     blocks `"items": "due"` (`references/ear.md`); `references/example-ear-plan.json` is a complete
+     ear plan.
    - To test a problem, add a probe pair: two blocks with
      `"probe": {"problem": "<id>", "arm": "plain"}` and `"arm": "helped"` (see
      `references/problems.md` for an example).
