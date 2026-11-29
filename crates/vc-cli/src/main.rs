@@ -1,6 +1,17 @@
 //! vcoach: command-line access to Vocal Coach logs, digests and plans.
 
+/// `println!` that stops quietly when the reader went away (`vcoach digest | head`).
+macro_rules! out {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        if writeln!(std::io::stdout(), $($t)*).is_err() {
+            std::process::exit(0);
+        }
+    }};
+}
+
 mod models;
+mod plan_cmd;
 
 use models::Outcome;
 use std::process::ExitCode;
@@ -13,6 +24,11 @@ commands:
                   summary of the recent sessions (span: 7d, 2w, 36h, or a date 2026-12-01)
   session show <id> [--json]
                   one session take by take (id, folder name, or the start of either)
+  plan validate [file]
+                  check a plan (default: the installed plan/current.json)
+  plan install <file>
+                  check a plan and make it the current one (the old one goes to plan/history/)
+  plan show       the installed plan
   models fetch    download the face models (pinned files, SHA-256 checked)
   models status   check the face model files
   version         print the version";
@@ -23,9 +39,13 @@ fn main() -> ExitCode {
     match args.as_slice() {
         ["digest", rest @ ..] => digest_cmd(rest),
         ["session", "show", key, rest @ ..] => session_cmd(key, rest),
+        ["plan", "validate"] => plan_cmd::validate(None),
+        ["plan", "validate", file] => plan_cmd::validate(Some(file)),
+        ["plan", "install", file] => plan_cmd::install(file),
+        ["plan", "show"] => plan_cmd::show(),
         ["models", action @ ("fetch" | "status")] => models_cmd(action),
         ["version" | "--version"] => {
-            println!("vcoach {}", env!("CARGO_PKG_VERSION"));
+            out!("vcoach {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
         _ => usage(),
@@ -37,7 +57,7 @@ fn usage() -> ExitCode {
     ExitCode::from(2)
 }
 
-fn data_dir() -> Option<std::path::PathBuf> {
+pub(crate) fn data_dir() -> Option<std::path::PathBuf> {
     let d = vc_log::paths::data_dir();
     if d.is_none() {
         eprintln!("vcoach: no home folder, so no data folder");
@@ -73,14 +93,14 @@ fn digest_cmd(args: &[&str]) -> ExitCode {
     let d = digest::build(&sessions, &since, now_s, &now, &skipped);
     if json {
         match serde_json::to_string_pretty(&d) {
-            Ok(text) => println!("{text}"),
+            Ok(text) => out!("{text}"),
             Err(e) => {
                 eprintln!("vcoach: {e}");
                 return ExitCode::FAILURE;
             }
         }
     } else {
-        print!("{}", digest::render(&d));
+        out!("{}", digest::render(&d).trim_end());
     }
     ExitCode::SUCCESS
 }
@@ -102,14 +122,14 @@ fn session_cmd(key: &str, args: &[&str]) -> ExitCode {
     };
     if json {
         match serde_json::to_string_pretty(&s.session) {
-            Ok(text) => println!("{text}"),
+            Ok(text) => out!("{text}"),
             Err(e) => {
                 eprintln!("vcoach: {e}");
                 return ExitCode::FAILURE;
             }
         }
     } else {
-        print!("{}", digest::render_session(s));
+        out!("{}", digest::render_session(s).trim_end());
     }
     ExitCode::SUCCESS
 }
@@ -118,10 +138,10 @@ fn models_cmd(action: &str) -> ExitCode {
     let Some(data) = data_dir() else { return ExitCode::FAILURE };
     let dir = vc_vision::models::models_dir(&data);
     let results = if action == "fetch" {
-        println!("Fetching face models into {}", dir.display());
+        out!("Fetching face models into {}", dir.display());
         models::fetch(&dir, &models::download)
     } else {
-        println!("Face models in {}", dir.display());
+        out!("Face models in {}", dir.display());
         models::status(&dir)
     };
     let mut ok = true;
@@ -134,10 +154,10 @@ fn models_cmd(action: &str) -> ExitCode {
             Outcome::Failed(e) => format!("failed: {e}"),
         };
         ok &= !text.starts_with("missing") && !text.starts_with("damaged") && !text.starts_with("failed");
-        println!("  {name:<24} {text}");
+        out!("  {name:<24} {text}");
     }
     if action == "fetch" && ok {
-        println!(
+        out!(
             "Models: MediaPipe Face Landmarker (Apache-2.0), ONNX conversion from {} at revision {}.",
             vc_vision::models::REPO,
             &vc_vision::models::REVISION[..12]
