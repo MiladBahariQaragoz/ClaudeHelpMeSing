@@ -643,7 +643,7 @@ mod tests {
         assert!((top.cents_error.unwrap() + 100.0).abs() < 1.0, "{top:?}");
         assert!(d.pattern_notes.iter().enumerate().all(|(i, n)| n.hit == (i != 4)));
         let m = &log.session().takes[0].summary;
-        assert_eq!((m.notes_expected, m.notes_hit, m.outcome.as_str()), (Some(9), Some(8), "miss"));
+        assert_eq!((m.notes_expected, m.notes_hit, m.outcome.as_str()), (Some(9), Some(8), "hit")); // 7 of 9 is a pass
         // Held notes are measured against the scale note they were matched to.
         assert!(d.notes.iter().filter_map(|n| n.cents_error).filter(|c| c.abs() < 10.0).count() >= 8);
 

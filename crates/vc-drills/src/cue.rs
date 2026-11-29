@@ -13,7 +13,8 @@ const WOBBLY_CENTS: f32 = 35.0;
 /// Onset this far below the note (cents) counts as a scoop.
 const SCOOP_CENTS: f32 = -60.0;
 
-fn note_name(midi: f32) -> String {
+/// Note name of a MIDI number, rounded to the nearest note ("G3").
+pub fn note_name(midi: f32) -> String {
     Note::from_midi(midi.round() as i32).map_or_else(|| "?".into(), |n| n.to_string())
 }
 
@@ -75,7 +76,16 @@ fn scale_cue(r: &TakeResult, s: &ScaleScore) -> String {
             "Give every note its own place: separate steps, like walking up and down stairs, not a slide."
                 .into()
         }
-        Outcome::Hit => format!("All {n} notes in tune. Remember how that felt."),
+        Outcome::Hit if s.hits() == n => format!("All {n} notes in tune. Remember how that felt."),
+        Outcome::Hit => {
+            let off: Vec<String> =
+                s.notes.iter().filter(|x| !x.hit).map(|x| note_name(x.target_midi)).collect();
+            format!(
+                "{} of {n} in tune: a pass. Still off: {}. Hear it before you sing it.",
+                s.hits(),
+                off.join(", ")
+            )
+        }
         Outcome::Miss => {
             let sung = s.notes.iter().filter(|x| x.note.is_some()).count();
             if sung < n {

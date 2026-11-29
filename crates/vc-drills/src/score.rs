@@ -21,9 +21,19 @@ pub struct ScaleScore {
     pub extra_notes: u32,
 }
 
+/// Share of the pattern notes that must be in tune for a scale take to count as a hit: 7 of 9.
+/// All nine was too strict for a beginner (the user's first ten scales all missed with 4–7 notes in
+/// tune), and the coach aims for about 70% hits.
+pub const SCALE_PASS_SHARE: f32 = 7.0 / 9.0;
+
 impl ScaleScore {
     pub fn hits(&self) -> usize {
         self.notes.iter().filter(|n| n.hit).count()
+    }
+
+    /// Enough notes in tune for a hit ([`SCALE_PASS_SHARE`]).
+    pub fn passed(&self) -> bool {
+        !self.notes.is_empty() && self.hits() as f32 >= SCALE_PASS_SHARE * self.notes.len() as f32 - 1e-4
     }
 }
 
@@ -227,6 +237,22 @@ mod tests {
     }
 
     const SCALE: [f32; 9] = [48.0, 50.0, 52.0, 53.0, 55.0, 53.0, 52.0, 50.0, 48.0];
+
+    #[test]
+    fn a_scale_passes_with_seven_of_nine_notes_in_tune() {
+        let with_off = |off: usize| {
+            let sung: Vec<SungNote> = SCALE
+                .iter()
+                .enumerate()
+                .map(|(i, &m)| note(if i < off { m + 1.0 } else { m }, i as f64 * 0.5))
+                .collect();
+            score_scale(&SCALE, &sung, 50.0)
+        };
+        assert!(with_off(0).passed());
+        assert!(with_off(2).passed(), "7 of 9");
+        assert!(!with_off(3).passed(), "6 of 9");
+        assert!(!score_scale(&SCALE, &[], 50.0).passed());
+    }
 
     #[test]
     fn a_clean_scale_matches_note_for_note() {

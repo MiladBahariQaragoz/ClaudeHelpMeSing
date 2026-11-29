@@ -175,6 +175,8 @@ pub struct SessionDigest {
     pub noise_floor_dbfs: Option<f64>,
     pub room_steady: Option<bool>,
     pub neutral_face_recorded: bool,
+    /// The neutral face was reused from an earlier session recorded at this time (RFC 3339).
+    pub neutral_face_saved_at: Option<String>,
     pub takes: u32,
     pub phonation_s: f64,
     /// Per drill, in the order first done.
@@ -322,7 +324,7 @@ pub fn build(
             notes.push("The room was not quiet during the latest noise check.".into());
         }
         let face = s.takes.iter().any(|t| t.summary.face_found_pct.is_some());
-        if face && s.setup.neutral_face_recorded != Some(true) {
+        if face && s.setup.neutral_face.is_none() {
             notes.push("No neutral face was recorded in the latest session: face values are raw.".into());
         }
     }
@@ -371,6 +373,7 @@ fn session_digest(l: &Loaded) -> SessionDigest {
         noise_floor_dbfs: s.setup.noise_floor_dbfs,
         room_steady: s.setup.room_steady,
         neutral_face_recorded: s.setup.neutral_face_recorded == Some(true),
+        neutral_face_saved_at: s.setup.neutral_face_saved_at.clone(),
         takes: s.takes.len() as u32,
         phonation_s: round(s.phonation_seconds, 1),
         drills: per_drill(&s.takes),
@@ -670,7 +673,11 @@ fn render_latest(o: &mut String, l: &SessionDigest) {
         };
         setup.push(format!("noise floor {f:.0} dBFS{quiet}"));
     }
-    setup.push(if l.neutral_face_recorded { "neutral face recorded" } else { "no neutral face" }.into());
+    setup.push(match (&l.neutral_face_saved_at, l.neutral_face_recorded) {
+        (_, true) => "neutral face recorded".into(),
+        (Some(at), false) => format!("neutral face reused from {}", at.get(..10).unwrap_or(at)),
+        (None, false) => "no neutral face".into(),
+    });
     let _ = writeln!(o, "Setup: {}.", setup.join("; "));
     for d in &l.drills {
         let _ = writeln!(o, "- {}", drill_line(d));
