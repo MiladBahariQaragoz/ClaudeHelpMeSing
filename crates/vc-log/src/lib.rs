@@ -9,12 +9,14 @@
 //!   takes/001_pitch-match.audio.csv   10 ms frames
 //!   takes/001_pitch-match.flac   mic audio of the take (setting, on by default)
 //! ~/.local/share/vocal-coach/coach.db   SQLite index over all sessions (rebuildable)
+//! ~/.local/share/vocal-coach/self-models/   the singer's own model takes (P1-24)
 //! ```
 
 pub mod flac;
 pub mod index;
 pub mod paths;
 pub mod schema;
+pub mod self_model;
 pub mod writer;
 
 pub use index::{Index, RebuildReport};

@@ -8,6 +8,7 @@ use crate::schema::{
     Devices, FACE_COLUMNS, FaceRow, FrameRow, Ratings, SCHEMA_VERSION, Session, Setup, TakeDetail,
     TakeSummary,
 };
+use crate::self_model::SelfModel;
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::io;
@@ -233,6 +234,7 @@ enum Msg {
     Update(Box<dyn FnOnce(&mut Session) + Send>),
     Take(Box<TakeRecord>),
     Rate(u32, Ratings),
+    SaveModel { model: Box<SelfModel>, window: (u64, u64), done: Sender<io::Result<()>> },
 }
 
 /// Sends mic audio to the writer. Cheap to clone; lives on the audio analysis thread.
@@ -289,6 +291,19 @@ impl LogWriter {
         self.send(Msg::Rate(index, ratings));
     }
 
+    /// Saves mic audio `[from, to)` (session sample positions, still in the last minute) as a
+    /// self-model. The receiver gets the outcome; it fails when audio is not recorded or the
+    /// audio is too old.
+    pub fn save_model(&self, model: SelfModel, window: (u64, u64)) -> Receiver<io::Result<()>> {
+        let (done, rx) = channel();
+        if !self.record_audio {
+            let _ = done.send(Err(io::Error::other("audio recording is off (record_audio in settings)")));
+        } else {
+            self.send(Msg::SaveModel { model: Box::new(model), window, done });
+        }
+        rx
+    }
+
     fn send(&self, m: Msg) {
         if let Some(tx) = &self.tx {
             let _ = tx.send(m);
@@ -341,6 +356,17 @@ fn run(mut log: SessionLog, rx: Receiver<Msg>) {
                 report("a take", log.write_take(*take, clip.as_deref()));
             }
             Msg::Rate(index, ratings) => report("the ratings", log.rate(index, ratings)),
+            Msg::SaveModel { model, window: (from, to), done } => {
+                let clip: Option<Vec<f32>> = from.checked_sub(audio_start).and_then(|a| {
+                    let (a, b) = (a as usize, (to.saturating_sub(audio_start) as usize).min(audio.len()));
+                    (a < b).then(|| audio.range(a..b).copied().collect())
+                });
+                let r = match clip {
+                    Some(c) => crate::self_model::save(&log.root, &model, &c, log.sample_rate),
+                    None => Err(io::Error::other("that take's audio is no longer in memory")),
+                };
+                let _ = done.send(r);
+            }
         }
     }
     report("the session end", log.finish(&jiff::ZonedDateTime::now()));
