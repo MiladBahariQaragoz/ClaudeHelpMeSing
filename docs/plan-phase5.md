@@ -1,0 +1,133 @@
+# Vocal Coach — Phase 5 Plan (ear training)
+
+Status: started 2026-11-29, after phase 2 passed its end-to-end check (P2-20). Based on
+`docs/research.md` sections 5, 6, 14.1, 14.2, 14.3 and 14.11, and on what the phase 2 battery
+showed with real sessions. The outline is in `docs/plan.md` section 9; this file replaces it for
+phase 5. Phases 3 (speaking) and 4 (body and art) come later; phase 5 went first because my top
+problem is pitch on scales and melodies, not single notes.
+
+## 1. Definition of success for phase 5
+
+At the end of phase 5:
+
+1. I can practise intervals and short melodies by **singing them back**, and the app scores each
+   note, the size of each interval (independent of where I started), and how many notes I kept.
+2. I can sing an interval **from its name** ("a fifth up from this note"), and against a **drone**
+   (with headphones), and the app scores the tuning of each scale degree.
+3. Listening checks I answer by key or click: interval names, chord quality (major, minor,
+   diminished, augmented), and scale degrees after a short cadence. They adapt to about 70–80% right.
+4. Every ear item (for example "major sixth up" or "melody of 5 notes") has its own record and is
+   repeated on a spaced-repetition schedule; `vcoach ear` lists what is due and how strong each item
+   is, and plan blocks can ask for "the items that are due".
+5. An "imagine first" variant (hear, imagine silently, then sing) can be added to any sung drill and
+   is logged, so a probe can compare the two.
+6. `vcoach digest` has an ear section, `vcoach problems` separates hearing problems from
+   hearing-to-voice problems and from melody memory, and a coaching agent using only the skill (v2)
+   plans ear work from them, which the app runs as Today's plan.
+
+Not in phase 5: speaking, body tracking, sing-along on speakers (needs the phase 4 echo canceller),
+harmony singing (two parts), rhythm and timing training, absolute pitch training, real songs.
+
+## 2. Principles carried over
+
+- Analysis and drill logic stay free of audio, camera and GUI dependencies, and are tested with
+  synthetic singers and listeners whose answers are known.
+- Schema v1 grows only by adding keys; older sessions stay readable.
+- No sound is played while testing during autonomous work. Generated audio is checked by analysis
+  (spectral peaks, pitch tracking), never by listening.
+- Every measure the coach sees is documented in `skill/vocal-coach/references/metrics.md`, with its
+  caveats.
+- Answer by singing wherever possible; click answers only where singing cannot answer (chords,
+  naming) (research section 5).
+- The session logs are the only source of truth. Item schedules are computed from the take files,
+  so they can always be rebuilt and never drift from what happened.
+
+## 3. Phase 5 tasks
+
+Tasks are ordered; each is one branch and one PR, stacked in order. "Done when" is the acceptance
+check.
+
+### 3.1 Sung ear drills
+
+| Task | Work | Done when |
+|---|---|---|
+| P5-01 | **Music theory** (`vc_drills::theory`): interval names and sizes (m2…P8, up and down), major and natural minor scales, scale degrees in a key, chord qualities (major, minor, diminished, augmented) as semitone stacks, a I–IV–V–I cadence, and a seeded **melody generator** (major key, tonic from the range, mostly steps with at most one leap up to `max_leap`, starts on 1, 3 or 5 and ends on 1, every note inside the range) | Unit tests: names round-trip, every generated melody of length 3–8 stays in range and in key, ends on the tonic and respects the leap limit, over 1000 seeds |
+| P5-02 | **Synth for ear work** (`vc-synth`): chords (tones at once, level-matched so the sum never clips), a cadence of chords, and a **drone** (soft attack and release, steady, a few harmonics, any length) | Spectral peaks of each generated chord and drone at the expected frequencies within 1 cent; peak level ≤ −1 dBFS; tested by analysis only |
+| P5-03 | **Melody task and interval scoring**: a `Task::Melody` (notes, per-note length, how many of them are heard, a label), its reference and per-take timing; scoring through the scale alignment plus **interval errors** (sung interval minus asked interval, cents, so a take started off pitch still shows whether the steps were right), **notes kept** (sung / expected) and **contour** (direction of each step right or wrong) | A synthetic singer who starts 80 cents flat but sings the right steps gets a near-zero interval error; one who compresses fifths by 40 cents shows −40 on them; a singer who drops a note keeps n−1 |
+| P5-04 | **Interval echo** drill (`interval-echo`): hear two notes, sing both. **Interval from name** drill (`interval-sing`): hear the first note and see the interval named ("a perfect fifth up"), then sing both notes. Plan params `intervals` (list of names), `direction` (`up`, `down`, `both`); the take file gets a `melody` block with each interval's error; the app shows the name and the result card shows the interval error | Drills validate in plans, run end to end with synthetic singers, and log interval errors per take |
+| P5-05 | **Melody echo** drill (`melody-echo`): hear a melody of `length` notes (3–8, default 4) from the generator, sing it back. The result card says how many notes were kept, how many were in tune and whether the shape was right | A synthetic singer who forgets the last two notes of a 6-note melody gets "kept 4 of 6" with the shape of the first four right |
+| P5-06 | **Imagine first**: any call-and-response block may set `imagine_s` (1–5 s): after the reference, a silent pause with "Hear it in your head", then the turn. Logged on the take; a probe recipe `imagine-first` (plain arm without, helped arm with) for the pitch problems | A block with `imagine_s` validates, the take's turn starts `imagine_s` later, the take logs it, and `vcoach problems` compares the two arms |
+| P5-07 | **Drone** drill (`drone`): a drone on the tonic plays under the whole take, the singer sings a short pattern of scale degrees (default 1-3-5-3-1, or `degrees`) against it; tuning per degree in cents against equal temperament and against just intonation. Needs headphones: on the laptop speakers the app refuses to start it and says why. A **leak check** marks the take unreliable when the mic hears the drone during the quiet start of the turn | The pattern is scored against a synthetic drone + voice; the leak check fires on a synthetic mix with a loud drone and not on voice alone; the app refuses the drill on the built-in speakers |
+
+### 3.2 Listening checks and scheduling
+
+| Task | Work | Done when |
+|---|---|---|
+| P5-08 | **Listening quiz** (`vc_drills::quiz`): a trial plays a stimulus and offers answers; families `interval-names` (two notes, name the interval), `chord-quality` (one chord, name the quality) and `scale-degrees` (a cadence sets the key, then one note: which degree). It starts with two or three answers and adds the next one when the last eight trials were at least 80% right, and takes one away below 50%. The app shows it as a card like the ear check (keys 1–9 or buttons, accepted only once the stimulus has played) with the pitch lane hidden; logged as a take with every trial | A simulated listener who confuses m3/M3 half the time ends with those two in the set and the score near the expected value; logged trials replay to the same result |
+| P5-09 | **Ear checks in plans**: plan blocks may name `pitch-discrimination` and the three quiz families as drills (with `reps` = trials and the family's sets as params); Today's plan runs them in order with the sung drills; plan length estimates count them | A plan mixing a quiz block, the ear check and a sung block validates, runs in the app headlessly, and logs each block's takes with its `plan_block` |
+| P5-10 | **Spaced repetition** (`vc-log::ear`): every ear take records the items it practised and whether each was right (interval echo/sing: interval within tolerance; melody: pass; drone: degree in tune; quiz: answer right). Item state is rebuilt from the take files in time order: Leitner boxes 1–5, back to 1 on a miss, due after 0, 1, 2, 4 and 8 days. `vcoach ear [--json]` lists each family's items with box, last seen, due and recent accuracy. A block with `items: "due"` draws its targets from the due items of its family first (then the weakest), so the app asks `vc-log` at block start | Fixture takes over ten days give the expected boxes and due dates; a due-items block draws only due items while there are enough |
+
+### 3.3 Coaching
+
+| Task | Work | Done when |
+|---|---|---|
+| P5-11 | **Digest and problems**: the digest gets an ear section (discrimination threshold, interval error by interval size and direction, melody notes kept by length, quiz accuracy per family with its current answer set, drone tuning per degree, items due). New problem rules: `pitch-hearing` (discrimination above 25 cents or quiz accuracy low), `pitch-mapping` (hears well but sung intervals or notes are off: research 14.1), `melody-memory` (notes kept falls with melody length while the kept notes are in tune), `interval-size` (large intervals consistently compressed or stretched); each with evidence and a probe | Fixture sessions produce the expected ear problems with their evidence, and the existing problems are unchanged |
+| P5-12 | **Ear battery and quiet day**: `vcoach battery --ear` installs a fixed ear plan (ear check, 8 interval echoes over a fixed set, 4 melody echoes of lengths 3–6, 12 interval-name trials, 3 drone patterns when headphones are the output) of about 10 minutes; `vcoach plan quiet` writes a listening-only plan for days the voice needs rest | Both plans validate; the ear battery is the same on every run apart from the drone part; the quiet plan has no sung blocks |
+| P5-13 | **Skill v2**: `references/ear.md` (the ear drills, what each measures, the hearing vs mapping vs memory split, how to use due items, quiet days), new drills, params, cues and measures in `drills.md`, `cues.md` and `metrics.md`, `SKILL.md` guidance for planning ear work; sync tests keep drill ids, params, families and problem ids matched with the code | Sync tests pass; the example ear plan validates |
+| P5-14 | **End-to-end check**: I run the ear battery; the digest's ear section and `vcoach problems` make sense to me; a fresh agent with the skill plans ear work; the app runs it | All six success steps (section 1) pass on my laptop |
+
+## 4. Design notes
+
+### 4.1 Why phase 5 now
+
+The phase 2 battery (2026-11-29) showed pitch matching on single notes is accurate (median error
+under 10 cents), while five-note scales keep only about a quarter of their notes in tune, many
+takes drop notes or start a step off, and on the vowel ladder and the swell I sang a steady
+3 semitones under the reference after a 1.5 s pause. The ear check said I hear differences of about
+13 cents (measured while the pitch lane still showed the tones, so it may flatter). That points at
+**melody memory and hearing-to-voice mapping**, not at pitch hearing itself: exactly what sung
+interval and melody work trains (research 14.1).
+
+### 4.2 Interval errors
+
+An interval error compares two sung notes with each other, so it does not care where the take
+started. For each pair of consecutive expected notes that were both sung (from the scale
+alignment), the error is (sung₂ − sung₁) − (expected₂ − expected₁) in cents. The take's
+interval error is the median of those; per-interval values go in the take file, so the digest can
+show, for example, that fifths come out 30 cents small. Contour is right when the sung step goes
+the same way as the expected one (a repeated note counts as right when the sung step is within
+50 cents).
+
+### 4.3 Drone and the mic
+
+Phase 1 measured the laptop speakers' tone in the mic at about the level of my voice (spike S4).
+A drone under the singing turn would then be tracked instead of the voice, or mixed into it. So
+the drone drill needs an output that is not the built-in speakers (headphones, earbuds, AirPods as
+output); the app checks the output device and refuses otherwise, with a message. Bluetooth delay
+does not matter for a steady drone. The leak check looks at the first 0.3 s of the turn before the
+singer starts: a steady pitch at the drone's frequency (or an octave of it) means the mic hears the
+drone, and the take is marked `drone_leak: true` and left out of tuning results.
+
+### 4.4 Spaced repetition from the logs
+
+There is no separate state file. `vc-log::ear` reads the ear takes of the last 60 days in time
+order and replays them into Leitner boxes: right → up one box (at most once per day per item),
+wrong → box 1. Due = last seen + [0, 1, 2, 4, 8] days for boxes 1–5. Item keys are short strings,
+for example `interval-echo:P5:up`, `interval-sing:m3:down`, `melody-echo:5`,
+`interval-names:M6`, `chord-quality:dim`, `scale-degrees:6`, `drone:3`. Within a session, the
+drill mixes the due items in random order (research 14.2: random practice transfers better).
+
+### 4.5 Quiz answer sets
+
+The quiz grows its answer set like a staircase grows difficulty: start with the easiest contrast
+(intervals: P5 and M2; chords: major and minor; degrees: 1 and 5), add the next item in a fixed
+order when the last eight trials are ≥ 80% right, remove the newest below 50%. That keeps
+accuracy near 70–80% (research section 6) and logs which set each trial had, so accuracy is only
+compared within the same set.
+
+## 5. Left out of phase 5, on purpose
+
+- **Sing-along with a drone on the laptop speakers**: needs the phase 4 echo canceller.
+- **Rhythm**: the timing of melody notes is not scored, only their pitch and order.
+- **Harmony** (singing a second part against a melody) and **real songs**: after the basics work.
+- **Absolute pitch** naming: not a goal for a singer.
