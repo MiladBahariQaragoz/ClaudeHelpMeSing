@@ -135,10 +135,7 @@ fn outcome(o: Outcome) -> &'static str {
 }
 
 fn feedback(f: Feedback) -> &'static str {
-    match f {
-        Feedback::Live => "live",
-        Feedback::AfterTake => "after-take",
-    }
+    f.as_str()
 }
 
 fn note_record(n: &SungNote, target: f64) -> NoteRecord {
@@ -167,7 +164,8 @@ pub fn take_record(
     let r = &t.result;
     let target = f64::from(r.target_midi);
     let target_hz = 440.0 * 2f64.powf((target - 69.0) / 12.0);
-    let cue = Cue { kind: "result".into(), id: None, text: t.cue.clone() };
+    // The after-take sentence, when the feedback level showed it.
+    let cue = t.cue.as_ref().map(|text| Cue { kind: "result".into(), id: None, text: text.clone() });
     // Each held note against what it was meant to be: the target, the scale note it was matched to
     // (or the nearest one), or nothing for a siren (it has no target note to hold).
     let note_target = |n: &SungNote| -> Option<f64> {
@@ -219,7 +217,7 @@ pub fn take_record(
         started_s: round(t.take_start_s, 3),
         ended_s: round(t.scored_at_s, 3),
         feedback_level: feedback(t.params.feedback).into(),
-        cue: Some(cue.clone()),
+        cue: cue.clone(),
         cue_in_effect: t.cue_in_effect.clone(),
         summary: TakeMetrics {
             outcome: outcome(r.outcome).into(),
@@ -261,6 +259,7 @@ pub fn take_record(
             "low": t.params.low.to_string(),
             "high": t.params.high.to_string(),
             "feedback": feedback(t.params.feedback),
+            "summary_every": t.params.summary_every,
             "tolerance_cents": t.params.tolerance_cents,
         }),
         timing: TakeTiming {
@@ -288,7 +287,7 @@ pub fn take_record(
                 semitones_per_s: round(f64::from(g.semitones_per_s()), 1),
             })
             .collect(),
-        cue: Some(cue),
+        cue,
         cue_in_effect: t.cue_in_effect.clone(),
         tolerance_changed_to: t.tolerance_change.map(f64::from),
         pattern_notes: Vec::new(),
@@ -429,7 +428,7 @@ mod tests {
             drill_id: "pitch-match".into(),
             params: vc_drills::def::find("pitch-match").unwrap().defaults,
             result: result.unwrap(),
-            cue: "cue".into(),
+            cue: Some("cue".into()),
             cue_in_effect: None,
             tolerance_change: None,
             take_start_s: start,
@@ -584,7 +583,7 @@ mod tests {
             drill_id: drill_id.into(),
             params: def.defaults,
             result: result.unwrap(),
-            cue: "cue".into(),
+            cue: Some("cue".into()),
             cue_in_effect: None,
             tolerance_change: None,
             take_start_s: 10.0,
@@ -657,6 +656,19 @@ mod tests {
         assert_eq!(m.breaks, Some(0));
         assert!(d.pattern_notes.is_empty());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_feedback_level_is_logged_and_unshown_results_are_not_cues() {
+        let mut t = drive(10.0, |t| (1.75..3.0).contains(&t));
+        t.params.feedback = Feedback::Summary;
+        t.cue = None;
+        let r = take_record(1, "a1b2c3", &t, &[], None);
+        assert_eq!(r.summary.feedback_level, "summary");
+        assert_eq!(r.summary.cue, None);
+        assert_eq!(r.detail.params["summary_every"], 5);
+        t.params.feedback = Feedback::None;
+        assert_eq!(take_record(1, "a1b2c3", &t, &[], None).summary.feedback_level, "none");
     }
 
     #[test]

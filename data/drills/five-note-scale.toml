@@ -22,5 +22,9 @@ steps = [0, 2, 4, 5, 7, 5, 4, 2, 0]
 low = "A2"
 high = "A3"
 reps = 6
+# How much you are told: "live" (pitch line while you sing, result after each take), "after-take"
+# (no line, result after each take), "summary" (no line, a summary every `summary_every` takes),
+# "none" (nothing until the end).
 feedback = "live"
+# summary_every = 5
 # tolerance_cents = 50

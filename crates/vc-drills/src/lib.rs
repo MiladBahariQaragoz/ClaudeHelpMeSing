@@ -14,7 +14,7 @@ pub mod tolerance;
 
 pub use call_response::{Detail, Outcome, Stage, Take, TakeEvent, TakeResult};
 pub use catalog::{Catalog, CueDef, CuePicker, CueType, Focus, focus_of};
-pub use def::{DrillDef, DrillKind, Feedback, Params, Timing};
+pub use def::{DrillDef, DrillKind, Feedback, Params, SUMMARY_EVERY, Timing};
 pub use runner::{Drill, DrillEvent};
 pub use score::{Break, BreakKind, ScaleNote, ScaleScore, SirenScore};
 pub use task::{Shape, Task, Tone};

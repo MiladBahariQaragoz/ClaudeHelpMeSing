@@ -23,8 +23,13 @@ pub struct PitchMatchSettings {
     /// Note names, for example "A2".
     pub low: String,
     pub high: String,
-    /// Hide the pitch line until each result.
+    /// Hide the pitch line until each result (files before the feedback levels; read when
+    /// `feedback` is missing).
+    #[serde(default)]
     pub blind: bool,
+    /// Feedback level: "live", "after-take", "summary" or "none".
+    #[serde(default)]
+    pub feedback: Option<String>,
 }
 
 fn yes() -> bool {
