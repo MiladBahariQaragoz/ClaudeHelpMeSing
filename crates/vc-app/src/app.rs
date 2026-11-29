@@ -136,7 +136,7 @@ impl VocalCoachApp {
             face_found: false,
             now_ns: None,
             camera_t: None,
-            face_setup: FaceSetup::default(),
+            face_setup: FaceSetup::new(Settings::load().backlight_ok),
             face_history: VecDeque::new(),
             today: TodayPlan::new(),
             log,
@@ -235,6 +235,17 @@ impl VocalCoachApp {
             while self.face_history.front().is_some_and(|f| f.t < self.now - 60.0) {
                 self.face_history.pop_front();
             }
+        }
+        if self.face_setup.take_backlight_dismissed()
+            && let Err(e) = Settings::store_backlight_ok()
+        {
+            eprintln!("vocal-coach: could not save the settings: {e}");
+        }
+        // The check takes the pitch lane's place; a drill or a lost camera closes it.
+        if self.face_setup.check_open()
+            && (self.drill.is_open() || !matches!(self.vision.camera_status(), CameraStatus::Running { .. }))
+        {
+            self.face_setup.close_check();
         }
         if let Some(n) = self.face_setup.feed(&samples, frame.as_ref()) {
             let logged = face_setup::neutral_log(&n);
@@ -627,25 +638,30 @@ impl eframe::App for VocalCoachApp {
                     ui.add_space(12.0);
                     self.input_card(ui);
                 } else {
-                    self.readout(ui);
-                    ui.add_space(12.0);
-                    self.input_card(ui);
-                    ui.add_space(12.0);
-                    self.today.refresh();
-                    let enabled = self.phase == Phase::Listening && self.clock_live;
-                    if let Some(TodayAction::Start(plan, from)) =
-                        self.today.card(ui, self.drill.plan_run(), enabled)
-                    {
-                        self.drill.start_plan(plan, from, clock, &mut self.engine);
-                    }
-                    if self.today.loaded != crate::today::Loaded::None {
+                    // Scrolls when the cards are taller than the window, so the camera card is
+                    // never cut off.
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        self.readout(ui);
                         ui.add_space(12.0);
-                    }
-                    self.practice_card(ui);
-                    if matches!(self.vision.camera_status(), CameraStatus::Running { .. }) {
+                        self.input_card(ui);
                         ui.add_space(12.0);
-                        self.face_setup.card(ui, &self.vision.face_status());
-                    }
+                        self.today.refresh();
+                        let enabled = self.phase == Phase::Listening && self.clock_live;
+                        if let Some(TodayAction::Start(plan, from)) =
+                            self.today.card(ui, self.drill.plan_run(), enabled)
+                        {
+                            self.drill.start_plan(plan, from, clock, &mut self.engine);
+                        }
+                        if self.today.loaded != crate::today::Loaded::None {
+                            ui.add_space(12.0);
+                        }
+                        self.practice_card(ui);
+                        if matches!(self.vision.camera_status(), CameraStatus::Running { .. }) {
+                            ui.add_space(12.0);
+                            self.face_setup.card(ui, &self.vision.face_status());
+                        }
+                        ui.add_space(12.0);
+                    });
                 }
             });
         let face_on = self.phase == Phase::Listening
@@ -693,6 +709,10 @@ impl eframe::App for VocalCoachApp {
                         theme::NEAR,
                     );
                     ui.add_space(10.0);
+                }
+                if self.face_setup.check_open() {
+                    self.face_setup.check_view(ui);
+                    return;
                 }
                 self.lane.show(ui, &self.history, self.now, &self.drill.overlay());
             });

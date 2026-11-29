@@ -16,6 +16,10 @@ pub struct Settings {
     /// Last choices in the pitch-matching setup.
     #[serde(default)]
     pub pitch_match: Option<PitchMatchSettings>,
+    /// The singer said the light behind them stays ("Got it" on the backlight advice): stop
+    /// showing that advice. A face too dark to measure is still reported.
+    #[serde(default)]
+    pub backlight_ok: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -38,7 +42,7 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { mic_volume: BTreeMap::new(), record_audio: true, pitch_match: None }
+        Self { mic_volume: BTreeMap::new(), record_audio: true, pitch_match: None, backlight_ok: false }
     }
 }
 
@@ -76,6 +80,13 @@ impl Settings {
     pub fn store_pitch_match(p: PitchMatchSettings) -> std::io::Result<()> {
         let mut s = Self::load();
         s.pitch_match = Some(p);
+        s.save()
+    }
+
+    /// Remembers that the backlight advice is not wanted and saves.
+    pub fn store_backlight_ok() -> std::io::Result<()> {
+        let mut s = Self::load();
+        s.backlight_ok = true;
         s.save()
     }
 

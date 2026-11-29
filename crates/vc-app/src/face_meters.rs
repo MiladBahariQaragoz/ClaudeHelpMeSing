@@ -213,9 +213,7 @@ mod tests {
             t.extend(texts(&out));
             out.drop_without_applying_deltas();
         }
-        for want in
-            ["FACE", "MOUTH", "BROWS", "CHIN", "SQUINT", "+0.40", "+12°", "CAMERA", "Record neutral face"]
-        {
+        for want in ["FACE", "MOUTH", "BROWS", "CHIN", "SQUINT", "+0.40", "+12°", "CAMERA", "Check camera"] {
             assert!(t.iter().any(|s| s == want), "{want} missing from {t:?}");
         }
         let out = ctx.run_ui(input(), |ui| show(ui, None, false));
