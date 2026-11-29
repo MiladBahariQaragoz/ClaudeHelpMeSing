@@ -6,9 +6,8 @@ use crate::theme;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Vec2};
 use std::collections::VecDeque;
 use vc_vision::FaceMetrics;
+use vc_vision::metrics::{SMOOTH_FRAMES, SMOOTH_FRAMES_SLOW};
 
-/// Frames the meters are smoothed over (median; about 0.15 s at 30 fps).
-const SMOOTH_FRAMES: usize = 5;
 /// Panel width.
 pub const WIDTH: f32 = 256.0;
 
@@ -31,18 +30,16 @@ const METERS: [Meter; 4] = [
 
 /// The newest face, smoothed, relative to `neutral` when there is one. `None`: no face just now.
 pub fn current(history: &VecDeque<FaceFrame>, neutral: Option<&FaceMetrics>) -> Option<FaceMetrics> {
-    let recent: Vec<FaceMetrics> =
-        history.iter().rev().take(SMOOTH_FRAMES).filter_map(|f| f.metrics).collect();
     // The newest frames must mostly show a face, or the face is gone.
-    if recent.len() * 2 <= SMOOTH_FRAMES.min(history.len()) || recent.is_empty() {
+    let newest = history.iter().rev().take(SMOOTH_FRAMES).filter(|f| f.metrics.is_some()).count();
+    if newest * 2 <= SMOOTH_FRAMES.min(history.len()) || newest == 0 {
         return None;
     }
-    let median = FaceMetrics::from_array(std::array::from_fn(|i| {
-        let mut c: Vec<f32> = recent.iter().map(|m| m.to_array()[i]).collect();
-        c.sort_by(f32::total_cmp);
-        c[c.len() / 2]
-    }));
-    Some(neutral.map_or(median, |n| median.minus(n)))
+    let mut recent: Vec<FaceMetrics> =
+        history.iter().rev().take(SMOOTH_FRAMES_SLOW).filter_map(|f| f.metrics).collect();
+    recent.reverse();
+    let smoothed = FaceMetrics::smoothed(&recent)?;
+    Some(neutral.map_or(smoothed, |n| smoothed.minus(n)))
 }
 
 /// Draws the meters in the space given. `calibrated`: the values are relative to a neutral face.
