@@ -6,8 +6,9 @@ use vc_core::Note;
 use vc_drills::{BreakKind, Detail, Feedback, Outcome};
 use vc_dsp::notes::{GlideKind, SungNote};
 use vc_log::{
-    BreakRecord, Cue, FaceRow, FrameRow, GlideRecord, NoteRecord, PatternNoteRecord, Pitch, SCHEMA_VERSION,
-    SirenRecord, TakeDetail, TakeMetrics, TakeRecord, TakeSummary, TakeTiming, round,
+    BreakRecord, Cue, FaceRow, FrameRow, GlideRecord, HissRecord, MessaRecord, NoteRecord, PatternNoteRecord,
+    Pitch, SCHEMA_VERSION, SirenRecord, SustainRecord, TakeDetail, TakeMetrics, TakeRecord, TakeSummary,
+    TakeTiming, VowelWindowRecord, VowelsRecord, round,
 };
 
 use vc_vision::FaceMetrics;
@@ -181,7 +182,8 @@ pub fn take_record(
                     })
                 })
                 .map(|x| f64::from(x.target_midi)),
-            Detail::Siren(_) => None,
+            Detail::Siren(_) | Detail::Hiss(_) => None,
+            Detail::Sustain(_) | Detail::Vowels(_) | Detail::Messa(_) => Some(target),
         }
     };
     let notes: Vec<NoteRecord> = r
@@ -294,11 +296,64 @@ pub fn take_record(
         tolerance_changed_to: t.tolerance_change.map(f64::from),
         pattern_notes: Vec::new(),
         siren: None,
+        sustain: None,
+        hiss: None,
+        vowels: None,
+        messa: None,
         face_baseline: None,
         voice: None,
     };
     match &r.detail {
         Detail::Single => {}
+        Detail::Sustain(s) => {
+            summary.summary.held_s = Some(round(f64::from(s.held_s), 2));
+            detail.sustain =
+                Some(SustainRecord { held_s: round(f64::from(s.held_s), 2), min_s: s.min_s.map(f64::from) });
+        }
+        Detail::Hiss(h) => {
+            let m = &mut summary.summary;
+            m.held_s = Some(round(f64::from(h.longest_s), 2));
+            m.sound = Some(h.sound.clone());
+            m.target_note = None;
+            m.target_hz = None;
+            detail.target = None;
+            detail.hiss = Some(HissRecord {
+                sound: h.sound.clone(),
+                longest_s: round(f64::from(h.longest_s), 2),
+                floor_dbfs: round(f64::from(h.floor_dbfs), 1),
+                threshold_dbfs: round(f64::from(h.threshold_dbfs), 1),
+            });
+        }
+        Detail::Vowels(v) => {
+            detail.vowels = v.as_ref().map(|v| VowelsRecord {
+                voiced_share: round(f64::from(v.voiced_share), 3),
+                windows: v
+                    .windows
+                    .iter()
+                    .map(|w| VowelWindowRecord {
+                        vowel: w.vowel.clone(),
+                        start_s: round(w.start_s, 3),
+                        end_s: round(w.end_s, 3),
+                        mouth_open: None,
+                    })
+                    .collect(),
+            });
+        }
+        Detail::Messa(m) => {
+            if let Some(m) = m {
+                summary.summary.swell_db = Some(round(f64::from(m.rise_db.min(m.fall_db)), 1));
+                summary.summary.cents_per_10db = m.cents_per_10db.map(|c| round(f64::from(c), 1));
+            }
+            detail.messa = m.map(|m| MessaRecord {
+                voiced_s: round(f64::from(m.voiced_s), 2),
+                rise_db: round(f64::from(m.rise_db), 1),
+                fall_db: round(f64::from(m.fall_db), 1),
+                peak_at: round(f64::from(m.peak_at), 2),
+                unevenness_db: round(f64::from(m.unevenness_db), 2),
+                cents_per_10db: m.cents_per_10db.map(|c| round(f64::from(c), 1)),
+                cents_error: m.cents_error.map(|c| round(f64::from(c), 1)),
+            });
+        }
         Detail::Scale(s) => {
             summary.summary.notes_expected = Some(s.notes.len() as u32);
             summary.summary.notes_hit = Some(s.hits() as u32);
@@ -377,6 +432,18 @@ pub fn take_record(
         m.mouth_open_vs_pitch_r = fs.mouth_open_r;
         m.head_pitch_vs_pitch_r = fs.head_pitch_r;
         detail.face_baseline = Some(if neutral.is_some() { "neutral" } else { "raw" }.into());
+        // Vowel ladder: how far the mouth opened on each vowel.
+        if let Some(v) = &mut detail.vowels {
+            for w in &mut v.windows {
+                let mut m: Vec<f64> = face
+                    .iter()
+                    .filter(|f| f.t_ms / 1000.0 >= w.start_s && f.t_ms / 1000.0 < w.end_s)
+                    .filter_map(|f| f.values.map(|v| v[0]))
+                    .collect();
+                m.sort_by(f64::total_cmp);
+                w.mouth_open = m.get(m.len() / 2).map(|&x| round(x, 4));
+            }
+        }
     }
     let sr = f64::from(SAMPLE_RATE);
     let audio_window = Some(((t.take_start_s * sr) as u64, (t.scored_at_s * sr) as u64));
@@ -561,21 +628,34 @@ mod tests {
         task: vc_drills::Task,
         midi_at: impl Fn(f64) -> Option<f32>,
     ) -> FinishedTake {
+        drive_with_levels(drill_id, task, midi_at, |_| -20.0)
+    }
+
+    /// Like `drive_task`, with the loudness of the turn given too (before the turn: a quiet room).
+    fn drive_with_levels(
+        drill_id: &str,
+        task: vc_drills::Task,
+        midi_at: impl Fn(f64) -> Option<f32>,
+        level_at: impl Fn(f64) -> f32,
+    ) -> FinishedTake {
         let def = vc_drills::def::find(drill_id).unwrap();
-        let (mut take, _) = Take::start(def.timing, 0.0, task, 50.0, 10.0);
+        let (take, _) = Take::start(def.timing, 0.0, task, 50.0, 10.0);
+        let mut take = take.with_hold(def.hold.clone());
         let (sing_from, _) = take.sing_window();
         let (mut frames, mut result, mut now) = (Vec::new(), None, 10.0);
         while result.is_none() {
             now += 0.01;
             let midi = if now >= sing_from { midi_at(now - sing_from) } else { None };
+            let level = if now >= sing_from { level_at(now - sing_from) } else { -55.0 };
             let f = Frame {
                 t: now,
                 f0_hz: midi.map(|m| 440.0 * 2f32.powf((m - 69.0) / 12.0)),
                 clarity: 0.9,
-                level_dbfs: -20.0,
+                level_dbfs: level,
             };
             frames.push(f);
             take.push(&[PitchPoint { t: now, midi }]);
+            take.push_levels(&[vc_drills::LevelPoint { t: now, dbfs: level }]);
             for e in take.tick(now) {
                 if let TakeEvent::Scored(r) = e {
                     result = Some(r);
@@ -599,6 +679,49 @@ mod tests {
             output_delay_s: 0.0,
             frames,
         }
+    }
+
+    #[test]
+    fn battery_takes_are_logged_with_what_they_measured() {
+        use vc_drills::Task;
+        let on = |a: f64, b: f64| move |t: f64| (a..b).contains(&t).then_some(48.0f32);
+        let sustain = drive_task("sustain", Task::Sustain { target: 48.0 }, on(0.2, 3.5));
+        let r = take_record(1, "a1b2c3", &sustain, &[], None);
+        assert_eq!(r.summary.summary.outcome, "hit");
+        assert!((r.summary.summary.held_s.unwrap() - 3.3).abs() < 0.05);
+        assert_eq!(r.detail.sustain.as_ref().unwrap().min_s, Some(3.0));
+
+        let hiss = drive_with_levels(
+            "s-z",
+            Task::Hiss { sound: "z".into() },
+            |_| None,
+            |t| {
+                if (0.3..6.3).contains(&t) { -28.0 } else { -55.0 }
+            },
+        );
+        let r = take_record(2, "a1b2c3", &hiss, &[], None);
+        let m = &r.summary.summary;
+        assert_eq!(
+            (m.sound.as_deref(), m.target_note.as_deref(), r.detail.target.as_ref()),
+            (Some("z"), None, None)
+        );
+        assert!((m.held_s.unwrap() - 6.0).abs() < 0.05, "{m:?}");
+        assert_eq!(r.detail.hiss.as_ref().unwrap().floor_dbfs, -55.0);
+
+        let vowels: Vec<String> = ["i", "e", "a", "o", "u"].iter().map(|s| s.to_string()).collect();
+        let ladder =
+            drive_task("vowel-ladder", Task::Vowels { target: 48.0, vowels, each_s: 1.5 }, on(0.3, 8.0));
+        let r = take_record(3, "a1b2c3", &ladder, &[], None);
+        let v = r.detail.vowels.as_ref().unwrap();
+        assert_eq!(v.windows.len(), 5);
+        assert_eq!(v.windows[2].vowel, "a");
+
+        let swell = |t: f64| (-40.0 + 20.0 * (1.0 - ((t - 4.5) / 4.0).abs()).max(0.0)) as f32;
+        let messa = drive_with_levels("messa-di-voce", Task::Messa { target: 48.0 }, on(0.5, 8.5), swell);
+        let r = take_record(4, "a1b2c3", &messa, &[], None);
+        assert!(r.summary.summary.swell_db.unwrap() > 15.0, "{:?}", r.summary.summary);
+        assert_eq!(r.summary.summary.outcome, "hit");
+        assert!(r.detail.messa.is_some());
     }
 
     #[test]

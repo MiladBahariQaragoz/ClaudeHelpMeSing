@@ -109,7 +109,8 @@ impl SessionLog {
                 sample_rate: self.sample_rate,
                 start_s: from as f64 / f64::from(self.sample_rate),
             };
-            if let Some(v) = crate::voice::analyze(at, &take.frames, &take.detail.notes) {
+            let windows = take.detail.vowels.as_ref().map(|v| v.windows.clone()).unwrap_or_default();
+            if let Some(v) = crate::voice::analyze(at, &take.frames, &take.detail.notes, &windows) {
                 crate::voice::fill_summary(&mut take.summary.summary, &v);
                 take.detail.voice = Some(v);
             }

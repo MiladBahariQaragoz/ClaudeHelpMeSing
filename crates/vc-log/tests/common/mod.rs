@@ -108,6 +108,10 @@ pub fn take(index: u32) -> TakeRecord {
         pattern_notes: Vec::new(),
         siren: None,
         face_baseline: Some("neutral".into()),
+        sustain: None,
+        hiss: None,
+        vowels: None,
+        messa: None,
         voice: None,
     };
     let frames = vec![

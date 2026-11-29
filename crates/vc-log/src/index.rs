@@ -280,6 +280,10 @@ fn insert_take(tx: &Transaction<'_>, session_id: &str, t: &TakeSummary) -> rusql
         ("vibrato_extent_cents", m.vibrato_extent_cents, "cents"),
         ("onset_rise_ms", m.onset_rise_ms, "ms"),
         ("loudness_slope_db_per_s", m.loudness_slope_db_per_s, "dB/s"),
+        ("held_s", m.held_s, "s"),
+        ("swell_db", m.swell_db, "dB"),
+        ("cents_per_10db", m.cents_per_10db, "cents"),
+        ("vowel_space_hz2", m.vowel_space_hz2, "Hz2"),
     ];
     let mut put = tx.prepare_cached("INSERT INTO take_metrics VALUES (?1, ?2, ?3, ?4)")?;
     for (name, value, unit) in metrics {

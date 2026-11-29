@@ -47,7 +47,8 @@ fn sung_take() -> (Vec<f32>, Vec<FrameRow>, NoteRecord) {
 #[test]
 fn a_sung_take_gets_tone_formants_vibrato_and_onset() {
     let (x, frames, note) = sung_take();
-    let v = analyze(TakeAudio { samples: &x, sample_rate: SR, start_s: START_S }, &frames, &[note]).unwrap();
+    let v =
+        analyze(TakeAudio { samples: &x, sample_rate: SR, start_s: START_S }, &frames, &[note], &[]).unwrap();
     assert_eq!(v.analysis_version, VOICE_ANALYSIS_VERSION);
     assert!(v.voiced_frames >= 195, "{}", v.voiced_frames);
     // A clean harmonic tone: a tall cepstral peak.
@@ -76,7 +77,8 @@ fn silence_gives_no_voice_block() {
     let (x, mut frames, note) = sung_take();
     frames.iter_mut().for_each(|f| f.f0_hz = None);
     assert!(
-        analyze(TakeAudio { samples: &x, sample_rate: SR, start_s: START_S }, &frames, &[note]).is_none()
+        analyze(TakeAudio { samples: &x, sample_rate: SR, start_s: START_S }, &frames, &[note], &[])
+            .is_none()
     );
 }
 

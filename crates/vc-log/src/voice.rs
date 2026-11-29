@@ -4,7 +4,7 @@
 use crate::index::Index;
 use crate::schema::{
     FrameRow, LoudnessRecord, NoteRecord, NoteVoice, OnsetRecord, Spread, TakeDetail, TakeMetrics,
-    VOICE_ANALYSIS_VERSION, VibratoRecord, VoiceRecord, round,
+    VOICE_ANALYSIS_VERSION, VibratoRecord, VoiceRecord, VowelVoice, VowelWindowRecord, round,
 };
 use std::io;
 use std::path::Path;
@@ -39,9 +39,15 @@ fn median(v: Vec<f64>, digits: i32) -> Option<f64> {
     spread(v, digits).map(|s| s.median)
 }
 
-/// Analyzes the scored ("sing") frames of a take and its held `notes`. `None` when nothing in
-/// the scored window was voiced or the audio does not cover it.
-pub fn analyze(audio: TakeAudio, frames: &[FrameRow], notes: &[NoteRecord]) -> Option<VoiceRecord> {
+/// Analyzes the scored ("sing") frames of a take, its held `notes`, and for a vowel ladder its
+/// vowel windows. `None` when nothing in the scored window was voiced or the audio does not cover
+/// it.
+pub fn analyze(
+    audio: TakeAudio,
+    frames: &[FrameRow],
+    notes: &[NoteRecord],
+    vowels: &[VowelWindowRecord],
+) -> Option<VoiceRecord> {
     let sr = audio.sample_rate;
     let rel = |t_s: f64| t_s - audio.start_s;
     let points: Vec<PitchPoint> = frames
@@ -125,6 +131,19 @@ pub fn analyze(audio: TakeAudio, frames: &[FrameRow], notes: &[NoteRecord]) -> O
         .collect();
 
     let held_tone: Vec<_> = tone.iter().filter(|f| in_note(f.t)).collect();
+    let vowel_voice: Vec<VowelVoice> = vowels
+        .iter()
+        .map(|w| {
+            let f: Vec<_> = voiced
+                .iter()
+                .filter(|p| p.t >= rel(w.start_s) && p.t < rel(w.end_s) && low_enough(p))
+                .map(|p| fa.at(p.t))
+                .collect();
+            let fk =
+                |k: usize| median(f.iter().filter_map(|x| [x.f1, x.f2, x.f3][k].map(f64::from)).collect(), 0);
+            VowelVoice { vowel: w.vowel.clone(), f1_hz: fk(0), f2_hz: fk(1), f3_hz: fk(2) }
+        })
+        .collect();
     Some(VoiceRecord {
         analysis_version: VOICE_ANALYSIS_VERSION,
         voiced_frames: voiced.len() as u32,
@@ -139,7 +158,25 @@ pub fn analyze(audio: TakeAudio, frames: &[FrameRow], notes: &[NoteRecord]) -> O
             1,
         ),
         notes: note_voice,
+        vowel_space_hz2: vowel_space(&vowel_voice),
+        vowels: vowel_voice,
     })
+}
+
+/// Area of the vowel polygon in the F2–F1 plane, Hz², with the vowels in ladder order (i e a o u
+/// trace the edge of the vowel space). `None` with fewer than three measured vowels.
+pub fn vowel_space(v: &[VowelVoice]) -> Option<f64> {
+    let pts: Vec<(f64, f64)> = v.iter().filter_map(|x| Some((x.f2_hz?, x.f1_hz?))).collect();
+    if pts.len() < 3 {
+        return None;
+    }
+    let twice: f64 = (0..pts.len())
+        .map(|i| {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            a.0 * b.1 - b.0 * a.1
+        })
+        .sum();
+    Some(round(twice.abs() / 2.0, 0))
 }
 
 /// Copies the headline values of `voice` into the take summary.
@@ -156,6 +193,7 @@ pub fn fill_summary(m: &mut TakeMetrics, voice: &VoiceRecord) {
     m.vibrato_extent_cents = longest.and_then(|n| n.vibrato).map(|v| v.extent_cents);
     m.loudness_slope_db_per_s = longest.and_then(|n| n.loudness).map(|l| l.slope_db_per_s);
     m.onset_rise_ms = voice.notes.first().and_then(|n| n.onset.as_ref()).map(|o| o.rise_ms);
+    m.vowel_space_hz2 = voice.vowel_space_hz2;
 }
 
 /// Reads a frame CSV written by [`crate::frames_csv`].
@@ -230,7 +268,8 @@ pub fn analyze_session(root: &Path, folder: &str, force: bool) -> io::Result<Bac
             let (samples, sample_rate) = read_flac(&dir.join(flac))?;
             let frames = read_frames_csv(&std::fs::read_to_string(dir.join(csv))?);
             let at = TakeAudio { samples: &samples, sample_rate, start_s: detail.timing.take_start_s };
-            detail.voice = analyze(at, &frames, &detail.notes);
+            let windows = detail.vowels.as_ref().map(|v| v.windows.clone()).unwrap_or_default();
+            detail.voice = analyze(at, &frames, &detail.notes, &windows);
             Ok(Some(detail))
         };
         match read() {

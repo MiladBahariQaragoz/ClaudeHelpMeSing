@@ -13,8 +13,8 @@ use vc_audio::Sound;
 use vc_core::Note;
 use vc_drills::plan::Plan;
 use vc_drills::{
-    Catalog, CuePicker, CueType, Detail, Drill, DrillDef, DrillEvent, DrillKind, Feedback, Focus, Outcome,
-    Params, Shape, Stage, TakeEvent, TakeResult, Task, Tone, cue, focus_of,
+    Catalog, CuePicker, CueType, Detail, Drill, DrillDef, DrillEvent, DrillKind, Feedback, Focus, LevelPoint,
+    Outcome, Params, Shape, Stage, TakeEvent, TakeResult, Task, Tone, cue, focus_of,
 };
 use vc_dsp::notes::PitchPoint;
 use vc_log::self_model::{self, SelfModel};
@@ -311,6 +311,9 @@ impl DrillView {
                 .map(|f| PitchPoint { t: f.t, midi: f.f0_hz.map(|hz| 69.0 + 12.0 * (hz / 440.0).log2()) })
                 .collect();
             r.drill.push(&points);
+            let levels: Vec<LevelPoint> =
+                frames.iter().map(|f| LevelPoint { t: f.t, dbfs: f.level_dbfs }).collect();
+            r.drill.push_levels(&levels);
         }
     }
 
@@ -798,27 +801,69 @@ impl DrillView {
             }
             (stage, _) => {
                 let kind = self.def.kind;
-                let (title, body) = match (stage, kind) {
-                    (Stage::Listen, DrillKind::PitchMatch) if matches!(r.task, Task::Model { .. }) => {
-                        ("Listen", "Hear your model take. Don't sing yet.")
+                let prompt = self.def.prompt.clone();
+                let (title, body): (String, String) = match (stage, kind, &r.task) {
+                    (Stage::Listen, DrillKind::PitchMatch, Task::Model { .. }) => {
+                        ("Listen".into(), "Hear your model take. Don't sing yet.".into())
                     }
-                    (Stage::Listen, DrillKind::PitchMatch) => ("Listen", "Hear the note. Don't sing yet."),
-                    (Stage::Listen, DrillKind::Scale) => {
-                        ("Listen", "Hear the notes go up and back down. Don't sing yet.")
+                    (Stage::Listen, DrillKind::Scale, _) => {
+                        ("Listen".into(), "Hear the notes go up and back down. Don't sing yet.".into())
                     }
-                    (Stage::Listen, DrillKind::Siren) => {
-                        ("Listen", "Hear the glide up and back down. Don't sing yet.")
+                    (Stage::Listen, DrillKind::Siren, _) => {
+                        ("Listen".into(), "Hear the glide up and back down. Don't sing yet.".into())
                     }
-                    (Stage::Gap, _) => ("Get ready", "Your turn is next."),
-                    (_, DrillKind::PitchMatch) => {
-                        ("Your turn", "Sing the note back and hold it until it feels settled.")
-                    }
-                    (_, DrillKind::Scale) => ("Your turn", "Sing the notes back, one clear step each."),
-                    (_, DrillKind::Siren) => (
-                        "Your turn",
-                        "Glide up to the top and back down, smoothly, on \"oo\" or a lip trill.",
+                    (Stage::Listen | Stage::Gap, DrillKind::Hiss, Task::Hiss { sound }) => (
+                        "Get ready".into(),
+                        format!("No tone this time. Take an easy breath; a long \"{sound}\" is next."),
                     ),
+                    (Stage::Listen, _, _) => ("Listen".into(), "Hear the note. Don't sing yet.".into()),
+                    (Stage::Gap, _, _) => ("Get ready".into(), "Your turn is next.".into()),
+                    (_, DrillKind::PitchMatch, _) => {
+                        ("Your turn".into(), "Sing the note back and hold it until it feels settled.".into())
+                    }
+                    (_, DrillKind::Scale, _) => {
+                        ("Your turn".into(), "Sing the notes back, one clear step each.".into())
+                    }
+                    (_, DrillKind::Siren, _) => (
+                        "Your turn".into(),
+                        "Glide up to the top and back down, smoothly, on \"oo\" or a lip trill.".into(),
+                    ),
+                    (_, DrillKind::Hiss, Task::Hiss { sound }) => (
+                        format!("\"{}\"", sound.repeat(4)),
+                        format!(
+                            "A steady \"{sound}\" for as long as is comfortable, like a tyre losing air. Stop before it strains."
+                        ),
+                    ),
+                    (_, DrillKind::VowelLadder, Task::Vowels { vowels, each_s, .. }) => {
+                        // The vowel due now, counted from the first sound.
+                        let sung = r.drill.take().map_or(0.0, |t| t.voiced_s());
+                        let k = ((sung / f64::from(*each_s)) as usize).min(vowels.len().saturating_sub(1));
+                        let names: Vec<String> = vowels
+                            .iter()
+                            .enumerate()
+                            .map(|(i, v)| {
+                                if i == k {
+                                    format!("[{}]", vowel_word(v))
+                                } else {
+                                    vowel_word(v).to_string()
+                                }
+                            })
+                            .collect();
+                        (
+                            vowel_word(&vowels[k]).to_uppercase(),
+                            format!("One note, no break: {}", names.join(" → ")),
+                        )
+                    }
+                    (_, _, _) => ("Your turn".into(), prompt.unwrap_or_else(|| "Sing the note back.".into())),
                 };
+                if stage == Stage::Sing && matches!(kind, DrillKind::Sustain | DrillKind::Hiss) {
+                    let held = r.drill.take().map_or(0.0, |t| t.holding_s());
+                    ui.label(
+                        egui::RichText::new(format!("{held:.1} s"))
+                            .font(theme::bold(56.0))
+                            .color(theme::INFO.0),
+                    );
+                }
                 ui.label(egui::RichText::new(title).font(theme::bold(40.0)).color(theme::TEXT));
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new(body).font(theme::font(16.0)).color(theme::MUTED));
@@ -867,6 +912,10 @@ impl DrillView {
             DrillKind::PitchMatch => "in tune",
             DrillKind::Scale => "fully in tune",
             DrillKind::Siren => "reached the top",
+            DrillKind::Sustain => "held",
+            DrillKind::Hiss => "timed",
+            DrillKind::VowelLadder => "sung through",
+            DrillKind::Messa => "swelled and came back",
         };
         ui.label(
             egui::RichText::new(format!("{hits} of {takes} {what}"))
@@ -1065,9 +1114,68 @@ fn note_name(midi: f32) -> String {
     Note::from_midi(midi.round() as i32).map_or_else(|| "?".into(), |n| n.to_string())
 }
 
+/// How a vowel symbol reads to the singer.
+fn vowel_word(v: &str) -> &str {
+    match v {
+        "i" => "ee",
+        "e" => "eh",
+        "a" => "ah",
+        "o" => "oh",
+        "u" => "oo",
+        other => other,
+    }
+}
+
+/// Result card of the battery drills: what was measured, large.
+fn battery_result_ui(ui: &mut egui::Ui, res: &TakeResult) {
+    let colors = match res.outcome {
+        Outcome::Hit => theme::GOOD,
+        Outcome::Silent => theme::NEAR,
+        _ => theme::NEAR,
+    };
+    let (pill, big, small): (&str, String, String) = match &res.detail {
+        Detail::Sustain(s) => (
+            if res.outcome == Outcome::Silent { "NOT HEARD" } else { "HELD" },
+            format!("{:.1} s", s.held_s),
+            res.cents_error
+                .map_or(String::new(), |c| format!("{} {c:+.0} cents", note_name(res.target_midi))),
+        ),
+        Detail::Hiss(h) => (
+            if res.outcome == Outcome::Silent { "NOT HEARD" } else { "TIMED" },
+            format!("\"{}\" {:.1} s", h.sound, h.longest_s),
+            format!("room {:.0} dBFS", h.floor_dbfs),
+        ),
+        Detail::Vowels(v) => (
+            if res.outcome == Outcome::Hit { "ALL VOWELS" } else { "VOWELS" },
+            v.as_ref().map_or("—".into(), |v| format!("{:.0}% sung", v.voiced_share * 100.0)),
+            res.cents_error
+                .map_or(String::new(), |c| format!("{} {c:+.0} cents", note_name(res.target_midi))),
+        ),
+        Detail::Messa(m) => (
+            if res.outcome == Outcome::Hit { "GOOD SWELL" } else { "SWELL" },
+            m.map_or("—".into(), |m| format!("+{:.0} / −{:.0} dB", m.rise_db, m.fall_db)),
+            m.map_or(String::new(), |m| {
+                let drift =
+                    m.cents_per_10db.map_or(String::new(), |c| format!("  ·  pitch {c:+.0} cents per 10 dB"));
+                format!("peak at {:.0}%{drift}", m.peak_at * 100.0)
+            }),
+        ),
+        _ => ("", String::new(), String::new()),
+    };
+    theme::pill(ui, pill, colors);
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new(big).font(theme::bold(40.0)).color(colors.0));
+    if !small.is_empty() {
+        ui.label(egui::RichText::new(small).font(theme::mono(13.0)).color(theme::MUTED));
+    }
+}
+
 fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: Option<f32>) {
     match &res.detail {
         Detail::Single => single_result_ui(ui, res),
+        Detail::Sustain(_) | Detail::Hiss(_) | Detail::Vowels(_) | Detail::Messa(_) => {
+            battery_result_ui(ui, res)
+        }
         Detail::Scale(s) => {
             let n = s.notes.len();
             let colors = match res.outcome {
@@ -1376,5 +1484,64 @@ pub(crate) mod tests {
         assert!(t.iter().any(|s| s == "REACHED THE TOP"), "{t:?}");
         assert!(t.iter().any(|s| s.contains("Range A2–A3") && s.contains("1 break near E3")), "{t:?}");
         assert!(t.iter().any(|s| s.contains("flip near E3")), "{t:?}");
+    }
+}
+
+#[cfg(test)]
+mod battery_tests {
+    use super::tests::texts_of;
+    use super::*;
+    use vc_drills::{HissScore, MessaScore, SustainScore};
+    use vc_dsp::notes::Segmentation;
+
+    fn res(task: Task, outcome: Outcome, detail: Detail) -> TakeResult {
+        TakeResult {
+            target_midi: task.main_target(),
+            task,
+            tolerance_cents: 50.0,
+            outcome,
+            note: None,
+            cents_error: Some(-12.0),
+            voiced_s: 3.0,
+            segmentation: Segmentation::default(),
+            detail,
+        }
+    }
+
+    #[test]
+    fn battery_results_show_what_was_measured() {
+        let r = res(
+            Task::Sustain { target: 48.0 },
+            Outcome::Hit,
+            Detail::Sustain(SustainScore { held_s: 12.4, min_s: None }),
+        );
+        let t = texts_of(|ui| result_ui(ui, &r, &cue::after_take(&r), None));
+        assert!(t.iter().any(|s| s == "12.4 s") && t.iter().any(|s| s == "HELD"), "{t:?}");
+        let r = res(
+            Task::Hiss { sound: "s".into() },
+            Outcome::Hit,
+            Detail::Hiss(HissScore {
+                sound: "s".into(),
+                longest_s: 18.2,
+                floor_dbfs: -52.0,
+                threshold_dbfs: -42.0,
+            }),
+        );
+        let t = texts_of(|ui| result_ui(ui, &r, &cue::after_take(&r), None));
+        assert!(t.iter().any(|s| s == "\"s\" 18.2 s"), "{t:?}");
+        let m = MessaScore {
+            voiced_s: 8.0,
+            rise_db: 14.0,
+            fall_db: 12.0,
+            peak_at: 0.48,
+            unevenness_db: 1.0,
+            cents_per_10db: Some(-22.0),
+            cents_error: Some(-5.0),
+        };
+        let r = res(Task::Messa { target: 48.0 }, Outcome::Hit, Detail::Messa(Some(m)));
+        let t = texts_of(|ui| result_ui(ui, &r, &cue::after_take(&r), None));
+        assert!(t.iter().any(|s| s == "+14 / −12 dB"), "{t:?}");
+        assert!(t.iter().any(|s| s.contains("pitch -22 cents per 10 dB")), "{t:?}");
+        assert!(cue::after_take(&r).contains("flat"));
     }
 }
