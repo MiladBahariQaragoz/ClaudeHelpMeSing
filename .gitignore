@@ -31,3 +31,4 @@ models/
 
 # Local code-graph cache (graphify)
 graphify-out/
+.venv/
