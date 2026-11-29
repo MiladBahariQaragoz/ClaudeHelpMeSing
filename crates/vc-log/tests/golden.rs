@@ -127,3 +127,24 @@ fn writer_thread_cuts_take_audio_from_the_stream() {
     assert_eq!(s.takes[0].ratings, Some(Ratings { effort: Some(5), ease: Some(7), cue_clicked: Some(6) }));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn the_style_is_logged_with_the_session() {
+    let root = temp_root("style");
+    let mut log =
+        SessionLog::new(root.clone(), "c3d4e5", &at("2026-12-03T19:05:12+01:00[+01:00]"), "0.1.0", 48_000)
+            .with_style("rock");
+    log.write_take(take(1), None).unwrap();
+    let path = log.dir().unwrap().join("session.json");
+    let s: Session = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(s.style.as_deref(), Some("rock"));
+    // Older sessions have no style; they read as the default.
+    let old = std::fs::read_to_string(&path).unwrap().replace("\"style\": \"rock\",", "");
+    std::fs::write(&path, old).unwrap();
+    let s: Session = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        (s.style.as_deref(), vc_log::styles::or_default(s.style.as_deref()).id.as_str()),
+        (None, "pop")
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

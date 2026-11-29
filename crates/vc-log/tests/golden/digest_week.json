@@ -13,6 +13,7 @@
     "started_at": "2026-12-07T19:05:12+01:00",
     "minutes": null,
     "plan_id": "plan-2026-12-05",
+    "style": "pop",
     "input": "Built-in Audio Analog Stereo",
     "output": "Built-in Audio Analog Stereo",
     "output_latency_ms": 15.1,

@@ -67,6 +67,7 @@ impl SessionLog {
                 devices: Devices::default(),
                 setup: Setup::default(),
                 plan_id: None,
+                style: None,
                 takes: Vec::new(),
                 phonation_seconds: 0.0,
             },
@@ -74,6 +75,12 @@ impl SessionLog {
             index: None,
             save_audio: true,
         }
+    }
+
+    /// Sets the singing style the session is sung in (written with the first take).
+    pub fn with_style(mut self, style: &str) -> Self {
+        self.session.style = Some(style.to_string());
+        self
     }
 
     pub fn session(&self) -> &Session {

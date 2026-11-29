@@ -1,0 +1,73 @@
+# Singing style profiles (P2-13). The coach reads the session's style to decide what counts as a
+# problem: a slide into a note is a fault in classical singing and part of the sound in R&B.
+#
+# Fields:
+#   resonance              what F1 usually does on high notes: "f0" (F1 raised to follow the
+#                          pitch, classical high voices), "2f0" (F1 near the second harmonic: the
+#                          belt and rock sound), "speech" (vowels kept near speech)
+#   vibrato                "expected" (on held notes), "optional", or "rare" (straight is the norm)
+#   vibrato_extent_cents   the usual extent when there is vibrato, [low, high]
+#   pitch_tolerance_cents  how far off a held note may be before it counts as out of tune
+#   scoop_tolerance_cents  how far below the note an onset may start before it counts as a scoop
+#   max_h1_h2_db           breathiness: an H1–H2 above this counts as breathy for the style
+#   loud_high_notes        high notes are usually sung loud (belt, rock) rather than lightened
+
+[[style]]
+id = "classical"
+name = "Classical"
+description = "Even tone through the range, vibrato on held notes, clean onsets, no slides."
+resonance = "f0"
+vibrato = "expected"
+vibrato_extent_cents = [50.0, 120.0]
+pitch_tolerance_cents = 20.0
+scoop_tolerance_cents = 30.0
+max_h1_h2_db = 6.0
+loud_high_notes = false
+
+[[style]]
+id = "musical-theatre"
+name = "Musical theatre / belt"
+description = "Speech-like vowels, a bright belted top, vibrato often late in the note."
+resonance = "2f0"
+vibrato = "optional"
+vibrato_extent_cents = [30.0, 100.0]
+pitch_tolerance_cents = 25.0
+scoop_tolerance_cents = 50.0
+max_h1_h2_db = 8.0
+loud_high_notes = true
+
+[[style]]
+id = "pop"
+name = "Pop"
+description = "Close to speech, mostly straight tone, some breathiness and slides are part of the sound."
+resonance = "speech"
+vibrato = "optional"
+vibrato_extent_cents = [20.0, 80.0]
+pitch_tolerance_cents = 30.0
+scoop_tolerance_cents = 80.0
+max_h1_h2_db = 12.0
+loud_high_notes = false
+
+[[style]]
+id = "rock"
+name = "Rock"
+description = "Loud, bright high notes, rough edges allowed, little vibrato."
+resonance = "2f0"
+vibrato = "rare"
+vibrato_extent_cents = [20.0, 80.0]
+pitch_tolerance_cents = 35.0
+scoop_tolerance_cents = 100.0
+max_h1_h2_db = 10.0
+loud_high_notes = true
+
+[[style]]
+id = "rnb"
+name = "R&B / soul"
+description = "Slides, runs and breathy colour are part of the style; a fast, narrow vibrato at phrase ends."
+resonance = "speech"
+vibrato = "optional"
+vibrato_extent_cents = [20.0, 70.0]
+pitch_tolerance_cents = 30.0
+scoop_tolerance_cents = 150.0
+max_h1_h2_db = 12.0
+loud_high_notes = false

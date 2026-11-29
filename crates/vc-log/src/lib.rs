@@ -24,6 +24,7 @@ pub mod paths;
 pub mod saved_neutral;
 pub mod schema;
 pub mod self_model;
+pub mod styles;
 pub mod voice;
 pub mod writer;
 
