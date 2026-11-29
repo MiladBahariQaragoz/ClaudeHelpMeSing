@@ -88,6 +88,91 @@ pub fn plan_json(notes: BatteryNotes, from_sirens: bool, date: &str, written_at:
     serde_json::to_string_pretty(&plan).expect("a JSON value serializes")
 }
 
+/// Plans made by `vcoach battery --ear` and `vcoach plan quiet` start with these.
+pub const EAR_PREFIX: &str = "ear-battery-";
+pub const QUIET_PREFIX: &str = "quiet-";
+
+/// Intervals of the ear battery's echoes and quiz: the same every time, so the results compare.
+const EAR_INTERVALS: [&str; 4] = ["M2", "m3", "M3", "P5"];
+
+/// The notes for ear drills: from the bottom of the range, at most an octave up.
+fn ear_range(notes: BatteryNotes) -> (i32, i32) {
+    (notes.low, notes.high.min(notes.low + 12))
+}
+
+/// The ear battery (P5-12) as JSON: the ear check, interval echoes and melody echoes over fixed
+/// sets, an interval quiz with fixed answers, and, with `headphones`, the drone. About eight
+/// minutes (nine with the drone).
+pub fn ear_plan_json(notes: BatteryNotes, headphones: bool, date: &str, written_at: &str) -> String {
+    let (low, high) = ear_range(notes);
+    let (lo, hi) = (name(low), name(high));
+    let melody = |length: u32| {
+        serde_json::json!({
+            "drill_id": "melody-echo", "reps": 1,
+            "params": {"low": lo, "high": hi, "length": length, "max_leap": 5},
+            "feedback_level": "after-take",
+            "note": format!("A tune of {length} notes."),
+        })
+    };
+    let mut blocks = vec![
+        serde_json::json!({"drill_id": "pitch-discrimination", "params": {"low": lo, "high": hi},
+            "note": "How small a pitch difference you hear today."}),
+        serde_json::json!({"drill_id": "interval-echo", "reps": 8,
+            "params": {"low": lo, "high": hi, "intervals": EAR_INTERVALS, "direction": "both"},
+            "feedback_level": "after-take", "note": "Hear two notes, sing both back."}),
+        melody(3),
+        melody(4),
+        melody(5),
+        melody(6),
+        serde_json::json!({"drill_id": "interval-names", "reps": 12,
+            "params": {"low": lo, "high": hi, "answers": EAR_INTERVALS},
+            "note": "Name the interval; nothing to sing."}),
+    ];
+    if headphones {
+        blocks.push(serde_json::json!({"drill_id": "drone", "reps": 3,
+            "params": {"low": lo, "high": hi, "degrees": [1, 3, 5, 3, 1]},
+            "feedback_level": "after-take", "note": "Headphones on: sing against the drone."}));
+    }
+    let plan = serde_json::json!({
+        "schema_version": 1,
+        "plan_id": format!("{EAR_PREFIX}{date}"),
+        "written_by": "vcoach battery --ear",
+        "written_at": written_at,
+        "focus": "Ear battery: how well you hear, hold and sing back pitches, the same way as last time",
+        "rationale": format!(
+            "Fixed intervals ({}) and melody lengths 3 to 6 on {lo}–{hi}, so the results compare across weeks.{}",
+            EAR_INTERVALS.join(" "),
+            if headphones { " The drone part needs headphones." } else { " No drone part: it needs headphones (vcoach battery --ear --headphones)." }
+        ),
+        "safety_note": null,
+        "blocks": blocks,
+    });
+    serde_json::to_string_pretty(&plan).expect("a JSON value serializes")
+}
+
+/// A listening-only plan for a day the voice should rest (P5-12): the ear check and the three
+/// quizzes, the interval and chord quizzes on the items due for review. About ten minutes.
+pub fn quiet_plan_json(notes: BatteryNotes, date: &str, written_at: &str) -> String {
+    let (low, high) = ear_range(notes);
+    let (lo, hi) = (name(low), name(high));
+    let plan = serde_json::json!({
+        "schema_version": 1,
+        "plan_id": format!("{QUIET_PREFIX}{date}"),
+        "written_by": "vcoach plan quiet",
+        "written_at": written_at,
+        "focus": "Quiet day: train the ear and let the voice rest",
+        "rationale": "Nothing to sing. Hearing pitches, intervals and chords clearly is half of singing in tune, and it keeps improving on rest days.",
+        "safety_note": "A rest day for the voice: no humming along.",
+        "blocks": [
+            {"drill_id": "pitch-discrimination", "params": {"low": lo, "high": hi}},
+            {"drill_id": "interval-names", "reps": 30, "items": "due", "params": {"low": lo, "high": hi}},
+            {"drill_id": "chord-quality", "reps": 30, "items": "due", "params": {"low": lo, "high": hi}},
+            {"drill_id": "scale-degrees", "reps": 20, "params": {"low": lo, "high": hi}},
+        ],
+    });
+    serde_json::to_string_pretty(&plan).expect("a JSON value serializes")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +190,53 @@ mod tests {
         assert!((6.0..=14.0).contains(&p.minutes()), "{} min", p.minutes());
         // No sirens yet: the defaults.
         assert_eq!(BatteryNotes::from_range(None).low, 45);
+    }
+
+    #[test]
+    fn the_ear_battery_is_the_same_every_run_apart_from_the_drone() {
+        let notes = BatteryNotes::from_range(Some((40.0, 62.0)));
+        let parse = |h: bool, date: &str| {
+            crate::plan::parse(&ear_plan_json(notes, h, date, &format!("{date}T09:00:00+01:00"))).unwrap()
+        };
+        let (a, b) = (parse(false, "2026-12-01"), parse(false, "2026-12-08"));
+        assert_eq!(a.plan_id, "ear-battery-2026-12-01");
+        assert_eq!(a.blocks, b.blocks, "the same blocks on another day");
+        let with = parse(true, "2026-12-01");
+        assert_eq!(with.blocks[..a.blocks.len()], a.blocks[..]);
+        assert_eq!(with.blocks.last().unwrap().drill_id, "drone");
+        let ids: Vec<&str> = a.blocks.iter().map(|b| b.drill_id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "pitch-discrimination",
+                "interval-echo",
+                "melody-echo",
+                "melody-echo",
+                "melody-echo",
+                "melody-echo",
+                "interval-names"
+            ]
+        );
+        let lengths: Vec<u32> = a.blocks[2..6].iter().map(|b| b.params.melody_length()).collect();
+        assert_eq!(lengths, [3, 4, 5, 6]);
+        assert_eq!((a.blocks[1].params.low.midi(), a.blocks[1].params.high.midi()), (40, 52), "an octave");
+        assert_eq!(a.blocks[6].params.reps, 12);
+        for (p, range) in [(&a, 6.0..=9.0), (&with, 7.0..=10.5)] {
+            assert!(range.contains(&p.minutes()), "{} min", p.minutes());
+        }
+    }
+
+    #[test]
+    fn the_quiet_plan_has_nothing_to_sing() {
+        let p = crate::plan::parse(&quiet_plan_json(
+            BatteryNotes::from_range(None),
+            "2026-12-02",
+            "2026-12-02T09:00:00+01:00",
+        ))
+        .unwrap();
+        assert_eq!(p.plan_id, "quiet-2026-12-02");
+        assert!(p.blocks.iter().all(|b| b.listen.is_some()), "only listening blocks");
+        assert!(p.blocks[1].due_items && p.blocks[2].due_items);
+        assert!((8.0..=12.0).contains(&p.minutes()), "{} min", p.minutes());
     }
 }

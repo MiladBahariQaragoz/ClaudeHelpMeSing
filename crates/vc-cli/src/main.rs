@@ -39,6 +39,11 @@ commands:
   battery [--print]
                   make the diagnostic battery today's plan, on notes from the recent sirens
                   (--print: only print it)
+  battery --ear [--headphones] [--print]
+                  make the ear battery today's plan: ear check, interval and melody echoes,
+                  an interval quiz, and with --headphones the drone (about 8 minutes)
+  plan quiet [--print]
+                  a listening-only plan for a voice rest day: the ear check and the quizzes
   styles          the singing styles and what each allows (set one with style = <id> in
                   ~/.config/vocal-coach/settings.toml; default pop)
   models fetch    download the face models (pinned files, SHA-256 checked)
@@ -59,8 +64,9 @@ fn main() -> ExitCode {
         ["plan", "validate", file] => plan_cmd::validate(Some(file)),
         ["plan", "install", file] => plan_cmd::install(file),
         ["plan", "show"] => plan_cmd::show(),
-        ["battery"] => plan_cmd::battery(false),
-        ["battery", "--print"] => plan_cmd::battery(true),
+        ["battery", rest @ ..] => battery_cmd(rest),
+        ["plan", "quiet"] => plan_cmd::generated(plan_cmd::Generated::Quiet, false),
+        ["plan", "quiet", "--print"] => plan_cmd::generated(plan_cmd::Generated::Quiet, true),
         ["styles"] => styles_cmd(),
         ["models", action @ ("fetch" | "status")] => models_cmd(action),
         ["version" | "--version"] => {
@@ -109,6 +115,24 @@ fn problems_cmd(args: &[&str]) -> ExitCode {
         out!("{}", digest::render_problems(&report).trim_end());
     }
     ExitCode::SUCCESS
+}
+
+fn battery_cmd(args: &[&str]) -> ExitCode {
+    let (mut ear, mut headphones, mut print) = (false, false, false);
+    for a in args {
+        match *a {
+            "--ear" => ear = true,
+            "--headphones" => headphones = true,
+            "--print" => print = true,
+            _ => return usage(),
+        }
+    }
+    let kind = match (ear, headphones) {
+        (true, h) => plan_cmd::Generated::EarBattery { headphones: h },
+        (false, false) => plan_cmd::Generated::Battery,
+        (false, true) => return usage(),
+    };
+    plan_cmd::generated(kind, print)
 }
 
 fn ear_cmd(json: bool) -> ExitCode {
