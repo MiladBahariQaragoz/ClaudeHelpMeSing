@@ -1,0 +1,3 @@
+t_ms,stage,face_found,mouth_open,lip_width,jaw_drop,eye_open,squint,brow_raise,brow_down,lip_corner_pull,head_yaw_deg,head_pitch_deg,head_roll_deg
+5010,sing,1,0.2140,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0000,0.0,4.3,0.0
+5043,sing,0,,,,,,,,,,,

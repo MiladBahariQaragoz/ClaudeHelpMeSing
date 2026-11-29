@@ -38,6 +38,7 @@ pub fn take(index: u32) -> TakeRecord {
         file: String::new(),
         frames_csv: None,
         audio_flac: None,
+        face_csv: None,
         started_s: 3.0,
         ended_s: 7.0,
         feedback_level: "live".into(),
@@ -54,6 +55,11 @@ pub fn take(index: u32) -> TakeRecord {
             steadiness_cents: Some(6.4),
             onset_cents: Some(-78.0),
             phonation_s: 1.38,
+            face_found_pct: Some(100.0),
+            mouth_open_median: Some(0.214),
+            brow_raise_vs_pitch_r: None,
+            mouth_open_vs_pitch_r: None,
+            head_pitch_vs_pitch_r: None,
         },
         ratings: None,
     };
@@ -85,6 +91,7 @@ pub fn take(index: u32) -> TakeRecord {
         }],
         cue: Some(cue),
         tolerance_changed_to: None,
+        face_baseline: Some("neutral".into()),
     };
     let frames = vec![
         FrameRow {
@@ -120,5 +127,12 @@ pub fn take(index: u32) -> TakeRecord {
             target_hz: Some(220.0),
         },
     ];
-    TakeRecord { summary, detail, frames, audio_window: Some((144_000, 336_000)) }
+    let mut values = [0.0; 11];
+    values[0] = 0.214; // mouth_open
+    values[9] = 4.26; // head_pitch_deg
+    let face = vec![
+        FaceRow { t_ms: 5010.0, stage: "sing", values: Some(values) },
+        FaceRow { t_ms: 5043.0, stage: "sing", values: None },
+    ];
+    TakeRecord { summary, detail, frames, face, audio_window: Some((144_000, 336_000)) }
 }

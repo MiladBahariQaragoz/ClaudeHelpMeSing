@@ -69,6 +69,8 @@ pub struct VocalCoachApp {
     camera_t: Option<f64>,
     /// Framing advice and the neutral face.
     face_setup: FaceSetup,
+    /// Tracked camera frames of the last minute, for the take logs.
+    face_history: VecDeque<record::FaceFrame>,
     /// Session log; declared after `engine` so the engine (and its audio feed) stops first.
     log: Option<SessionLogger>,
 }
@@ -128,6 +130,7 @@ impl VocalCoachApp {
             now_ns: None,
             camera_t: None,
             face_setup: FaceSetup::default(),
+            face_history: VecDeque::new(),
             log,
         }
     }
@@ -213,6 +216,18 @@ impl VocalCoachApp {
         if let Some(s) = samples.last() {
             self.face_found = s.face.is_some();
         }
+        if let Some(ns) = self.now_ns {
+            for s in &samples {
+                let t = vc_vision::camera::session_time(s.ns, self.now, ns);
+                self.face_history.push_back(record::FaceFrame {
+                    t,
+                    metrics: s.face.as_ref().map(vc_vision::FaceMetrics::from_face),
+                });
+            }
+            while self.face_history.front().is_some_and(|f| f.t < self.now - 60.0) {
+                self.face_history.pop_front();
+            }
+        }
         if let Some(n) = self.face_setup.feed(&samples, frame.as_ref()) {
             let logged = face_setup::neutral_log(&n);
             self.log_update(move |s| {
@@ -268,7 +283,9 @@ impl VocalCoachApp {
             match o {
                 DrillOutput::Take(t) => {
                     log.takes += 1;
-                    log.writer.take(record::take_record(log.takes, &log.session_id, &t));
+                    let face: Vec<_> = self.face_history.iter().copied().collect();
+                    let neutral = self.face_setup.neutral();
+                    log.writer.take(record::take_record(log.takes, &log.session_id, &t, &face, neutral));
                 }
                 // Ratings always belong to the take on screen: the last one logged.
                 DrillOutput::Rated(r) if log.takes > 0 => log.writer.rate(log.takes, r),

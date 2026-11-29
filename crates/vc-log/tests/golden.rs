@@ -61,6 +61,7 @@ fn synthetic_session_matches_golden_files() {
     compare(&dir.join("session.json"), "session.json");
     compare(&dir.join("takes/001_pitch-match.json"), "001_pitch-match.json");
     compare(&dir.join("takes/001_pitch-match.audio.csv"), "001_pitch-match.audio.csv");
+    compare(&dir.join("takes/001_pitch-match.face.csv"), "001_pitch-match.face.csv");
 
     // The audio decodes back to the same samples (24-bit).
     let mut reader = claxon::FlacReader::open(dir.join("takes/001_pitch-match.flac")).unwrap();
@@ -78,6 +79,7 @@ fn synthetic_session_matches_golden_files() {
     let s: Session =
         serde_json::from_str(&std::fs::read_to_string(dir.join("session.json")).unwrap()).unwrap();
     assert_eq!(s.takes[0].audio_flac.as_deref(), Some("takes/001_pitch-match.flac"));
+    assert_eq!(s.takes[0].face_csv.as_deref(), Some("takes/001_pitch-match.face.csv"));
     let _: TakeDetail =
         serde_json::from_str(&std::fs::read_to_string(dir.join(&s.takes[0].file)).unwrap()).unwrap();
     std::fs::remove_dir_all(root).unwrap();

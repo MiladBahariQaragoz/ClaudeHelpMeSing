@@ -4,7 +4,10 @@
 use crate::flac;
 use crate::index::Index;
 use crate::paths::{session_folder, take_base};
-use crate::schema::{Devices, FrameRow, Ratings, SCHEMA_VERSION, Session, Setup, TakeDetail, TakeSummary};
+use crate::schema::{
+    Devices, FACE_COLUMNS, FaceRow, FrameRow, Ratings, SCHEMA_VERSION, Session, Setup, TakeDetail,
+    TakeSummary,
+};
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::io;
@@ -21,6 +24,8 @@ pub struct TakeRecord {
     pub summary: TakeSummary,
     pub detail: TakeDetail,
     pub frames: Vec<FrameRow>,
+    /// Camera frames; none: no `face.csv`.
+    pub face: Vec<FaceRow>,
     /// Audio to save, as sample positions on the session clock (`[from, to)`).
     pub audio_window: Option<(u64, u64)>,
 }
@@ -83,7 +88,7 @@ impl SessionLog {
         self.dir.as_deref()
     }
 
-    /// Writes a take's detail JSON, frame CSV and (if given) audio, then updates `session.json`.
+    /// Writes a take's detail JSON, frame CSV, face CSV (if any frames) and audio (if given), then updates `session.json`.
     pub fn write_take(&mut self, mut take: TakeRecord, audio: Option<&[f32]>) -> io::Result<()> {
         let dir = match &self.dir {
             Some(d) => d.clone(),
@@ -99,6 +104,13 @@ impl SessionLog {
         write_atomic(&dir.join(&json), &to_json(&take.detail)?)?;
         let csv = format!("{base}.audio.csv");
         write_atomic(&dir.join(&csv), frames_csv(&take.frames).as_bytes())?;
+        let face_name = if take.face.is_empty() {
+            None
+        } else {
+            let name = format!("{base}.face.csv");
+            write_atomic(&dir.join(&name), face_csv(&take.face).as_bytes())?;
+            Some(name)
+        };
         let flac_name = match audio.filter(|a| !a.is_empty()) {
             Some(a) => {
                 let name = format!("{base}.flac");
@@ -111,6 +123,7 @@ impl SessionLog {
         take.summary.file = json;
         take.summary.frames_csv = Some(csv);
         take.summary.audio_flac = flac_name;
+        take.summary.face_csv = face_name;
         self.session.phonation_seconds =
             crate::schema::round(self.session.phonation_seconds + take.summary.summary.phonation_s, 2);
         self.session.takes.push(take.summary);
@@ -190,6 +203,27 @@ pub fn frames_csv(rows: &[FrameRow]) -> String {
             opt(r.target_hz, 2),
             opt(cents, 1)
         );
+    }
+    s
+}
+
+/// Face CSV: `t_ms,stage,face_found,` then [`FACE_COLUMNS`]; values empty when no face was found.
+pub fn face_csv(rows: &[FaceRow]) -> String {
+    let mut s = format!("t_ms,stage,face_found,{}\n", FACE_COLUMNS.join(","));
+    for r in rows {
+        let _ = write!(s, "{:.0},{},{}", r.t_ms, r.stage, u8::from(r.values.is_some()));
+        for (i, name) in FACE_COLUMNS.iter().enumerate() {
+            match r.values {
+                Some(v) if name.ends_with("_deg") => {
+                    let _ = write!(s, ",{:.1}", v[i]);
+                }
+                Some(v) => {
+                    let _ = write!(s, ",{:.4}", v[i]);
+                }
+                None => s.push(','),
+            }
+        }
+        s.push('\n');
     }
     s
 }

@@ -252,6 +252,11 @@ fn insert_take(tx: &Transaction<'_>, session_id: &str, t: &TakeSummary) -> rusql
         ("steadiness_cents", m.steadiness_cents, "cents"),
         ("onset_cents", m.onset_cents, "cents"),
         ("phonation_s", Some(m.phonation_s), "s"),
+        ("face_found_pct", m.face_found_pct, "%"),
+        ("mouth_open_median", m.mouth_open_median, "ratio"),
+        ("brow_raise_vs_pitch_r", m.brow_raise_vs_pitch_r, "r"),
+        ("mouth_open_vs_pitch_r", m.mouth_open_vs_pitch_r, "r"),
+        ("head_pitch_vs_pitch_r", m.head_pitch_vs_pitch_r, "r"),
     ];
     let mut put = tx.prepare_cached("INSERT INTO take_metrics VALUES (?1, ?2, ?3, ?4)")?;
     for (name, value, unit) in metrics {

@@ -73,6 +73,11 @@ impl FaceSetup {
         recorded
     }
 
+    /// The neutral face recorded this session, if any.
+    pub fn neutral(&self) -> Option<&FaceMetrics> {
+        self.neutral.as_ref()
+    }
+
     /// The card under the practice card.
     pub fn card(&mut self, ui: &mut egui::Ui, status: &FaceStatus) {
         theme::card().show(ui, |ui| {
