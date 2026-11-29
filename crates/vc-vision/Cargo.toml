@@ -33,6 +33,10 @@ required-features = ["face"]
 name = "face_guided"
 required-features = ["face"]
 
+[[example]]
+name = "neutral_check"
+required-features = ["face"]
+
 [lints]
 workspace = true
 

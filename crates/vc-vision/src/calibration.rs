@@ -142,8 +142,16 @@ fn luma(frame: &CameraFrame, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
 
 /// Checks lighting and framing; the most important issue first. Empty: all good.
 pub fn check_framing(frame: &CameraFrame, face: Option<&Face>) -> Vec<FramingIssue> {
-    let Some(face) = face else { return vec![FramingIssue::NoFace] };
     let (w, h) = (frame.width as f32, frame.height as f32);
+    let all_luma = luma(frame, 0.0, 0.0, w, h);
+    let Some(face) = face else {
+        // In a dark room the tracker loses the face; the darkness is the thing to fix.
+        return if all_luma < 45.0 {
+            vec![FramingIssue::Dark, FramingIssue::NoFace]
+        } else {
+            vec![FramingIssue::NoFace]
+        };
+    };
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
     for p in &face.landmarks {
         x0 = x0.min(p[0]);
@@ -153,7 +161,6 @@ pub fn check_framing(frame: &CameraFrame, face: Option<&Face>) -> Vec<FramingIss
     }
     let mut issues = Vec::new();
     let face_luma = luma(frame, x0, y0, x1, y1);
-    let all_luma = luma(frame, 0.0, 0.0, w, h);
     if face_luma < 55.0 {
         issues.push(if all_luma - face_luma > 40.0 { FramingIssue::Backlit } else { FramingIssue::Dark });
     } else if all_luma - face_luma > 60.0 {
@@ -265,6 +272,10 @@ mod tests {
         let good = face_in(220.0, 120.0, 420.0, 380.0, 0.02);
         assert!(check_framing(&frame(140, 120, (220, 120, 420, 380)), Some(&good)).is_empty());
         assert_eq!(check_framing(&frame(140, 120, (0, 0, 1, 1)), None), vec![FramingIssue::NoFace]);
+        assert_eq!(
+            check_framing(&frame(10, 12, (0, 0, 1, 1)), None),
+            vec![FramingIssue::Dark, FramingIssue::NoFace]
+        );
         assert_eq!(
             check_framing(&frame(30, 35, (220, 120, 420, 380)), Some(&good)),
             vec![FramingIssue::Dark]
