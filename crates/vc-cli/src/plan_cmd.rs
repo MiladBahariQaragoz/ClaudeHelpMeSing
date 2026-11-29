@@ -123,22 +123,45 @@ fn install_at(root: &Path, new: &Plan, text: &str) -> std::io::Result<Option<Pat
 }
 
 /// Writes the diagnostic battery as today's plan, on notes from the recent sirens.
-pub fn battery(dry_run: bool) -> ExitCode {
+/// A plan `vcoach` writes itself: which one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Generated {
+    /// The voice battery.
+    Battery,
+    /// The ear battery, with the drone part when the singer has headphones.
+    EarBattery { headphones: bool },
+    /// A listening-only day.
+    Quiet,
+}
+
+/// Writes a generated plan on notes from the recent sirens and installs it (or only prints it).
+pub fn generated(kind: Generated, dry_run: bool) -> ExitCode {
+    use vc_drills::battery;
     let Some(root) = crate::data_dir() else { return ExitCode::FAILURE };
     let (sessions, _) = vc_log::digest::load_sessions(&root);
     let range = vc_log::digest::siren_range(&sessions, vc_log::digest::RANGE_TAKES);
-    let notes = vc_drills::battery::BatteryNotes::from_range(range);
+    let notes = battery::BatteryNotes::from_range(range);
     let (_, written_at) = vc_log::digest::now();
-    let text = vc_drills::battery::plan_json(notes, range.is_some(), &written_at[..10], &written_at);
+    let date = &written_at[..10];
+    let (text, what) = match kind {
+        Generated::Battery => (battery::plan_json(notes, range.is_some(), date, &written_at), "The battery"),
+        Generated::EarBattery { headphones } => {
+            (battery::ear_plan_json(notes, headphones, date, &written_at), "The ear battery")
+        }
+        Generated::Quiet => (battery::quiet_plan_json(notes, date, &written_at), "The quiet-day plan"),
+    };
     let new = match plan::parse(&text) {
         Ok(p) => p,
         Err(errors) => {
-            eprintln!("vcoach: the battery plan is not valid (a bug): {errors:?}");
+            eprintln!("vcoach: the generated plan is not valid (a bug): {errors:?}");
             return ExitCode::FAILURE;
         }
     };
     if range.is_none() {
-        out!("No sirens logged yet, so the battery uses the default notes (A2–A3).");
+        out!("No sirens logged yet, so the plan uses the default notes (A2–A3).");
+    }
+    if kind == (Generated::EarBattery { headphones: false }) {
+        out!("No drone part: it needs headphones. Add --headphones to include it.");
     }
     if dry_run {
         out!("{text}");
@@ -149,12 +172,12 @@ pub fn battery(dry_run: bool) -> ExitCode {
             if let Some(a) = archived {
                 out!("The previous plan is kept as {}.", a.display());
             }
-            out!("The battery is today's plan.");
+            out!("{what} is today's plan.");
             print(&new);
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("vcoach: could not install the battery: {e}");
+            eprintln!("vcoach: could not install the plan: {e}");
             ExitCode::FAILURE
         }
     }
