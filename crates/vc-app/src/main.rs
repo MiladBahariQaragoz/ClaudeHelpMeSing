@@ -37,6 +37,17 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Vocal Coach",
         options,
-        Box::new(move |cc| Ok(Box::new(app::VocalCoachApp::new(cc, &opts)))),
+        Box::new(move |cc| {
+            // Ctrl+C or a termination signal closes the window the normal way, so the session
+            // log gets its end time instead of the process dying mid-session.
+            let ctx = cc.egui_ctx.clone();
+            if let Err(e) = ctrlc::set_handler(move || {
+                ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
+                ctx.request_repaint();
+            }) {
+                eprintln!("vocal-coach: Ctrl+C will not close the session cleanly: {e}");
+            }
+            Ok(Box::new(app::VocalCoachApp::new(cc, &opts)))
+        }),
     )
 }
