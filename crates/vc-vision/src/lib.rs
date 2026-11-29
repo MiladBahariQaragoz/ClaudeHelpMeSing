@@ -3,6 +3,8 @@
 //! Features: `camera` (capture) and `face` (tracking, needs ONNX Runtime); both on by default.
 //! Without them only [`models`] remains: the model list and checksum checks, for `vcoach`.
 
+#[cfg(feature = "face")]
+pub mod calibration;
 #[cfg(feature = "camera")]
 pub mod camera;
 #[cfg(feature = "face")]
@@ -13,6 +15,8 @@ pub mod models;
 #[cfg(feature = "face")]
 pub mod vision;
 
+#[cfg(feature = "face")]
+pub use calibration::{CalibrationError, Calibrator, FramingIssue, NEUTRAL_S, check_framing};
 #[cfg(feature = "camera")]
 pub use camera::{
     CameraFeed, CameraFrame, CameraHandle, CameraInfo, CameraStats, CameraStatus, list_cameras, select_camera,

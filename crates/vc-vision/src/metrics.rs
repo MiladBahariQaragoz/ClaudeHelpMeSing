@@ -110,6 +110,34 @@ impl FaceMetrics {
         }
     }
 
+    /// The values in [`FaceMetrics::named`] order.
+    pub fn to_array(&self) -> [f32; 11] {
+        self.named().map(|(_, v)| v)
+    }
+
+    /// Inverse of [`FaceMetrics::to_array`].
+    pub fn from_array(v: [f32; 11]) -> Self {
+        Self {
+            mouth_open: v[0],
+            lip_width: v[1],
+            jaw_drop: v[2],
+            eye_open: v[3],
+            squint: v[4],
+            brow_raise: v[5],
+            brow_down: v[6],
+            lip_corner_pull: v[7],
+            head_yaw_deg: v[8],
+            head_pitch_deg: v[9],
+            head_roll_deg: v[10],
+        }
+    }
+
+    /// Change from a neutral face, metric by metric (0 = as relaxed).
+    pub fn minus(&self, neutral: &FaceMetrics) -> FaceMetrics {
+        let (a, b) = (self.to_array(), neutral.to_array());
+        Self::from_array(std::array::from_fn(|i| a[i] - b[i]))
+    }
+
     /// The metrics by name, in a fixed order (for logs and tables).
     pub fn named(&self) -> [(&'static str, f32); 11] {
         [
