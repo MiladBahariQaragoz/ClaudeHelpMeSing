@@ -197,11 +197,16 @@ pub struct DrillStats {
     pub tolerance_last: Option<f64>,
     /// Median signed error of the scored notes, cents (negative = flat).
     pub cents_median: Option<f64>,
-    /// Median of the per-take median |error|, cents.
+    /// Median size of the error, cents: of the scored note for pitch matching, of the per-take
+    /// median |error| for the other drills. (Pitch-matching takes also log the median over every
+    /// held note in the window, which counts the notes tried on the way to the target.)
     pub abs_cents_median: Option<f64>,
     pub steadiness_median: Option<f64>,
     /// Takes whose scored note started more than 60 cents below (scooped).
     pub scoops: u32,
+    /// Pitch matching: hits where the singer first held other notes outside the tolerance and
+    /// then found the target (searched for the note).
+    pub searched: u32,
     /// Scale drills: notes sung within tolerance, of all pattern notes.
     pub notes_hit: Option<u32>,
     pub notes_expected: Option<u32>,
@@ -406,9 +411,24 @@ pub fn drill_stats(drill_id: &str, takes: &[&TakeSummary]) -> DrillStats {
     d.tolerance_last = takes.last().map(|t| t.summary.tolerance_cents);
     let m = |f: fn(&TakeSummary) -> Option<f64>| median(takes.iter().filter_map(|t| f(t)).collect());
     d.cents_median = m(|t| t.summary.cents_error).map(|v| round(v, 0));
-    d.abs_cents_median = m(|t| t.summary.median_abs_cents).map(|v| round(v, 0));
+    d.abs_cents_median = if drill_id == "pitch-match" {
+        m(|t| t.summary.cents_error.map(f64::abs))
+    } else {
+        m(|t| t.summary.median_abs_cents)
+    }
+    .map(|v| round(v, 0));
     d.steadiness_median = m(|t| t.summary.steadiness_cents).map(|v| round(v, 0));
     d.scoops = takes.iter().filter(|t| t.summary.onset_cents.is_some_and(|c| c < SCOOP_CENTS)).count() as u32;
+    if drill_id == "pitch-match" {
+        d.searched = takes
+            .iter()
+            .filter(|t| {
+                t.summary.outcome == "hit"
+                    && t.summary.notes > 1
+                    && t.summary.within_tolerance_pct.is_some_and(|p| p < 100.0)
+            })
+            .count() as u32;
+    }
     let expected: Vec<u32> = takes.iter().filter_map(|t| t.summary.notes_expected).collect();
     if !expected.is_empty() {
         d.notes_expected = Some(expected.iter().sum());
@@ -698,6 +718,9 @@ fn drill_line(d: &DrillStats) -> String {
         if d.scoops > 0 {
             parts.push(format!("{} scooped", d.scoops));
         }
+        if d.searched > 0 {
+            parts.push(format!("{} found the note after trying others", d.searched));
+        }
     }
     if let (Some(a), Some(b)) = (d.tolerance_first, d.tolerance_last) {
         parts.push(if a == b { format!("tolerance {a:.0}") } else { format!("tolerance {a:.0}→{b:.0}") });
@@ -874,5 +897,46 @@ mod tests {
         assert_eq!(note_name(60.6), "C#4");
         assert_eq!(median(vec![3.0, 1.0, 2.0, 10.0]), Some(2.5));
         assert_eq!(clip("abcdef", 4), "abc…");
+    }
+
+    /// A pitch-matching take as logged: `cents_error` of the scored note, `median_abs_cents` over
+    /// every held note in the window.
+    fn pitch_take(
+        outcome: &str,
+        cents_error: f64,
+        notes: u32,
+        median_abs: f64,
+        within_pct: f64,
+    ) -> TakeSummary {
+        serde_json::from_value(serde_json::json!({
+            "index": 1, "drill_id": "pitch-match", "file": "takes/001_pitch-match.json",
+            "frames_csv": null, "audio_flac": null, "started_s": 0.0, "ended_s": 5.0,
+            "feedback_level": "live", "cue": null,
+            "summary": {
+                "outcome": outcome, "target_note": "G3", "target_hz": 196.0, "cents_error": cents_error,
+                "tolerance_cents": 50.0, "notes": notes, "median_abs_cents": median_abs,
+                "within_tolerance_pct": within_pct, "steadiness_cents": 7.0, "onset_cents": null,
+                "phonation_s": 3.0
+            },
+            "ratings": null
+        }))
+        .expect("a valid take summary")
+    }
+
+    #[test]
+    fn pitch_matching_error_is_the_scored_note_and_searching_is_counted() {
+        // The user's first session: hits after sliding up through other notes (2026-11-29).
+        let takes = [
+            pitch_take("hit", -28.0, 4, 756.1, 25.0),
+            pitch_take("hit", -10.2, 2, 72.6, 50.0),
+            pitch_take("hit", 16.0, 1, 16.0, 100.0),
+            pitch_take("miss", -353.5, 4, 353.5, 25.0),
+        ];
+        let refs: Vec<&TakeSummary> = takes.iter().collect();
+        let d = drill_stats("pitch-match", &refs);
+        // |errors| 28, 10.2, 16, 353.5 → median 22, not the 214 of the per-take medians.
+        assert_eq!(d.abs_cents_median, Some(22.0));
+        // Two hits came after other notes; the miss is not "found".
+        assert_eq!(d.searched, 2);
     }
 }
