@@ -1,8 +1,9 @@
-//! Pitch matching: a run of call-and-response takes on random targets within a range, with staged
-//! (or fixed) tolerance.
+//! A drill run: a series of call-and-response takes (pitch matching, scales or sirens) on targets
+//! drawn from a range, with staged (or fixed) tolerance.
 
 use crate::call_response::{Outcome, Take, TakeEvent, TakeResult};
-use crate::def::{DrillDef, Params};
+use crate::def::{DrillDef, DrillKind, Params};
+use crate::task::Task;
 use crate::tolerance::Tolerance;
 use vc_dsp::notes::PitchPoint;
 
@@ -12,7 +13,7 @@ pub enum DrillEvent {
     /// Take `index` (from 1) started.
     TakeStarted {
         index: u32,
-        target_midi: f32,
+        task: Task,
     },
     Take(TakeEvent),
     /// The staged tolerance moved; the next take uses this.
@@ -21,9 +22,9 @@ pub enum DrillEvent {
     Finished,
 }
 
-/// A running pitch-matching drill.
+/// A running drill.
 #[derive(Debug)]
-pub struct PitchMatch {
+pub struct Drill {
     def: DrillDef,
     params: Params,
     output_delay_s: f64,
@@ -34,7 +35,7 @@ pub struct PitchMatch {
     last_target: Option<i32>,
 }
 
-impl PitchMatch {
+impl Drill {
     /// `params` usually come from `def.defaults` or a plan block; `seed` makes the target order
     /// repeatable in tests; `output_delay_s` is the output's real delay (P1-09).
     pub fn new(def: DrillDef, params: Params, output_delay_s: f64, seed: u64) -> Self {
@@ -81,12 +82,12 @@ impl PitchMatch {
         if self.is_finished() || self.take.as_ref().is_some_and(|t| t.stage() != crate::Stage::Done) {
             return Vec::new();
         }
-        let target = self.pick_target();
+        let task = self.pick_task();
         let (take, events) =
-            Take::start(self.def.timing, self.output_delay_s, target as f32, self.tolerance.cents(), now);
+            Take::start(self.def.timing, self.output_delay_s, task.clone(), self.tolerance.cents(), now);
         self.take = Some(take);
         let index = self.results.len() as u32 + 1;
-        let mut out = vec![DrillEvent::TakeStarted { index, target_midi: target as f32 }];
+        let mut out = vec![DrillEvent::TakeStarted { index, task }];
         out.extend(events.into_iter().map(DrillEvent::Take));
         out
     }
@@ -121,10 +122,32 @@ impl PitchMatch {
         out
     }
 
-    /// A random note in range, never the same as the previous one (when the range allows).
-    fn pick_target(&mut self) -> i32 {
+    /// The next take's task. Pitch matching: a note in range. Scale: a starting note that keeps the
+    /// pattern in range when it fits. Siren: from the bottom of the range to a top in its upper few
+    /// semitones. Never the same note twice in a row when the range allows.
+    fn pick_task(&mut self) -> Task {
         let (lo, hi) = (self.params.low.midi(), self.params.high.midi());
-        let span = (hi - lo + 1) as u64;
+        match self.def.kind {
+            DrillKind::PitchMatch => Task::Single { target: self.pick(lo, hi) as f32 },
+            DrillKind::Scale => {
+                let steps = &self.def.pattern.steps;
+                let (down, up) =
+                    (steps.iter().min().copied().unwrap_or(0), steps.iter().max().copied().unwrap_or(0));
+                let (from, to) = (lo - down.min(0), hi - up.max(0));
+                let start = if from <= to { self.pick(from, to) } else { lo - down.min(0) };
+                let steps = self.def.pattern.steps.clone();
+                Task::Scale { notes: steps.iter().map(|s| (start + s) as f32).collect() }
+            }
+            DrillKind::Siren => {
+                let top = self.pick((lo + 5).max(hi - 4), hi);
+                Task::Siren { low: lo as f32, top: top as f32 }
+            }
+        }
+    }
+
+    /// A random whole note in `lo..=hi`, never the previous one (when the range allows).
+    fn pick(&mut self, lo: i32, hi: i32) -> i32 {
+        let span = (hi - lo + 1).max(1) as u64;
         loop {
             // xorshift64*
             self.rng ^= self.rng >> 12;

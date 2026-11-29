@@ -3,11 +3,11 @@
 use crate::drill::FinishedTake;
 use crate::engine::SAMPLE_RATE;
 use vc_core::Note;
-use vc_drills::{Feedback, Outcome};
+use vc_drills::{BreakKind, Detail, Feedback, Outcome};
 use vc_dsp::notes::{GlideKind, SungNote};
 use vc_log::{
-    Cue, FaceRow, FrameRow, GlideRecord, NoteRecord, Pitch, SCHEMA_VERSION, TakeDetail, TakeMetrics,
-    TakeRecord, TakeSummary, TakeTiming, round,
+    BreakRecord, Cue, FaceRow, FrameRow, GlideRecord, NoteRecord, PatternNoteRecord, Pitch, SCHEMA_VERSION,
+    SirenRecord, TakeDetail, TakeMetrics, TakeRecord, TakeSummary, TakeTiming, round,
 };
 
 use vc_vision::FaceMetrics;
@@ -168,8 +168,43 @@ pub fn take_record(
     let target = f64::from(r.target_midi);
     let target_hz = 440.0 * 2f64.powf((target - 69.0) / 12.0);
     let cue = Cue { kind: "result".into(), id: None, text: t.cue.clone() };
-    let notes: Vec<NoteRecord> = r.segmentation.notes.iter().map(|n| note_record(n, target)).collect();
-    let mut abs: Vec<f64> = notes.iter().filter_map(|n| n.cents_error.map(f64::abs)).collect();
+    // Each held note against what it was meant to be: the target, the scale note it was matched to
+    // (or the nearest one), or nothing for a siren (it has no target note to hold).
+    let note_target = |n: &SungNote| -> Option<f64> {
+        match &r.detail {
+            Detail::Single => Some(target),
+            Detail::Scale(s) => s
+                .notes
+                .iter()
+                .find(|x| x.note.is_some_and(|m| m.start_s == n.start_s))
+                .or_else(|| {
+                    s.notes.iter().min_by(|a, b| {
+                        (a.target_midi - n.midi).abs().total_cmp(&(b.target_midi - n.midi).abs())
+                    })
+                })
+                .map(|x| f64::from(x.target_midi)),
+            Detail::Siren(_) => None,
+        }
+    };
+    let notes: Vec<NoteRecord> = r
+        .segmentation
+        .notes
+        .iter()
+        .map(|n| {
+            let mut rec = note_record(n, note_target(n).unwrap_or(target));
+            if note_target(n).is_none() {
+                rec.cents_error = None;
+            }
+            rec
+        })
+        .collect();
+    let mut abs: Vec<f64> = match &r.detail {
+        // Pattern notes that were sung, against their own targets; extra notes do not count.
+        Detail::Scale(s) => {
+            s.notes.iter().filter_map(|n| n.cents_error.map(|c| f64::from(c).abs())).collect()
+        }
+        _ => notes.iter().filter_map(|n| n.cents_error.map(f64::abs)).collect(),
+    };
     abs.sort_by(|a, b| a.total_cmp(b));
     let tol = f64::from(r.tolerance_cents);
     let within = (!abs.is_empty())
@@ -202,6 +237,11 @@ pub fn take_record(
             brow_raise_vs_pitch_r: None,
             mouth_open_vs_pitch_r: None,
             head_pitch_vs_pitch_r: None,
+            notes_expected: None,
+            notes_hit: None,
+            range_low_midi: None,
+            range_high_midi: None,
+            breaks: None,
         },
         ratings: None,
     };
@@ -249,8 +289,60 @@ pub fn take_record(
             .collect(),
         cue: Some(cue),
         tolerance_changed_to: t.tolerance_change.map(f64::from),
+        pattern_notes: Vec::new(),
+        siren: None,
         face_baseline: None,
     };
+    match &r.detail {
+        Detail::Single => {}
+        Detail::Scale(s) => {
+            summary.summary.notes_expected = Some(s.notes.len() as u32);
+            summary.summary.notes_hit = Some(s.hits() as u32);
+            detail.pattern_notes = s
+                .notes
+                .iter()
+                .enumerate()
+                .map(|(i, n)| PatternNoteRecord {
+                    index: i as u32 + 1,
+                    target: pitch(f64::from(n.target_midi)),
+                    sung: n.note.as_ref().map(|m| note_record(m, f64::from(n.target_midi))),
+                    cents_error: n.cents_error.map(|c| round(f64::from(c), 1)),
+                    hit: n.hit,
+                })
+                .collect();
+        }
+        Detail::Siren(s) => {
+            let m = &mut summary.summary;
+            m.range_low_midi = s.low_midi.map(|v| round(f64::from(v), 2));
+            m.range_high_midi = s.high_midi.map(|v| round(f64::from(v), 2));
+            m.breaks = Some(s.breaks.len() as u32);
+            let start = match &r.task {
+                vc_drills::Task::Siren { low, .. } => f64::from(*low),
+                _ => f64::from(s.low_midi.unwrap_or(s.top_midi)),
+            };
+            detail.siren = Some(SirenRecord {
+                start: pitch(start),
+                top: pitch(f64::from(s.top_midi)),
+                low_reached: s.low_midi.map(|v| pitch(f64::from(v))),
+                high_reached: s.high_midi.map(|v| pitch(f64::from(v))),
+                reached: s.reached,
+                breaks: s
+                    .breaks
+                    .iter()
+                    .map(|b| BreakRecord {
+                        kind: match b.kind {
+                            BreakKind::Jump => "jump",
+                            BreakKind::Gap => "gap",
+                        }
+                        .into(),
+                        t_s: round(b.t, 3),
+                        from: pitch(f64::from(b.from_midi)),
+                        to: pitch(f64::from(b.to_midi)),
+                    })
+                    .collect(),
+            });
+        }
+    }
     let frames: Vec<FrameRow> = t
         .frames
         .iter()
@@ -300,7 +392,7 @@ mod tests {
     /// pushed to the drill, then the drill is ticked at the live clock (sometimes exactly at the
     /// newest frame). `voiced(t)` says when the mic hears a pitch.
     fn drive(start: f64, voiced: impl Fn(f64) -> bool) -> FinishedTake {
-        let (mut take, _) = Take::start(TIMING, 0.011, 57.0, 50.0, start);
+        let (mut take, _) = Take::start(TIMING, 0.011, vc_drills::Task::Single { target: 57.0 }, 50.0, start);
         let mut frames = Vec::new();
         let mut result = None;
         let mut n = 0u32;
@@ -455,6 +547,100 @@ mod tests {
         assert!(s.mouth_open_r.unwrap().abs() < 0.3, "{s:?}");
         assert_eq!(s.head_pitch_r, None, "no movement, no correlation");
         assert_eq!(s.found_pct, Some(100.0));
+    }
+
+    /// A take of `task` where the singer's pitch is `midi_at(t)` (seconds into their turn).
+    fn drive_task(
+        drill_id: &str,
+        task: vc_drills::Task,
+        midi_at: impl Fn(f64) -> Option<f32>,
+    ) -> FinishedTake {
+        let def = vc_drills::def::find(drill_id).unwrap();
+        let (mut take, _) = Take::start(def.timing, 0.0, task, 50.0, 10.0);
+        let (sing_from, _) = take.sing_window();
+        let (mut frames, mut result, mut now) = (Vec::new(), None, 10.0);
+        while result.is_none() {
+            now += 0.01;
+            let midi = if now >= sing_from { midi_at(now - sing_from) } else { None };
+            let f = Frame {
+                t: now,
+                f0_hz: midi.map(|m| 440.0 * 2f32.powf((m - 69.0) / 12.0)),
+                clarity: 0.9,
+                level_dbfs: -20.0,
+            };
+            frames.push(f);
+            take.push(&[PitchPoint { t: now, midi }]);
+            for e in take.tick(now) {
+                if let TakeEvent::Scored(r) = e {
+                    result = Some(r);
+                }
+            }
+        }
+        let (sing_from_s, sing_to_s) = take.sing_window();
+        FinishedTake {
+            drill_id: drill_id.into(),
+            params: def.defaults,
+            result: result.unwrap(),
+            cue: "cue".into(),
+            tolerance_change: None,
+            take_start_s: 10.0,
+            gap_s: take.gap_s(),
+            sing_from_s,
+            sing_to_s,
+            scored_at_s: now,
+            output_delay_s: 0.0,
+            frames,
+        }
+    }
+
+    #[test]
+    fn scale_and_siren_takes_are_logged_with_per_note_results() {
+        let notes: Vec<f32> = [0, 2, 4, 5, 7, 5, 4, 2, 0].iter().map(|s| 48.0 + *s as f32).collect();
+        let ns = notes.clone();
+        // Every note 0.45 s; the fifth note (the top) a semitone flat.
+        let scale = drive_task("five-note-scale", vc_drills::Task::Scale { notes }, move |t| {
+            let i = (t / 0.45) as usize;
+            ns.get(i).map(|&m| if i == 4 { m - 1.0 } else { m + 0.05 })
+        });
+        let siren = drive_task("siren", vc_drills::Task::Siren { low: 45.0, top: 55.0 }, |t| {
+            (t < 3.0).then(|| 45.0 + 10.0 * (0.5 - 0.5 * (std::f64::consts::TAU * t / 3.0).cos()) as f32)
+        });
+        let root = std::env::temp_dir().join(format!("vc-app-patterns-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let started: jiff::ZonedDateTime = "2026-12-03T19:05:12+01:00[+01:00]".parse().unwrap();
+        let mut log = vc_log::SessionLog::new(root.clone(), "a1b2c3", &started, "0.1.0", SAMPLE_RATE);
+        log.write_take(take_record(1, "a1b2c3", &scale, &[], None), None).unwrap();
+        log.write_take(take_record(2, "a1b2c3", &siren, &[], None), None).unwrap();
+        let dir = log.dir().unwrap().to_path_buf();
+        let read = |name: &str| -> vc_log::TakeDetail {
+            serde_json::from_str(&std::fs::read_to_string(dir.join("takes").join(name)).unwrap()).unwrap()
+        };
+
+        let d = read("001_five-note-scale.json");
+        assert_eq!(d.pattern_notes.len(), 9);
+        assert_eq!(d.pattern_notes[0].target.note, "C3");
+        let top = &d.pattern_notes[4];
+        assert_eq!((top.target.note.as_str(), top.hit), ("G3", false));
+        assert!((top.cents_error.unwrap() + 100.0).abs() < 1.0, "{top:?}");
+        assert!(d.pattern_notes.iter().enumerate().all(|(i, n)| n.hit == (i != 4)));
+        let m = &log.session().takes[0].summary;
+        assert_eq!((m.notes_expected, m.notes_hit, m.outcome.as_str()), (Some(9), Some(8), "miss"));
+        // Held notes are measured against the scale note they were matched to.
+        assert!(d.notes.iter().filter_map(|n| n.cents_error).filter(|c| c.abs() < 10.0).count() >= 8);
+
+        let d = read("002_siren.json");
+        let sr = d.siren.as_ref().unwrap();
+        assert!(sr.reached, "{sr:?}");
+        assert_eq!((sr.start.note.as_str(), sr.top.note.as_str()), ("A2", "G3"));
+        assert!(sr.breaks.is_empty(), "{:?}", sr.breaks);
+        let m = &log.session().takes[1].summary;
+        assert_eq!(m.outcome, "hit");
+        assert!(
+            (m.range_high_midi.unwrap() - 55.0).abs() < 0.1 && (m.range_low_midi.unwrap() - 45.0).abs() < 0.2
+        );
+        assert_eq!(m.breaks, Some(0));
+        assert!(d.pattern_notes.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

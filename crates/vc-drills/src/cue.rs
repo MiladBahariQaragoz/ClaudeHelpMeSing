@@ -3,7 +3,9 @@
 //! instructions, which the user found more useful with their human coach (research 14.15–14.16).
 //! The full cue catalog with variants and logging comes in P1-23.
 
-use crate::call_response::{Outcome, TakeResult};
+use crate::call_response::{Detail, Outcome, TakeResult};
+use crate::score::{BreakKind, ScaleScore, SirenScore};
+use vc_core::Note;
 
 /// Pitch wobble (standard deviation, cents) above which a hit gets a steadiness cue. Vibrato
 /// raises this too, but beginners rarely have it on a pitch-matching note.
@@ -11,8 +13,17 @@ const WOBBLY_CENTS: f32 = 35.0;
 /// Onset this far below the note (cents) counts as a scoop.
 const SCOOP_CENTS: f32 = -60.0;
 
+fn note_name(midi: f32) -> String {
+    Note::from_midi(midi.round() as i32).map_or_else(|| "?".into(), |n| n.to_string())
+}
+
 /// The cue for a scored take.
 pub fn after_take(r: &TakeResult) -> String {
+    match &r.detail {
+        Detail::Scale(s) => return scale_cue(r, s),
+        Detail::Siren(s) => return siren_cue(r, s),
+        Detail::Single => {}
+    }
     match r.outcome {
         Outcome::Silent => {
             "I couldn't hear you. Sing out a little more, as if to someone across the room.".into()
@@ -54,6 +65,76 @@ pub fn after_take(r: &TakeResult) -> String {
     }
 }
 
+const SILENT: &str = "I couldn't hear you. Sing out a little more, as if to someone across the room.";
+
+fn scale_cue(r: &TakeResult, s: &ScaleScore) -> String {
+    let n = s.notes.len();
+    match r.outcome {
+        Outcome::Silent => SILENT.into(),
+        Outcome::NoSteadyNote => {
+            "Give every note its own place: separate steps, like walking up and down stairs, not a slide."
+                .into()
+        }
+        Outcome::Hit => format!("All {n} notes in tune. Remember how that felt."),
+        Outcome::Miss => {
+            let sung = s.notes.iter().filter(|x| x.note.is_some()).count();
+            if sung < n {
+                return format!(
+                    "You sang {sung} of the {n} notes. One clear step per note, like stairs: up five, back down."
+                );
+            }
+            let off: Vec<f32> = s.notes.iter().filter(|x| !x.hit).filter_map(|x| x.cents_error).collect();
+            let flat = off.iter().filter(|c| **c < 0.0).count();
+            let top = s.notes.iter().max_by(|a, b| a.target_midi.total_cmp(&b.target_midi));
+            if let Some(t) = top.filter(|t| !t.hit && t.cents_error.is_some_and(|c| c < 0.0)) {
+                format!(
+                    "{} of {n} in tune. The top note ({}) was low: step up onto it, like onto a high stair.",
+                    s.hits(),
+                    note_name(t.target_midi)
+                )
+            } else if flat * 10 >= off.len() * 7 {
+                format!(
+                    "{} of {n} in tune; the rest were low. Lift each note to meet the one you heard.",
+                    s.hits()
+                )
+            } else if (off.len() - flat) * 10 >= off.len() * 7 {
+                format!(
+                    "{} of {n} in tune; the rest were high. Let each note settle down onto the one you heard.",
+                    s.hits()
+                )
+            } else {
+                format!(
+                    "{} of {n} in tune. Hear the whole pattern in your head first, then sing it.",
+                    s.hits()
+                )
+            }
+        }
+    }
+}
+
+fn siren_cue(r: &TakeResult, s: &SirenScore) -> String {
+    let first_break = s.breaks.iter().find(|b| b.kind == BreakKind::Jump).or(s.breaks.first());
+    match r.outcome {
+        Outcome::Silent => SILENT.into(),
+        Outcome::Hit => match first_break {
+            Some(b) => format!(
+                "You reached the top, with a {} near {}. Next time go through that spot lighter, as if on \"oo\" through a straw.",
+                if b.kind == BreakKind::Jump { "flip" } else { "break" },
+                note_name(b.from_midi.min(b.to_midi))
+            ),
+            None => "Smooth all the way to the top and back. Remember how easy that felt.".into(),
+        },
+        Outcome::Miss | Outcome::NoSteadyNote => {
+            let short = r.cents_error.map_or(0, |c| (-c / 100.0).round().max(1.0) as i32);
+            format!(
+                "You turned back about {short} semitone{} below the top ({}). Keep the glide going, light and easy, like a siren fading into the distance.",
+                if short == 1 { "" } else { "s" },
+                note_name(s.top_midi)
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -71,6 +152,8 @@ mod tests {
         });
         TakeResult {
             target_midi: 57.0,
+            task: crate::task::Task::Single { target: 57.0 },
+            detail: Detail::Single,
             tolerance_cents: 30.0,
             outcome,
             note,

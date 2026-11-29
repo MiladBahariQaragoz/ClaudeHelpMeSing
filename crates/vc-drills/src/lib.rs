@@ -6,10 +6,14 @@
 pub mod call_response;
 pub mod cue;
 pub mod def;
-pub mod pitch_match;
+pub mod runner;
+pub mod score;
+pub mod task;
 pub mod tolerance;
 
-pub use call_response::{Outcome, Stage, Take, TakeEvent, TakeResult};
-pub use def::{DrillDef, Feedback, Params, Timing};
-pub use pitch_match::{DrillEvent, PitchMatch};
+pub use call_response::{Detail, Outcome, Stage, Take, TakeEvent, TakeResult};
+pub use def::{DrillDef, DrillKind, Feedback, Params, Timing};
+pub use runner::{Drill, DrillEvent};
+pub use score::{Break, BreakKind, ScaleNote, ScaleScore, SirenScore};
+pub use task::{Shape, Task, Tone};
 pub use tolerance::Tolerance;

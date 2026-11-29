@@ -28,6 +28,8 @@ const MAX_GAP_S: f64 = 0.035;
 pub struct Overlay {
     /// Target pitch (MIDI) and tolerance (cents), drawn as a band.
     pub target: Option<(f32, f32)>,
+    /// Other notes of the task (a scale's notes, a siren's start), drawn as thin lines.
+    pub guides: Vec<f32>,
     /// Blind takes: hide the pitch line (and the target) until the result.
     pub hide_line: bool,
     /// A short line in the middle of the lane.
@@ -103,6 +105,11 @@ impl PitchLane {
             let band = Rect::from_x_y_ranges(plot.x_range(), y(m + tol / 100.0)..=y(m - tol / 100.0));
             painter.rect_filled(band, 0.0, theme::GOOD.1);
             painter.hline(plot.x_range(), y(m), Stroke::new(1.5, theme::GOOD.0));
+        }
+        if !overlay.hide_line {
+            for &g in &overlay.guides {
+                painter.hline(plot.x_range(), y(g), Stroke::new(1.0, theme::GOOD.0.gamma_multiply(0.45)));
+            }
         }
 
         // Pitch line: cleaned into runs (see `display_runs`). Held notes are colored by their distance

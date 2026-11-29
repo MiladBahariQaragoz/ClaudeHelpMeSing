@@ -1,0 +1,24 @@
+# Siren: hear a smooth glide from the bottom of your range up to a target and back, then sing it
+# back on "oo" or a lip trill. It maps your range and shows where the voice flips or cuts out
+# (register breaks). Parameters under [defaults] can be overridden by a plan block.
+id = "siren"
+kind = "siren"
+name = "Siren"
+summary = "Glide from low up to the target and back down, smoothly, like a siren."
+
+[timing]
+# Length of the reference glide (half up, half down).
+listen_s = 4.0
+# Silence between the glide and your turn.
+gap_s = 0.5
+# Longest time you have to sing. The turn ends early once you have sung and stopped.
+sing_s = 6.0
+
+[defaults]
+# The glide starts at `low`; its top is drawn from the top few semitones up to `high`.
+low = "A2"
+high = "A3"
+reps = 5
+feedback = "live"
+# How far below the top still counts as reaching it, in cents. Leave it out for the staged ladder.
+# tolerance_cents = 50

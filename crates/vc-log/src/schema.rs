@@ -160,6 +160,19 @@ pub struct TakeMetrics {
     /// As `brow_raise_vs_pitch_r`, for head pitch (positive r: the chin lifts as the pitch rises).
     #[serde(default)]
     pub head_pitch_vs_pitch_r: Option<f64>,
+    /// Scale takes: notes in the pattern, and how many were sung within tolerance.
+    #[serde(default)]
+    pub notes_expected: Option<u32>,
+    #[serde(default)]
+    pub notes_hit: Option<u32>,
+    /// Siren takes: lowest and highest pitch reached (MIDI, fractional).
+    #[serde(default)]
+    pub range_low_midi: Option<f64>,
+    #[serde(default)]
+    pub range_high_midi: Option<f64>,
+    /// Siren takes: register flips and cut-outs found.
+    #[serde(default)]
+    pub breaks: Option<u32>,
 }
 
 /// Per-take ratings by the singer, each 0–10 or `null` when skipped.
@@ -199,6 +212,12 @@ pub struct TakeDetail {
     pub cue: Option<Cue>,
     /// The tolerance moved after this take (staged ladder), cents.
     pub tolerance_changed_to: Option<f64>,
+    /// Scale takes: every note of the pattern with the held note matched to it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pattern_notes: Vec<PatternNoteRecord>,
+    /// Siren takes: range, target and breaks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub siren: Option<SirenRecord>,
     /// What the face values are measured from: "neutral" (changes from the neutral face recorded
     /// earlier in the session), "raw" (none was recorded yet), or `null` (no face data).
     #[serde(default)]
@@ -234,6 +253,44 @@ pub struct NoteRecord {
     pub steadiness_cents: f64,
     pub drift_cents: f64,
     pub onset_cents: Option<f64>,
+}
+
+/// One expected note of a scale take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PatternNoteRecord {
+    /// From 1, in the order sung.
+    pub index: u32,
+    pub target: Pitch,
+    /// The held note matched to it (`null`: not sung).
+    pub sung: Option<NoteRecord>,
+    /// Sung note against this target, cents.
+    pub cents_error: Option<f64>,
+    /// Within the take's tolerance.
+    pub hit: bool,
+}
+
+/// A siren take's range, target and breaks.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SirenRecord {
+    /// Where the reference glide started and its top (the target band).
+    pub start: Pitch,
+    pub top: Pitch,
+    /// Lowest and highest pitch reached (smoothed), `null` when silent.
+    pub low_reached: Option<Pitch>,
+    pub high_reached: Option<Pitch>,
+    /// The top reached the target band.
+    pub reached: bool,
+    pub breaks: Vec<BreakRecord>,
+}
+
+/// A sudden change during a siren.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BreakRecord {
+    /// "jump" (the pitch flipped, typically a register change) or "gap" (the voice cut out).
+    pub kind: String,
+    pub t_s: f64,
+    pub from: Pitch,
+    pub to: Pitch,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

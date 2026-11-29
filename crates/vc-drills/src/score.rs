@@ -1,0 +1,285 @@
+//! Scoring for scale and siren takes (pitch matching is scored in [`crate::call_response`]).
+
+use vc_dsp::notes::{PitchPoint, SungNote};
+
+/// One expected note of a scale take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScaleNote {
+    pub target_midi: f32,
+    /// The held note matched to it, if any.
+    pub note: Option<SungNote>,
+    /// Cents from the target (positive = sharp).
+    pub cents_error: Option<f32>,
+    /// Within tolerance.
+    pub hit: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScaleScore {
+    pub notes: Vec<ScaleNote>,
+    /// Held notes that matched no expected note.
+    pub extra_notes: u32,
+}
+
+impl ScaleScore {
+    pub fn hits(&self) -> usize {
+        self.notes.iter().filter(|n| n.hit).count()
+    }
+}
+
+/// Matching costs, semitones: a sung note this far off is still "that note, badly sung" rather
+/// than a missed note plus an extra one.
+const SKIP_EXPECTED: f32 = 3.5;
+const SKIP_SUNG: f32 = 3.0;
+const MAX_MATCH: f32 = 6.0;
+
+/// Matches held notes to the expected notes in order (edit-distance alignment on pitch).
+pub fn score_scale(expected: &[f32], sung: &[SungNote], tolerance_cents: f32) -> ScaleScore {
+    let (n, m) = (expected.len(), sung.len());
+    let cost = |i: usize, j: usize| (sung[j].midi - expected[i]).abs().min(MAX_MATCH);
+    // d[i][j]: best cost aligning the first i expected with the first j sung notes.
+    let mut d = vec![vec![0.0f32; m + 1]; n + 1];
+    for (i, row) in d.iter_mut().enumerate() {
+        row[0] = i as f32 * SKIP_EXPECTED;
+    }
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j as f32 * SKIP_SUNG;
+    }
+    for i in 1..=n {
+        for j in 1..=m {
+            d[i][j] = (d[i - 1][j - 1] + cost(i - 1, j - 1))
+                .min(d[i - 1][j] + SKIP_EXPECTED)
+                .min(d[i][j - 1] + SKIP_SUNG);
+        }
+    }
+    let mut matched: Vec<Option<usize>> = vec![None; n];
+    let (mut i, mut j) = (n, m);
+    let mut extra = 0;
+    while i > 0 || j > 0 {
+        if i > 0 && j > 0 && (d[i][j] - (d[i - 1][j - 1] + cost(i - 1, j - 1))).abs() < 1e-4 {
+            matched[i - 1] = Some(j - 1);
+            i -= 1;
+            j -= 1;
+        } else if i > 0 && (j == 0 || (d[i][j] - (d[i - 1][j] + SKIP_EXPECTED)).abs() < 1e-4) {
+            i -= 1;
+        } else {
+            extra += 1;
+            j -= 1;
+        }
+    }
+    let notes = expected
+        .iter()
+        .zip(&matched)
+        .map(|(&target, m)| {
+            let note = m.map(|j| sung[j]);
+            let cents_error = note.map(|s| s.cents_error(target));
+            ScaleNote {
+                target_midi: target,
+                note,
+                cents_error,
+                hit: cents_error.is_some_and(|c| c.abs() <= tolerance_cents),
+            }
+        })
+        .collect();
+    ScaleScore { notes, extra_notes: extra }
+}
+
+/// A sudden change during a siren: where the voice flips register, or cuts out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Break {
+    pub t: f64,
+    pub from_midi: f32,
+    pub to_midi: f32,
+    pub kind: BreakKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BreakKind {
+    /// The pitch jumped (typically a register flip).
+    Jump,
+    /// The voice cut out briefly mid-siren.
+    Gap,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SirenScore {
+    pub top_midi: f32,
+    /// Lowest and highest pitch reached (smoothed; single-frame tracker errors do not count).
+    pub low_midi: Option<f32>,
+    pub high_midi: Option<f32>,
+    /// The top reached the target band (within tolerance below the top, or higher).
+    pub reached: bool,
+    pub breaks: Vec<Break>,
+}
+
+/// Smoothing window for the siren contour (median), frames.
+const SMOOTH: usize = 5;
+/// A change this large (semitones) within [`JUMP_WINDOW_S`] is a break, not a glide: a fast siren
+/// moves about one semitone in that time, and the tracker spreads a real flip over a few frames.
+const JUMP_SEMITONES: f32 = 2.0;
+const JUMP_WINDOW_S: f64 = 0.04;
+/// Voice cut-outs between these lengths (seconds) mid-siren are breaks; shorter ones are tracker
+/// dropouts inside the glide, longer ones are breaths.
+const GAP_S: (f64, f64) = (0.06, 0.4);
+
+/// Median-smooths one voiced run onto `contour`.
+fn smooth_run(run: &mut Vec<(f64, f32)>, contour: &mut Vec<Vec<(f64, f32)>>) {
+    if run.is_empty() {
+        return;
+    }
+    let smoothed = (0..run.len())
+        .map(|k| {
+            let a = k.saturating_sub(SMOOTH / 2);
+            let b = (k + SMOOTH / 2 + 1).min(run.len());
+            let mut w: Vec<f32> = run[a..b].iter().map(|p| p.1).collect();
+            w.sort_by(f32::total_cmp);
+            (run[k].0, w[w.len() / 2])
+        })
+        .collect();
+    contour.push(smoothed);
+    run.clear();
+}
+
+/// Scores a siren from the pitch points of the singing window (10 ms apart, time order).
+pub fn score_siren(points: &[PitchPoint], top: f32, tolerance_cents: f32, hop_s: f64) -> SirenScore {
+    // Smoothed contour per voiced run, so a one-frame octave error does not count as range.
+    let mut runs: Vec<Vec<(f64, f32)>> = Vec::new();
+    let mut breaks = Vec::new();
+    let mut run: Vec<(f64, f32)> = Vec::new();
+    let mut last_voiced: Option<(f64, f32)> = None;
+    for p in points {
+        let Some(m) = p.midi else { continue };
+        if let Some((t, prev)) = last_voiced {
+            let gap = p.t - t - hop_s;
+            if gap >= GAP_S.0 - 1e-9 {
+                smooth_run(&mut run, &mut runs);
+                if gap < GAP_S.1 {
+                    breaks.push(Break { t, from_midi: prev, to_midi: m, kind: BreakKind::Gap });
+                }
+            }
+        }
+        run.push((p.t, m));
+        last_voiced = Some((p.t, m));
+    }
+    smooth_run(&mut run, &mut runs);
+    for r in &runs {
+        let mut k = 0;
+        while k < r.len() {
+            let (t, a) = r[k];
+            // The first point at least the window later, if it is not much later (a dropout).
+            let Some(j) = (k + 1..r.len()).find(|&j| r[j].0 - t >= JUMP_WINDOW_S - 1e-9) else { break };
+            let (tb, b) = r[j];
+            let step = (b - a).abs();
+            if tb - t <= 2.0 * JUMP_WINDOW_S && step >= JUMP_SEMITONES && !(11.0..=13.0).contains(&step) {
+                breaks.push(Break { t, from_midi: a, to_midi: b, kind: BreakKind::Jump });
+                k = j + 1;
+            } else {
+                k += 1;
+            }
+        }
+    }
+    breaks.sort_by(|a, b| a.t.total_cmp(&b.t));
+    let all = || runs.iter().flatten().map(|p| p.1);
+    let low = all().min_by(f32::total_cmp);
+    let high = all().max_by(f32::total_cmp);
+    SirenScore {
+        top_midi: top,
+        low_midi: low,
+        high_midi: high,
+        reached: high.is_some_and(|h| h >= top - tolerance_cents / 100.0),
+        breaks,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(midi: f32, start: f64) -> SungNote {
+        SungNote {
+            voiced_start_s: start,
+            start_s: start,
+            end_s: start + 0.4,
+            midi,
+            steadiness_cents: 5.0,
+            drift_cents: 0.0,
+            onset_cents: None,
+        }
+    }
+
+    const SCALE: [f32; 9] = [48.0, 50.0, 52.0, 53.0, 55.0, 53.0, 52.0, 50.0, 48.0];
+
+    #[test]
+    fn a_clean_scale_matches_note_for_note() {
+        let sung: Vec<SungNote> =
+            SCALE.iter().enumerate().map(|(i, &m)| note(m + 0.1, i as f64 * 0.5)).collect();
+        let s = score_scale(&SCALE, &sung, 30.0);
+        assert_eq!(s.hits(), 9);
+        assert_eq!(s.extra_notes, 0);
+        assert!(s.notes.iter().all(|n| (n.cents_error.unwrap() - 10.0).abs() < 0.01));
+    }
+
+    #[test]
+    fn missing_flat_and_extra_notes_are_placed_right() {
+        // The fourth note (53) skipped, the top note sung a semitone flat, a stray note at the end.
+        let mut sung: Vec<f32> = SCALE.to_vec();
+        sung.remove(3);
+        sung[3] = 54.0; // was 55
+        sung.push(60.0);
+        let sung: Vec<SungNote> = sung.iter().enumerate().map(|(i, &m)| note(m, i as f64 * 0.5)).collect();
+        let s = score_scale(&SCALE, &sung, 30.0);
+        assert!(s.notes[3].note.is_none(), "{:?}", s.notes[3]);
+        assert_eq!(s.notes[4].cents_error, Some(-100.0));
+        assert!(!s.notes[4].hit);
+        assert_eq!(s.hits(), 7);
+        assert_eq!(s.extra_notes, 1);
+        // Nothing sung: every note missed.
+        let s = score_scale(&SCALE, &[], 30.0);
+        assert_eq!((s.hits(), s.extra_notes), (0, 0));
+    }
+
+    fn siren_points(f: impl Fn(f64) -> Option<f32>) -> Vec<PitchPoint> {
+        (0..400).map(|i| PitchPoint { t: 10.0 + f64::from(i) * 0.01, midi: f(f64::from(i) * 0.01) }).collect()
+    }
+
+    /// Up from 45 to 57 in 2 s and back.
+    fn smooth(t: f64) -> f32 {
+        let x = if t < 2.0 { t / 2.0 } else { 2.0 - t / 2.0 };
+        45.0 + 12.0 * x as f32
+    }
+
+    #[test]
+    fn a_smooth_siren_reaches_its_top_without_breaks() {
+        let s = score_siren(&siren_points(|t| Some(smooth(t))), 57.0, 50.0, 0.01);
+        assert!(s.reached);
+        assert!((s.high_midi.unwrap() - 57.0).abs() < 0.1 && (s.low_midi.unwrap() - 45.0).abs() < 0.1);
+        assert!(s.breaks.is_empty(), "{:?}", s.breaks);
+        // Stopping two semitones short of the top misses the band.
+        let s = score_siren(&siren_points(|t| Some(smooth(t).min(55.0))), 57.0, 50.0, 0.01);
+        assert!(!s.reached);
+    }
+
+    #[test]
+    fn flips_and_cut_outs_are_breaks_but_tracker_spikes_are_not() {
+        // A flip up by 3 semitones at 1.2 s (the voice jumps register), a 0.1 s cut-out at 2.5 s,
+        // and single-frame octave errors.
+        let s = score_siren(
+            &siren_points(|t| {
+                if (2.5..2.6).contains(&t) {
+                    return None;
+                }
+                let flip = if (1.2..2.8).contains(&t) { 3.0 } else { 0.0 };
+                let spike = if ((t * 100.0).round() as i64) % 97 == 0 { 12.0 } else { 0.0 };
+                Some(smooth(t) * 0.8 + 9.0 + flip + spike)
+            }),
+            60.0,
+            50.0,
+            0.01,
+        );
+        let kinds: Vec<BreakKind> = s.breaks.iter().map(|b| b.kind).collect();
+        assert!(kinds.contains(&BreakKind::Jump) && kinds.contains(&BreakKind::Gap), "{:?}", s.breaks);
+        let jump = s.breaks.iter().find(|b| b.kind == BreakKind::Jump).unwrap();
+        assert!((jump.t - 11.2).abs() < 0.05, "{jump:?}");
+        assert!(s.high_midi.unwrap() < 60.0, "spikes are not range: {:?}", s.high_midi);
+    }
+}

@@ -6,8 +6,32 @@ use std::fmt;
 use vc_core::Note;
 
 /// Built-in drill files: (file name, contents).
-const BUILTIN: &[(&str, &str)] =
-    &[("pitch-match.toml", include_str!("../../../data/drills/pitch-match.toml"))];
+const BUILTIN: &[(&str, &str)] = &[
+    ("pitch-match.toml", include_str!("../../../data/drills/pitch-match.toml")),
+    ("siren.toml", include_str!("../../../data/drills/siren.toml")),
+    ("five-note-scale.toml", include_str!("../../../data/drills/five-note-scale.toml")),
+];
+
+/// How a drill's takes work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DrillKind {
+    /// One note per take, drawn from the range.
+    PitchMatch,
+    /// A note pattern (`pattern.steps`) from a starting note drawn from the range.
+    Scale,
+    /// A glide from the bottom of the range up to a target band near the top, and back.
+    Siren,
+}
+
+/// The note pattern of a scale drill.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pattern {
+    /// Semitones above the starting note, in the order sung.
+    #[serde(default)]
+    pub steps: Vec<i32>,
+}
 
 /// Call-and-response timing, seconds.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -56,9 +80,12 @@ fn note<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Note, D::Error> {
 #[serde(deny_unknown_fields)]
 pub struct DrillDef {
     pub id: String,
+    pub kind: DrillKind,
     pub name: String,
     pub summary: String,
     pub timing: Timing,
+    #[serde(default)]
+    pub pattern: Pattern,
     pub defaults: Params,
 }
 
@@ -93,6 +120,26 @@ impl DrillDef {
         if p.tolerance_cents.is_some_and(|c| !(5.0..=100.0).contains(&c)) {
             return Err(err("tolerance_cents must be between 5 and 100".into()));
         }
+        let steps = &def.pattern.steps;
+        match def.kind {
+            DrillKind::Scale => {
+                if steps.is_empty() || steps.len() > 16 || steps.iter().any(|s| !(-12..=24).contains(s)) {
+                    return Err(err(
+                        "a scale needs pattern.steps: 1 to 16 steps, each -12 to 24 semitones".into()
+                    ));
+                }
+                if t.listen_s / (steps.len() as f32) < 0.25 {
+                    return Err(err("listen_s is too short: each pattern note needs at least 0.25 s".into()));
+                }
+            }
+            DrillKind::PitchMatch | DrillKind::Siren if !steps.is_empty() => {
+                return Err(err("pattern.steps is only for scale drills".into()));
+            }
+            _ => {}
+        }
+        if def.kind == DrillKind::Siren && p.high.midi() - p.low.midi() < 5 {
+            return Err(err("a siren needs at least 5 semitones between low and high".into()));
+        }
         Ok(def)
     }
 }
@@ -122,6 +169,9 @@ mod tests {
         assert_eq!(pm.defaults.feedback, Feedback::Live);
         assert_eq!(pm.defaults.tolerance_cents, None);
         assert!(pm.defaults.low < pm.defaults.high);
+        assert_eq!(pm.kind, DrillKind::PitchMatch);
+        assert_eq!(find("siren").unwrap().kind, DrillKind::Siren);
+        assert_eq!(find("five-note-scale").unwrap().pattern.steps, vec![0, 2, 4, 5, 7, 5, 4, 2, 0]);
     }
 
     #[test]
@@ -133,5 +183,10 @@ mod tests {
         assert!(DrillDef::parse("x.toml", &bad_note).unwrap_err().message.contains("H2"));
         let reversed = good.replace("low = \"A2\"", "low = \"C5\"");
         assert!(DrillDef::parse("x.toml", &reversed).is_err());
+        let scale = BUILTIN[2].1;
+        let no_steps = scale.replace("steps = [0, 2, 4, 5, 7, 5, 4, 2, 0]", "steps = []");
+        assert!(DrillDef::parse("x.toml", &no_steps).unwrap_err().message.contains("pattern.steps"));
+        let rushed = scale.replace("listen_s = 4.05", "listen_s = 1.0");
+        assert!(DrillDef::parse("x.toml", &rushed).unwrap_err().message.contains("0.25 s"));
     }
 }

@@ -74,6 +74,44 @@ pub fn reference_tone(hz: f32, dur_s: f32, sample_rate: u32, speaker: Speaker) -
     out
 }
 
+/// The pitch (Hz) of a siren `x` of the way through (0–1): a smooth, symmetric rise from `low_hz`
+/// to `top_hz` and back, slowing at the bottom and the top (raised cosine, equal steps in pitch).
+pub fn siren_hz(low_hz: f32, top_hz: f32, x: f32) -> f32 {
+    let up = 0.5 - 0.5 * (TAU * x.clamp(0.0, 1.0)).cos();
+    low_hz * (top_hz / low_hz).powf(up)
+}
+
+/// A sustained siren tone: glides from `low_hz` up to `top_hz` and back down over `dur_s` (see
+/// [`siren_hz`]). Same harmonic voicing as [`reference_tone`], but without the piano decay, so
+/// the whole glide is heard.
+pub fn siren_tone(low_hz: f32, top_hz: f32, dur_s: f32, sample_rate: u32, speaker: Speaker) -> Vec<f32> {
+    let sr = sample_rate as f32;
+    let len = (dur_s * sr).round() as usize;
+    let mut out = vec![0.0f32; len];
+    let nyquist_limit = MAX_PARTIAL_HZ.min(sr * 0.45);
+    let cut = speaker.low_cut_hz();
+    let f0: Vec<f32> = (0..len).map(|i| siren_hz(low_hz, top_hz, i as f32 / len.max(1) as f32)).collect();
+    let mut k = 1u32;
+    while k as f32 * top_hz.max(low_hz) <= nyquist_limit && k <= 40 {
+        let base = 1.0 / (k as f32).powf(1.1) * (1.0 + 0.6 * (-((k as f32 - 3.0).powi(2)) / 4.0).exp());
+        let mut phase = (k * k) as f32 * 0.37;
+        for (v, &f) in out.iter_mut().zip(&f0) {
+            let fk = k as f32 * f;
+            let mut amp = base;
+            if cut > 0.0 {
+                let r = (fk / cut).powi(2);
+                amp *= r / (1.0 + r);
+            }
+            *v += amp * phase.sin();
+            phase = (phase + TAU * fk / sr) % TAU;
+        }
+        k += 1;
+    }
+    apply_envelope(&mut out, sr);
+    normalize(&mut out, sr);
+    out
+}
+
 /// A short click for timing measurements: a 2 ms Hann-windowed burst at 3 kHz, where laptop
 /// speakers are loud and the onset is sharp.
 pub fn click(sample_rate: u32) -> Vec<f32> {
