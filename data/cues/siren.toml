@@ -1,0 +1,86 @@
+# Cues for the siren (same fields as pitch.toml). Focus values used here: general, range (turning
+# back before the top), breaks (flips or cut-outs on the way), volume.
+
+[[cue]]
+id = "siren-literal-light"
+type = "literal"
+drills = ["siren"]
+focus = ["breaks", "general"]
+text = "Sing it on a light \"oo\", quieter than you think, especially near the top."
+
+[[cue]]
+id = "siren-literal-lip-trill"
+type = "literal"
+drills = ["siren"]
+focus = ["breaks", "range"]
+text = "Do it as a lip trill (\"brrr\"), with lips loose and air steady all the way."
+
+[[cue]]
+id = "siren-literal-jaw"
+type = "literal"
+drills = ["siren"]
+focus = ["range"]
+text = "Keep your jaw loose and your chin level as you go up; don't reach with your head."
+
+[[cue]]
+id = "siren-literal-breath"
+type = "literal"
+drills = ["siren"]
+focus = ["volume", "general"]
+text = "Take a full, calm breath first, so you have air left for the way back down."
+
+[[cue]]
+id = "siren-external-arc"
+type = "external"
+drills = ["siren"]
+focus = ["range", "general"]
+text = "Trace an arc across the ceiling with your voice, from one corner to the far one and back."
+
+[[cue]]
+id = "siren-external-hand"
+type = "external"
+drills = ["siren"]
+focus = ["breaks", "range"]
+text = "Let one hand rise slowly in front of you as you go up, and follow it with your voice."
+
+[[cue]]
+id = "siren-external-distance"
+type = "external"
+drills = ["siren"]
+focus = ["breaks", "general"]
+text = "Send the sound far away and let it fade into the distance as it climbs."
+
+[[cue]]
+id = "siren-imagery-ambulance"
+type = "imagery"
+drills = ["siren"]
+focus = ["general", "range"]
+text = "Be an ambulance siren a few streets away: smooth, effortless, never stopping."
+
+[[cue]]
+id = "siren-imagery-slide"
+type = "imagery"
+drills = ["siren"]
+focus = ["breaks"]
+text = "Imagine sliding up and down a smooth playground slide with no bumps."
+
+[[cue]]
+id = "siren-imagery-owl"
+type = "imagery"
+drills = ["siren"]
+focus = ["range", "breaks"]
+text = "Near the top, let it turn into a soft owl \"hoo\", light and high."
+
+[[cue]]
+id = "siren-analogy-dimmer"
+type = "analogy"
+drills = ["siren"]
+focus = ["breaks", "general"]
+text = "Turn the pitch like a dimmer switch, not a light switch: no clicks, only a smooth change."
+
+[[cue]]
+id = "siren-analogy-ball"
+type = "analogy"
+drills = ["siren"]
+focus = ["range"]
+text = "Toss the top note like throwing a ball over a fence: the arc carries it, no shove needed."

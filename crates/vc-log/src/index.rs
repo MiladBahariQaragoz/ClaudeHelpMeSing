@@ -10,7 +10,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Version of the table layout. A change rebuilds the index from the files.
-pub const INDEX_VERSION: u32 = 2;
+pub const INDEX_VERSION: u32 = 3;
 
 /// File name of the index, in the data folder.
 pub const FILE_NAME: &str = "coach.db";
@@ -54,6 +54,9 @@ CREATE TABLE takes (
     cue_type TEXT,
     cue_id TEXT,
     cue_text TEXT,
+    effect_cue_type TEXT,
+    effect_cue_id TEXT,
+    effect_cue_text TEXT,
     UNIQUE (session_id, idx)
 );
 CREATE INDEX takes_drill ON takes (drill_id, session_id);
@@ -219,11 +222,13 @@ fn insert_session(tx: &Transaction<'_>, folder: &str, s: &Session) -> rusqlite::
 
 fn insert_take(tx: &Transaction<'_>, session_id: &str, t: &TakeSummary) -> rusqlite::Result<()> {
     let cue = t.cue.as_ref();
+    let effect = t.cue_in_effect.as_ref();
     let m = &t.summary;
     tx.execute(
         "INSERT INTO takes (session_id, idx, drill_id, file, frames_csv, audio_flac, started_s, ended_s,
-             feedback_level, outcome, target_note, cue_type, cue_id, cue_text)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+             feedback_level, outcome, target_note, cue_type, cue_id, cue_text, effect_cue_type,
+             effect_cue_id, effect_cue_text)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             session_id,
             t.index,
@@ -239,6 +244,9 @@ fn insert_take(tx: &Transaction<'_>, session_id: &str, t: &TakeSummary) -> rusql
             cue.map(|c| &c.kind),
             cue.and_then(|c| c.id.as_ref()),
             cue.map(|c| &c.text),
+            effect.map(|c| &c.kind),
+            effect.and_then(|c| c.id.as_ref()),
+            effect.map(|c| &c.text),
         ],
     )?;
     let take_id = tx.last_insert_rowid();

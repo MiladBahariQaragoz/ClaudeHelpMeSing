@@ -32,6 +32,11 @@ pub fn take(index: u32) -> TakeRecord {
         onset_cents: Some(-78.0),
     };
     let cue = Cue { kind: "result".into(), id: None, text: "In tune. Remember how that felt.".into() };
+    let effect = Cue {
+        kind: "external".into(),
+        id: Some("pitch-external-far-wall".into()),
+        text: "Send the note to the far wall of the room, as if someone there should hear it clearly.".into(),
+    };
     let summary = TakeSummary {
         index,
         drill_id: "pitch-match".into(),
@@ -43,6 +48,7 @@ pub fn take(index: u32) -> TakeRecord {
         ended_s: 7.0,
         feedback_level: "live".into(),
         cue: Some(cue.clone()),
+        cue_in_effect: Some(effect.clone()),
         summary: TakeMetrics {
             outcome: "hit".into(),
             target_note: Some("A3".into()),
@@ -95,6 +101,7 @@ pub fn take(index: u32) -> TakeRecord {
             semitones_per_s: 5.0,
         }],
         cue: Some(cue),
+        cue_in_effect: Some(effect),
         tolerance_changed_to: None,
         pattern_notes: Vec::new(),
         siren: None,

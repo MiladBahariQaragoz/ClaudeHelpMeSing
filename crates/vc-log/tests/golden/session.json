@@ -50,6 +50,11 @@
         "id": null,
         "text": "In tune. Remember how that felt."
       },
+      "cue_in_effect": {
+        "type": "external",
+        "id": "pitch-external-far-wall",
+        "text": "Send the note to the far wall of the room, as if someone there should hear it clearly."
+      },
       "summary": {
         "outcome": "hit",
         "target_note": "A3",
