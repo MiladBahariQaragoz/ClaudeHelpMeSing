@@ -19,7 +19,7 @@ is in the app repository at `docs/schema/v1.md`. This page covers what a coach n
 
 | Outcome | Meaning |
 |---|---|
-| `hit` | Pitch matching: held a note within tolerance of the target. Scale: every pattern note within tolerance. Siren: reached the top band. |
+| `hit` | Pitch matching: held a note within tolerance of the target. Scale: at least 7 of the 9 pattern notes within tolerance (before 2026-11-29: all 9). Siren: reached the top band. |
 | `miss` | Sang, but outside tolerance (scale: at least one note off or missing; siren: turned back before the top). |
 | `no-steady-note` | Sang but never held one pitch (sliding around). Not used for sirens. |
 | `silent` | Nothing sung, or too quiet to register. Silent takes are left out of hit rates and of the tolerance ladder. |

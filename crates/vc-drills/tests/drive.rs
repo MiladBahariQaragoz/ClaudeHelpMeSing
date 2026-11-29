@@ -258,10 +258,13 @@ fn a_sung_scale_is_scored_note_by_note() {
 fn a_flat_top_note_in_a_scale_is_found() {
     let (_, r) = one_take_of("five-note-scale", 4.05, |t, task| sing_scale(t, task, Some((4, -1.0))));
     let Detail::Scale(s) = &r.detail else { panic!() };
-    assert_eq!(r.outcome, Outcome::Miss);
     assert_eq!(s.hits(), 8, "{:#?}", s.notes.iter().map(|n| n.cents_error).collect::<Vec<_>>());
     assert!((s.notes[4].cents_error.unwrap() + 100.0).abs() < 10.0, "{:?}", s.notes[4]);
-    assert!(vc_drills::cue::after_take(&r).contains("top note"), "{}", vc_drills::cue::after_take(&r));
+    // 8 of 9 is a pass (7 of 9 needed); the tip names the note still off.
+    assert_eq!(r.outcome, Outcome::Hit);
+    let top = vc_drills::cue::note_name(s.notes[4].target_midi);
+    let tip = vc_drills::cue::after_take(&r);
+    assert!(tip.contains("a pass") && tip.contains(&top), "{tip}");
 }
 
 /// Up from the siren's low to its top in `half` seconds and back; `flip` semitones added from

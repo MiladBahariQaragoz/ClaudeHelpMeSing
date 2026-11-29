@@ -236,7 +236,7 @@ impl Take {
                 let s = score_scale(notes, &segmentation.notes, tol);
                 let mut errs: Vec<f32> = s.notes.iter().filter_map(|n| n.cents_error).collect();
                 errs.sort_by(f32::total_cmp);
-                let outcome = if s.hits() == notes.len() {
+                let outcome = if s.passed() {
                     Outcome::Hit
                 } else if !errs.is_empty() {
                     Outcome::Miss
