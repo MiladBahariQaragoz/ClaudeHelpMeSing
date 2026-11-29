@@ -109,7 +109,8 @@ fn loudness_gate_follows_the_noise_floor() {
 fn zero_nsdf_margin_would_cause_sub_octave_errors() {
     // Guards the reason the default margin is above zero.
     let s = tone("steady A3", SR, Timbre::Voice, 1.0, 30.0, |_| 220.0);
-    let cfg = MpmConfig { octave_nsdf_margin: Some(0.0), ..MpmConfig::default() };
+    // Without the continuity check, which would otherwise hide the plain margin.
+    let cfg = MpmConfig { octave_nsdf_margin: Some(0.0), octave_hold_margin: None, ..MpmConfig::default() };
     let low = run(cfg, &s.samples, 480).iter().filter(|f| f.f0_hz.is_some_and(|f0| f0 < 150.0)).count();
     let fixed = run(MpmConfig::default(), &s.samples, 480)
         .iter()
@@ -127,4 +128,44 @@ fn offline_pyin_finds_the_pitch() {
     assert!(voiced.len() > 40, "only {} voiced frames", voiced.len());
     let bad = voiced.iter().filter(|f| cents(**f, 146.8).abs() > 50.0).count();
     assert!(bad * 20 < voiced.len(), "{bad} of {} frames off", voiced.len());
+}
+
+/// A steady sung note whose cycles alternate very slightly (a faint subharmonic at half the pitch,
+/// as in a slightly rough voice): the NSDF peaks at the period and at twice the period are both
+/// near 1, and the chosen octave used to flicker down for single frames (the user's held G#3,
+/// 2026-11-29). With the continuity check the note stays in its octave.
+#[test]
+fn a_held_note_with_a_faint_subharmonic_stays_in_its_octave() {
+    let sr = 48_000.0f32;
+    let f0 = 207.65; // G#3
+    let n = (2.0 * sr) as usize;
+    let mut x: Vec<f32> = (0..n)
+        .map(|i| {
+            let t = i as f32 / sr;
+            let mut v = 0.0;
+            for k in 1..=12 {
+                v += (std::f32::consts::TAU * f0 * k as f32 * t).sin() / k as f32;
+            }
+            // Subharmonic strength wanders between 0 and 15% of the fundamental. At 20% and more
+            // (period doubling, as in vocal fry) the lower octave is a fair answer, and the check
+            // keeps whichever octave the note started in.
+            let a = 0.15 * (0.5 + 0.5 * (std::f32::consts::TAU * 1.3 * t).sin());
+            v + a * (std::f32::consts::TAU * f0 / 2.0 * t).sin()
+        })
+        .collect();
+    let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    x.iter_mut().for_each(|v| *v *= 0.25 / peak);
+    let octave_down = |cfg: MpmConfig| {
+        let mut t = Mpm::new(cfg);
+        let mut out = Vec::new();
+        t.push(&x, &mut out);
+        let voiced: Vec<f32> = out.iter().filter_map(|f| f.f0_hz).collect();
+        voiced.iter().filter(|&&f| (1200.0 * (f / f0).log2() + 1200.0).abs() < 100.0).count() as f32
+            / voiced.len() as f32
+    };
+    let without = octave_down(MpmConfig { octave_hold_margin: None, ..MpmConfig::default() });
+    let with = octave_down(MpmConfig::default());
+    eprintln!("octave-down frames: without continuity {:.1}%, with {:.1}%", without * 100.0, with * 100.0);
+    assert!(without > 0.05, "the signal should provoke the flicker: {without}");
+    assert!(with < 0.01, "{with}");
 }

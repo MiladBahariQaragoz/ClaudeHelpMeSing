@@ -10,13 +10,24 @@ use vc_dsp::pitch::{PitchFrame, PitchTracker};
 use vc_dsp::testsignals::{PAD_S, TestSignal, standard_suite};
 
 fn configs() -> Vec<(String, MpmConfig)> {
-    let base = MpmConfig { octave_nsdf_margin: None, octave_odd_harmonics_db: None, ..MpmConfig::default() };
+    let base = MpmConfig {
+        octave_nsdf_margin: None,
+        octave_hold_margin: None,
+        octave_odd_harmonics_db: None,
+        ..MpmConfig::default()
+    };
     let mut v = vec![("plain MPM k=0.90".to_string(), base)];
     for k in [0.95, 0.97] {
         v.push((format!("plain MPM k={k:.2}"), MpmConfig { key_max_threshold: k, ..base }));
     }
-    for m in [0.0, 0.02, 0.05] {
+    for m in [0.0, 0.02, 0.05, 0.08, 0.12] {
         v.push((format!("NSDF 2τ margin {m:.2}"), MpmConfig { octave_nsdf_margin: Some(m), ..base }));
+    }
+    for hold in [0.06, 0.08, 0.10, 0.12, 0.15] {
+        v.push((
+            format!("margin 0.02, hold {hold:.2}"),
+            MpmConfig { octave_nsdf_margin: Some(0.02), octave_hold_margin: Some(hold), ..base },
+        ));
     }
     for db in [-10.0, -15.0, -20.0, -25.0] {
         v.push((
@@ -129,7 +140,9 @@ fn read_wav(path: &str) -> (Vec<f32>, u32) {
 }
 
 fn main() {
-    let wavs: Vec<String> = std::env::args().skip(1).collect();
+    // `--total`: one line per setting over all recordings together, instead of one block per file.
+    let total_only = std::env::args().any(|a| a == "--total");
+    let wavs: Vec<String> = std::env::args().skip(1).filter(|a| a != "--total").collect();
     let sigs = standard_suite(48_000);
     println!("Synthetic suite ({} signals), scored against known truth:", sigs.len());
     for (name, cfg) in configs() {
@@ -139,14 +152,17 @@ fn main() {
     println!("\nFailures of the current default (per signal):");
     score_synthetic(MpmConfig::default(), &sigs, true);
 
+    let mut totals: Vec<Score> = configs().iter().map(|_| Score::default()).collect();
     for path in &wavs {
         let (x, sr) = read_wav(path);
         let reference = pyin_track(&x, sr).expect("pyin");
-        println!(
-            "\n{path}: scored against offline pYIN ({} voiced reference frames)",
-            reference.iter().filter(|f| f.f0_hz.is_some()).count()
-        );
-        for (name, cfg) in configs() {
+        if !total_only {
+            println!(
+                "\n{path}: scored against offline pYIN ({} voiced reference frames)",
+                reference.iter().filter(|f| f.f0_hz.is_some()).count()
+            );
+        }
+        for (k, (name, cfg)) in configs().into_iter().enumerate() {
             let frames = run(MpmConfig { sample_rate: sr, ..cfg }, &x);
             let mut s = Score::default();
             for r in reference.iter().filter(|r| r.f0_hz.is_some()) {
@@ -159,8 +175,17 @@ fn main() {
                     near.filter(|&i| frames[i].center_sample.abs_diff(r.center_sample) < (sr / 100) as u64)
                 {
                     s.add(r.f0_hz.unwrap(), frames[i].f0_hz);
+                    totals[k].add(r.f0_hz.unwrap(), frames[i].f0_hz);
                 }
             }
+            if !total_only {
+                println!("  {name:<32} {}", s.line());
+            }
+        }
+    }
+    if wavs.len() > 1 {
+        println!("\nAll {} recordings together, scored against offline pYIN:", wavs.len());
+        for ((name, _), s) in configs().iter().zip(&totals) {
             println!("  {name:<32} {}", s.line());
         }
     }

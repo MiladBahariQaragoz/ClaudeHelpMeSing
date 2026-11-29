@@ -9,6 +9,14 @@
 //!   the chosen period was half the true one.
 //! - **Odd harmonics**: if the spectrum has energy at the odd multiples (1×, 3×, 5×) of half the
 //!   chosen frequency, the true pitch is that lower frequency.
+//!
+//! On a steady sung note the NSDF peaks at the period and at twice the period can both be near 1,
+//! and the first check then flickers an octave down for single frames (the user's held G#3,
+//! 2026-11-29). So the check also looks at the median pitch of the last 150 ms: a note that
+//! continues it changes octave only on a clear win (`octave_hold_margin`). Measured with
+//! `examples/eval_pitch.rs` against offline pYIN: on 50 drill takes, octave errors fell from 0.6% to
+//! 0.2% of frames (the rest is mostly pYIN itself on fading speaker tones), and the spike
+//! recordings stayed at 0%. A note that starts in the wrong octave can stay there for a moment.
 
 use super::{PitchFrame, PitchTracker};
 use crate::level::rms_dbfs;
@@ -37,6 +45,12 @@ pub struct MpmConfig {
     pub gate_dbfs: f32,
     /// Octave check 1: prefer double the period if its NSDF peak is higher by more than this.
     pub octave_nsdf_margin: Option<f32>,
+    /// Octave check 1 with continuity: while the pitch continues the one tracked up to
+    /// [`HOLD_WINDOW_S`] ago, changing octave needs the 2τ peak to win by this larger margin, and a
+    /// frame that jumped an octave up is brought back down unless its own peak wins by this margin.
+    /// On a steady sung note both peaks are near 1, and without this the choice flickers between
+    /// octaves frame by frame. `None`: the plain margin only.
+    pub octave_hold_margin: Option<f32>,
     /// Octave check 2: prefer half the frequency if odd-harmonic energy of the lower candidate,
     /// relative to its even-harmonic energy, exceeds this many dB.
     pub octave_odd_harmonics_db: Option<f32>,
@@ -57,11 +71,22 @@ impl Default for MpmConfig {
             // the synthetic suite and on real laptop-mic recordings (siren, phrase, sustain, messa di voce).
             // A margin of 0.0 caused sub-octave errors on 28% of synthetic frames.
             octave_nsdf_margin: Some(0.02),
+            // Chosen with `examples/eval_pitch.rs` (2026-11-29) on 50 takes from the user's first
+            // drill sessions plus the spike recordings: see the module docs.
+            octave_hold_margin: Some(0.10),
             // Off: on a real song phrase it halved correct pitches (5.9% of frames at −20 dB).
             octave_odd_harmonics_db: None,
         }
     }
 }
+
+/// How far back voiced frames count as "recent" for the octave continuity check, seconds. Their
+/// median is the recent pitch, so a single wrong frame cannot pull the octave with it.
+pub const HOLD_WINDOW_S: f32 = 0.15;
+/// Fewest recent voiced frames for the continuity check to apply.
+const HOLD_MIN_FRAMES: usize = 4;
+/// Within this many cents of the recent pitch, a candidate "continues" it.
+const CONTINUES_CENTS: f32 = 150.0;
 
 /// Size of the spectrum used by the odd-harmonic check (85 ms at 48 kHz, ~12 Hz resolution).
 const SPECTRUM_WINDOW: usize = 4096;
@@ -85,6 +110,8 @@ pub struct Mpm {
     spec_out: Vec<Complex<f32>>,
     hann: Vec<f32>,
     power: Vec<f32>,
+    /// Recent voiced frames (center sample, pitch), for the octave continuity check.
+    recent: std::collections::VecDeque<(u64, f32)>,
 }
 
 impl std::fmt::Debug for Mpm {
@@ -121,6 +148,7 @@ impl Mpm {
             spec_r2c,
             hann,
             cfg,
+            recent: std::collections::VecDeque::new(),
         }
     }
 
@@ -171,12 +199,32 @@ impl Mpm {
             return unvoiced(clarity);
         }
 
-        // Octave check 1: a clearly stronger NSDF peak near twice the period.
+        // Octave check 1: a clearly stronger NSDF peak near twice the period, judged against the
+        // recent pitch when there is one.
         if let Some(margin) = self.cfg.octave_nsdf_margin {
             let target = 2.0 * period;
             if let Some(&t2) = peaks.iter().find(|&&t| (t as f32 - target).abs() <= 0.1 * target) {
                 let (p2, c2) = parabolic(&self.nsdf, t2);
-                if c2 > clarity + margin && sr / p2 >= self.cfg.fmin {
+                let window = (HOLD_WINDOW_S * sr) as u64;
+                while self.recent.front().is_some_and(|(at, _)| center_sample.saturating_sub(*at) > window) {
+                    self.recent.pop_front();
+                }
+                let recent = (self.recent.len() >= HOLD_MIN_FRAMES).then(|| {
+                    let mut f: Vec<f32> = self.recent.iter().map(|(_, f)| *f).collect();
+                    f.sort_by(f32::total_cmp);
+                    f[f.len() / 2]
+                });
+                let continues = |f: f32, r: f32| (1200.0 * (f / r).log2()).abs() < CONTINUES_CENTS;
+                let (high, low) = (sr / period, sr / p2);
+                let double = match (recent, self.cfg.octave_hold_margin) {
+                    // Holding the higher octave: drop only on a clear win.
+                    (Some(r), Some(hold)) if continues(high, r) => c2 > clarity + hold,
+                    // The previous frames were an octave lower: stay there unless the higher
+                    // octave wins clearly.
+                    (Some(r), Some(hold)) if continues(low, r) => c2 >= clarity - hold,
+                    _ => c2 > clarity + margin,
+                };
+                if double && low >= self.cfg.fmin {
                     period = p2;
                     clarity = c2;
                 }
@@ -192,6 +240,7 @@ impl Mpm {
                 }
             }
         }
+        self.recent.push_back((center_sample, sr / period));
         PitchFrame { center_sample, f0_hz: Some(sr / period), clarity, level_dbfs }
     }
 
@@ -269,6 +318,7 @@ impl PitchTracker for Mpm {
         self.buf.clear();
         self.fed = 0;
         self.pending = 0;
+        self.recent.clear();
     }
 
     fn latency_samples(&self) -> usize {
