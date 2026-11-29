@@ -265,6 +265,7 @@ pub fn take_record(
             .probe
             .as_ref()
             .map(|p| vc_log::ProbeRecord { problem: p.problem.clone(), arm: p.arm.as_str().into() }),
+        imagine_s: t.params.imagine_s.map(f64::from),
         ratings: None,
     };
     let kind = |k: GlideKind| match k {
@@ -284,7 +285,23 @@ pub fn take_record(
             "feedback": feedback(t.params.feedback),
             "summary_every": t.params.summary_every,
             "tolerance_cents": t.params.tolerance_cents,
-        }),
+            "intervals": t.params.intervals.map(|s| s.names()),
+            "direction": t.params.direction.map(|d| d.as_str()),
+            "length": t.params.length,
+            "max_leap": t.params.max_leap,
+            "imagine_s": t.params.imagine_s,
+        })
+        .as_object()
+        .map(|o| {
+            // Leave out the phase 5 keys a drill does not use (tolerance_cents null means the ladder).
+            let unused = |k: &str, v: &serde_json::Value| {
+                v.is_null() && ["intervals", "direction", "length", "max_leap", "imagine_s"].contains(&k)
+            };
+            serde_json::Value::Object(
+                o.iter().filter(|(k, v)| !unused(k, v)).map(|(k, v)| (k.clone(), v.clone())).collect(),
+            )
+        })
+        .unwrap_or_default(),
         timing: TakeTiming {
             take_start_s: round(t.take_start_s, 3),
             sing_from_s: round(t.sing_from_s, 3),

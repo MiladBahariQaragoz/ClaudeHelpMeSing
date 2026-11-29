@@ -100,8 +100,11 @@ impl Drill {
             return Vec::new();
         }
         let task = self.pick_task();
+        // "Imagine first" lengthens the silence before the turn.
+        let mut timing = self.def.timing;
+        timing.gap_s += self.params.imagine_s.unwrap_or(0.0);
         let (take, events) =
-            Take::start(self.def.timing, self.output_delay_s, task.clone(), self.tolerance.cents(), now);
+            Take::start(timing, self.output_delay_s, task.clone(), self.tolerance.cents(), now);
         self.take = Some(take.with_hold(self.def.hold.clone()));
         let index = self.results.len() as u32 + 1;
         let mut out = vec![DrillEvent::TakeStarted { index, task }];

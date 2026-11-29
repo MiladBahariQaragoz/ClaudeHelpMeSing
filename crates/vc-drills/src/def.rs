@@ -184,6 +184,10 @@ pub struct Params {
     /// Melody echo: largest jump in a melody, semitones (2–12; default 7).
     #[serde(default)]
     pub max_leap: Option<u32>,
+    /// "Imagine first": a silent pause of this many seconds (1–5) after the reference, to hear it
+    /// in the head before the turn (research 14.11). Not for hisses, which have no reference.
+    #[serde(default)]
+    pub imagine_s: Option<f32>,
 }
 
 /// Default notes per melody echo.
@@ -243,6 +247,12 @@ impl DrillDef {
     /// Timing of a typical take with `params`: the drill's, except for interval and melody drills,
     /// whose reference and turn follow the notes (see [`crate::Task::timing`]).
     pub fn take_timing(&self, params: &Params) -> Timing {
+        let mut t = self.melody_timing(params);
+        t.gap_s += params.imagine_s.unwrap_or(0.0);
+        t
+    }
+
+    fn melody_timing(&self, params: &Params) -> Timing {
         let Some(note_s) = self.pattern.note_s.filter(|_| self.kind.is_melody()) else { return self.timing };
         let (notes, heard) = match self.kind {
             DrillKind::IntervalEcho => (2, 2),
@@ -316,6 +326,11 @@ impl DrillDef {
         }
         if !def.kind.is_interval() && (p.intervals.is_some() || p.direction.is_some()) {
             return Err(err("intervals and direction are only for interval drills".into()));
+        }
+        if p.imagine_s.is_some_and(|s| !(1.0..=5.0).contains(&s))
+            || (def.kind == DrillKind::Hiss && p.imagine_s.is_some())
+        {
+            return Err(err("imagine_s must be 1 to 5 seconds, and not on a hiss".into()));
         }
         if def.kind != DrillKind::MelodyEcho && (p.length.is_some() || p.max_leap.is_some()) {
             return Err(err("length and max_leap are only for the melody echo".into()));
