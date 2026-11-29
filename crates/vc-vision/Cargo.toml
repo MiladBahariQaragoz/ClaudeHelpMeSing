@@ -29,6 +29,10 @@ required-features = ["camera"]
 name = "face_check"
 required-features = ["face"]
 
+[[example]]
+name = "face_guided"
+required-features = ["face"]
+
 [lints]
 workspace = true
 
