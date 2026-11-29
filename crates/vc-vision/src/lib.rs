@@ -7,6 +7,8 @@
 pub mod camera;
 #[cfg(feature = "face")]
 pub mod face;
+#[cfg(feature = "face")]
+pub mod metrics;
 pub mod models;
 #[cfg(feature = "face")]
 pub mod vision;
@@ -17,5 +19,7 @@ pub use camera::{
 };
 #[cfg(feature = "face")]
 pub use face::{Face, FaceError, FaceTracker, TrackTiming};
+#[cfg(feature = "face")]
+pub use metrics::FaceMetrics;
 #[cfg(feature = "face")]
 pub use vision::{FaceSample, FaceStats, FaceStatus, VisionFeed};
