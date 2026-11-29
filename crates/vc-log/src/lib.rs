@@ -19,4 +19,4 @@ pub mod writer;
 
 pub use index::{Index, RebuildReport};
 pub use schema::*;
-pub use writer::{AudioSink, LogWriter, SessionLog, TakeRecord, frames_csv};
+pub use writer::{AudioSink, LogWriter, SessionLog, TakeRecord, face_csv, frames_csv};

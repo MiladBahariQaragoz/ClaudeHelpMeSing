@@ -68,5 +68,6 @@
     "id": null,
     "text": "In tune. Remember how that felt."
   },
-  "tolerance_changed_to": null
+  "tolerance_changed_to": null,
+  "face_baseline": "neutral"
 }

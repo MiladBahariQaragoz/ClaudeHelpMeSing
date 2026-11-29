@@ -100,6 +100,9 @@ pub struct TakeSummary {
     /// Frame CSV and audio, relative to the session folder (`null` if not written).
     pub frames_csv: Option<String>,
     pub audio_flac: Option<String>,
+    /// Face frames (`null` without camera or face tracking).
+    #[serde(default)]
+    pub face_csv: Option<String>,
     pub started_s: f64,
     pub ended_s: f64,
     /// "live" (pitch line visible) or "after-take" (blind).
@@ -141,6 +144,22 @@ pub struct TakeMetrics {
     pub onset_cents: Option<f64>,
     /// Seconds with a voiced pitch in the singing window.
     pub phonation_s: f64,
+    /// Share of camera frames in the singing window with a face, %; `null` without face tracking.
+    #[serde(default)]
+    pub face_found_pct: Option<f64>,
+    /// Median mouth opening while voiced in the singing window (see `face_baseline`).
+    #[serde(default)]
+    pub mouth_open_median: Option<f64>,
+    /// Correlation (Pearson r, −1…1) of brow raise with sung pitch while voiced in the singing
+    /// window; `null` when there is too little data or the pitch hardly moved.
+    #[serde(default)]
+    pub brow_raise_vs_pitch_r: Option<f64>,
+    /// As `brow_raise_vs_pitch_r`, for mouth opening.
+    #[serde(default)]
+    pub mouth_open_vs_pitch_r: Option<f64>,
+    /// As `brow_raise_vs_pitch_r`, for head pitch (positive r: the chin lifts as the pitch rises).
+    #[serde(default)]
+    pub head_pitch_vs_pitch_r: Option<f64>,
 }
 
 /// Per-take ratings by the singer, each 0–10 or `null` when skipped.
@@ -180,6 +199,10 @@ pub struct TakeDetail {
     pub cue: Option<Cue>,
     /// The tolerance moved after this take (staged ladder), cents.
     pub tolerance_changed_to: Option<f64>,
+    /// What the face values are measured from: "neutral" (changes from the neutral face recorded
+    /// earlier in the session), "raw" (none was recorded yet), or `null` (no face data).
+    #[serde(default)]
+    pub face_baseline: Option<String>,
 }
 
 /// Stage boundaries, seconds on the session clock.
@@ -236,6 +259,32 @@ pub struct FrameRow {
     pub confidence: f64,
     pub loudness_dbfs: f64,
     pub target_hz: Option<f64>,
+}
+
+/// Face metric columns of `face.csv`, in order (the names of `vc_vision::FaceMetrics::named`).
+pub const FACE_COLUMNS: [&str; 11] = [
+    "mouth_open",
+    "lip_width",
+    "jaw_drop",
+    "eye_open",
+    "squint",
+    "brow_raise",
+    "brow_down",
+    "lip_corner_pull",
+    "head_yaw_deg",
+    "head_pitch_deg",
+    "head_roll_deg",
+];
+
+/// One camera frame of a take, for `face.csv`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FaceRow {
+    /// Milliseconds on the session clock (capture time of the frame).
+    pub t_ms: f64,
+    /// As in the audio CSV: "listen", "gap", "sing" or "done".
+    pub stage: &'static str,
+    /// Values in [`FACE_COLUMNS`] order; `None` when no face was found in the frame.
+    pub values: Option<[f64; 11]>,
 }
 
 /// Rounds for the files: enough precision, no noise digits.

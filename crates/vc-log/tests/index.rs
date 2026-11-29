@@ -266,7 +266,7 @@ fn a_second_write_of_a_session_replaces_its_rows() {
     assert_eq!(count("SELECT count(*) FROM sessions"), 1);
     assert_eq!(count("SELECT count(*) FROM takes"), 3);
     assert_eq!(count("SELECT take_count FROM sessions"), 3);
-    assert_eq!(count("SELECT count(*) FROM take_metrics"), 3 * 9);
+    assert_eq!(count("SELECT count(*) FROM take_metrics"), 3 * 11); // 9 audio metrics + face_found_pct + mouth_open_median
     std::fs::remove_dir_all(root).unwrap();
 }
 

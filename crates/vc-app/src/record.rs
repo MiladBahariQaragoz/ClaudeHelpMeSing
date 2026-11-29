@@ -6,9 +6,119 @@ use vc_core::Note;
 use vc_drills::{Feedback, Outcome};
 use vc_dsp::notes::{GlideKind, SungNote};
 use vc_log::{
-    Cue, FrameRow, GlideRecord, NoteRecord, Pitch, SCHEMA_VERSION, TakeDetail, TakeMetrics, TakeRecord,
-    TakeSummary, TakeTiming, round,
+    Cue, FaceRow, FrameRow, GlideRecord, NoteRecord, Pitch, SCHEMA_VERSION, TakeDetail, TakeMetrics,
+    TakeRecord, TakeSummary, TakeTiming, round,
 };
+
+use vc_vision::FaceMetrics;
+
+/// One tracked camera frame on the session clock, as measured (not relative to the neutral face).
+#[derive(Clone, Copy, Debug)]
+pub struct FaceFrame {
+    /// Capture time, session seconds.
+    pub t: f64,
+    /// `None`: no face in the frame.
+    pub metrics: Option<FaceMetrics>,
+}
+
+/// Fewest voiced face frames for a face-vs-pitch correlation (about two thirds of a second).
+const MIN_PAIRS: usize = 20;
+/// Least pitch spread (standard deviation, semitones) for a correlation to mean anything: on one
+/// held note the pitch hardly moves and r is noise.
+const MIN_PITCH_SD: f64 = 0.3;
+/// A face frame is paired with the audio frame nearest in time, if it is this close, seconds.
+const PAIR_S: f64 = 0.006;
+
+/// Pearson correlation; `None` with too few pairs or no spread in either series.
+fn pearson(xs: &[f64], ys: &[f64]) -> Option<f64> {
+    let n = xs.len();
+    if n < MIN_PAIRS || n != ys.len() {
+        return None;
+    }
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+    let (mx, my) = (mean(xs), mean(ys));
+    let (mut sxy, mut sxx, mut syy) = (0.0, 0.0, 0.0);
+    for (x, y) in xs.iter().zip(ys) {
+        sxy += (x - mx) * (y - my);
+        sxx += (x - mx) * (x - mx);
+        syy += (y - my) * (y - my);
+    }
+    (sxx > 1e-12 && syy > 1e-12).then(|| sxy / (sxx * syy).sqrt())
+}
+
+/// Face metrics of a take's singing window against the sung pitch.
+#[derive(Debug, Default, PartialEq)]
+struct FaceSummary {
+    found_pct: Option<f64>,
+    mouth_open_median: Option<f64>,
+    brow_raise_r: Option<f64>,
+    mouth_open_r: Option<f64>,
+    head_pitch_r: Option<f64>,
+}
+
+/// `face` rows and `frames` rows are both of one take; values are as written to `face.csv`.
+fn face_summary(face: &[FaceRow], frames: &[FrameRow]) -> FaceSummary {
+    let sing: Vec<&FaceRow> = face.iter().filter(|r| r.stage == "sing").collect();
+    if sing.is_empty() {
+        return FaceSummary::default();
+    }
+    let found = sing.iter().filter(|r| r.values.is_some()).count();
+    // Voiced singing frames, by time, as (seconds, MIDI).
+    let voiced: Vec<(f64, f64)> = frames
+        .iter()
+        .filter(|f| f.stage == "sing")
+        .filter_map(|f| f.f0_hz.map(|hz| (f.t_ms / 1000.0, 69.0 + 12.0 * (hz / 440.0).log2())))
+        .collect();
+    let mut pitch = Vec::new();
+    let mut values: Vec<[f64; 11]> = Vec::new();
+    for r in &sing {
+        let Some(v) = r.values else { continue };
+        let t = r.t_ms / 1000.0;
+        let i = voiced.partition_point(|(ft, _)| *ft < t);
+        let near = [i.checked_sub(1), Some(i)]
+            .into_iter()
+            .flatten()
+            .filter_map(|j| voiced.get(j))
+            .min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs()));
+        if let Some(&(ft, midi)) = near
+            && (ft - t).abs() <= PAIR_S
+        {
+            pitch.push(midi);
+            values.push(v);
+        }
+    }
+    let column = |i: usize| values.iter().map(|v| v[i]).collect::<Vec<f64>>();
+    let sd = |v: &[f64]| {
+        let m = v.iter().sum::<f64>() / v.len().max(1) as f64;
+        (v.iter().map(|x| (x - m) * (x - m)).sum::<f64>() / v.len().max(1) as f64).sqrt()
+    };
+    let moving = pitch.len() >= MIN_PAIRS && sd(&pitch) >= MIN_PITCH_SD;
+    let r = |i: usize| if moving { pearson(&pitch, &column(i)).map(|r| round(r, 2)) } else { None };
+    let mut mouth = column(0);
+    mouth.sort_by(f64::total_cmp);
+    FaceSummary {
+        found_pct: Some(round(found as f64 * 100.0 / sing.len() as f64, 1)),
+        mouth_open_median: mouth.get(mouth.len() / 2).map(|&m| round(m, 4)),
+        brow_raise_r: r(5),
+        mouth_open_r: r(0),
+        head_pitch_r: r(9),
+    }
+}
+
+/// Stage of a moment in the take, as in the frame CSV.
+fn stage_at(t: f64, take: &FinishedTake) -> &'static str {
+    if t < take.sing_from_s - take.gap_s {
+        "listen"
+    } else if t < take.sing_from_s {
+        "gap"
+    } else if t < take.sing_to_s {
+        // Exactly the frames the drill scored (and counted as phonation time): frames stop
+        // being collected when the take is scored.
+        "sing"
+    } else {
+        "done"
+    }
+}
 
 fn pitch(midi: f64) -> Pitch {
     let note = Note::from_midi(midi.round() as i32).map_or_else(String::new, |n| n.to_string());
@@ -44,8 +154,16 @@ fn note_record(n: &SungNote, target: f64) -> NoteRecord {
     }
 }
 
-/// Builds the record for take number `index` of session `session_id`.
-pub fn take_record(index: u32, session_id: &str, t: &FinishedTake) -> TakeRecord {
+/// Builds the record for take number `index` of session `session_id`. `face`: the camera frames
+/// tracked during the session (only those inside the take are used); `neutral`: the neutral face
+/// in effect, which face values are written relative to.
+pub fn take_record(
+    index: u32,
+    session_id: &str,
+    t: &FinishedTake,
+    face: &[FaceFrame],
+    neutral: Option<&FaceMetrics>,
+) -> TakeRecord {
     let r = &t.result;
     let target = f64::from(r.target_midi);
     let target_hz = 440.0 * 2f64.powf((target - 69.0) / 12.0);
@@ -56,12 +174,13 @@ pub fn take_record(index: u32, session_id: &str, t: &FinishedTake) -> TakeRecord
     let tol = f64::from(r.tolerance_cents);
     let within = (!abs.is_empty())
         .then(|| round(abs.iter().filter(|&&c| c <= tol).count() as f64 * 100.0 / abs.len() as f64, 1));
-    let summary = TakeSummary {
+    let mut summary = TakeSummary {
         index,
         drill_id: t.drill_id.clone(),
         file: String::new(),
         frames_csv: None,
         audio_flac: None,
+        face_csv: None,
         started_s: round(t.take_start_s, 3),
         ended_s: round(t.scored_at_s, 3),
         feedback_level: feedback(t.params.feedback).into(),
@@ -78,6 +197,11 @@ pub fn take_record(index: u32, session_id: &str, t: &FinishedTake) -> TakeRecord
             steadiness_cents: r.note.map(|n| round(f64::from(n.steadiness_cents), 1)),
             onset_cents: r.note.and_then(|n| n.onset_cents).map(|c| round(f64::from(c), 1)),
             phonation_s: round(f64::from(r.voiced_s), 2),
+            face_found_pct: None,
+            mouth_open_median: None,
+            brow_raise_vs_pitch_r: None,
+            mouth_open_vs_pitch_r: None,
+            head_pitch_vs_pitch_r: None,
         },
         ratings: None,
     };
@@ -87,7 +211,7 @@ pub fn take_record(index: u32, session_id: &str, t: &FinishedTake) -> TakeRecord
         GlideKind::Release => "release",
         GlideKind::Free => "free",
     };
-    let detail = TakeDetail {
+    let mut detail = TakeDetail {
         schema_version: SCHEMA_VERSION,
         session_id: session_id.into(),
         index,
@@ -125,33 +249,42 @@ pub fn take_record(index: u32, session_id: &str, t: &FinishedTake) -> TakeRecord
             .collect(),
         cue: Some(cue),
         tolerance_changed_to: t.tolerance_change.map(f64::from),
+        face_baseline: None,
     };
-    let listen_end = t.sing_from_s - t.gap_s;
-    let frames = t
+    let frames: Vec<FrameRow> = t
         .frames
         .iter()
         .map(|f| FrameRow {
             t_ms: f.t * 1000.0,
-            stage: if f.t < listen_end {
-                "listen"
-            } else if f.t < t.sing_from_s {
-                "gap"
-            } else if f.t < t.sing_to_s {
-                // Exactly the frames the drill scored (and counted as phonation time): frames stop
-                // being collected when the take is scored.
-                "sing"
-            } else {
-                "done"
-            },
+            stage: stage_at(f.t, t),
             f0_hz: f.f0_hz.map(f64::from),
             confidence: f64::from(f.clarity),
             loudness_dbfs: f64::from(f.level_dbfs),
             target_hz: Some(target_hz),
         })
         .collect();
+    let face: Vec<FaceRow> = face
+        .iter()
+        .filter(|f| f.t >= t.take_start_s && f.t <= t.scored_at_s)
+        .map(|f| FaceRow {
+            t_ms: f.t * 1000.0,
+            stage: stage_at(f.t, t),
+            values: f.metrics.map(|m| neutral.map_or(m, |n| m.minus(n)).to_array().map(f64::from)),
+        })
+        .collect();
+    if !face.is_empty() {
+        let fs = face_summary(&face, &frames);
+        let m = &mut summary.summary;
+        m.face_found_pct = fs.found_pct;
+        m.mouth_open_median = fs.mouth_open_median;
+        m.brow_raise_vs_pitch_r = fs.brow_raise_r;
+        m.mouth_open_vs_pitch_r = fs.mouth_open_r;
+        m.head_pitch_vs_pitch_r = fs.head_pitch_r;
+        detail.face_baseline = Some(if neutral.is_some() { "neutral" } else { "raw" }.into());
+    }
     let sr = f64::from(SAMPLE_RATE);
     let audio_window = Some(((t.take_start_s * sr) as u64, (t.scored_at_s * sr) as u64));
-    TakeRecord { summary, detail, frames, audio_window }
+    TakeRecord { summary, detail, frames, face, audio_window }
 }
 
 #[cfg(test)]
@@ -235,7 +368,7 @@ mod tests {
             drive(30.0, |t| (t * 10.0) as i64 % 3 != 0),
         ];
         for (i, t) in takes.iter().enumerate() {
-            log.write_take(take_record(i as u32 + 1, "a1b2c3", t), None).unwrap();
+            log.write_take(take_record(i as u32 + 1, "a1b2c3", t, &[], None), None).unwrap();
         }
         let dir = log.dir().unwrap().to_path_buf();
         let session = log.session().clone();
@@ -253,5 +386,80 @@ mod tests {
         }
         assert!((session.phonation_seconds - total).abs() < 1e-9, "{} vs {total}", session.phonation_seconds);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn face_with(mouth: f32, brow: f32) -> FaceMetrics {
+        FaceMetrics { mouth_open: mouth, brow_raise: brow, ..FaceMetrics::default() }
+    }
+
+    #[test]
+    fn face_frames_of_the_take_are_written_relative_to_the_neutral_face() {
+        let take = drive(10.0, |t| (1.75..3.4).contains(&t));
+        // 30 fps from before the take to after it; the face is lost for a moment mid-take.
+        let face: Vec<FaceFrame> = (0..200)
+            .map(|i| {
+                let t = 9.0 + f64::from(i) / 30.0;
+                let lost = (12.0..12.2).contains(&t);
+                FaceFrame { t, metrics: (!lost).then(|| face_with(0.25, 0.1)) }
+            })
+            .collect();
+        let neutral = face_with(0.05, 0.1);
+        let r = take_record(1, "a1b2c3", &take, &face, Some(&neutral));
+        assert!(r.face.first().unwrap().t_ms >= take.take_start_s * 1000.0);
+        assert!(r.face.last().unwrap().t_ms <= take.scored_at_s * 1000.0);
+        assert!(r.face.iter().any(|f| f.stage == "listen") && r.face.iter().any(|f| f.stage == "sing"));
+        let v = r.face.iter().find_map(|f| f.values).unwrap();
+        assert!((v[0] - 0.2).abs() < 1e-6, "mouth relative to neutral: {}", v[0]);
+        assert!(v[5].abs() < 1e-6, "brows as neutral");
+        assert_eq!(r.detail.face_baseline.as_deref(), Some("neutral"));
+        let m = &r.summary.summary;
+        assert!(m.face_found_pct.unwrap() > 85.0 && m.face_found_pct.unwrap() < 100.0, "{m:?}");
+        assert_eq!(m.mouth_open_median, Some(0.2));
+        // One held note: the pitch hardly moves, so no correlation is claimed.
+        assert_eq!(m.brow_raise_vs_pitch_r, None);
+
+        let raw = take_record(1, "a1b2c3", &take, &face, None);
+        assert_eq!(raw.detail.face_baseline.as_deref(), Some("raw"));
+        let none = take_record(1, "a1b2c3", &take, &[], None);
+        assert!(none.face.is_empty());
+        assert_eq!(none.detail.face_baseline, None);
+        assert_eq!(none.summary.summary.face_found_pct, None);
+    }
+
+    #[test]
+    fn brows_that_rise_with_the_pitch_correlate() {
+        // A two-second slide up an octave, voiced throughout; brows follow the pitch, the mouth
+        // does not move with it.
+        let frames: Vec<FrameRow> = (0..200)
+            .map(|i| FrameRow {
+                t_ms: 5000.0 + f64::from(i) * 10.0,
+                stage: "sing",
+                f0_hz: Some(110.0 * 2f64.powf(f64::from(i) / 200.0)),
+                confidence: 0.9,
+                loudness_dbfs: -20.0,
+                target_hz: None,
+            })
+            .collect();
+        let face: Vec<FaceRow> = (0..60)
+            .map(|i| {
+                let t_ms = 5000.0 + f64::from(i) * 33.0;
+                let mut v = [0.0; 11];
+                v[0] = if i % 2 == 0 { 0.30 } else { 0.32 };
+                v[5] = (t_ms - 5000.0) / 2000.0 * 0.5;
+                v[9] = 0.0;
+                FaceRow { t_ms, stage: "sing", values: Some(v) }
+            })
+            .collect();
+        let s = face_summary(&face, &frames);
+        assert!(s.brow_raise_r.unwrap() > 0.95, "{s:?}");
+        assert!(s.mouth_open_r.unwrap().abs() < 0.3, "{s:?}");
+        assert_eq!(s.head_pitch_r, None, "no movement, no correlation");
+        assert_eq!(s.found_pct, Some(100.0));
+    }
+
+    #[test]
+    fn face_columns_match_the_metric_names() {
+        let names = FaceMetrics::default().named().map(|(n, _)| n);
+        assert_eq!(names, vc_log::FACE_COLUMNS);
     }
 }

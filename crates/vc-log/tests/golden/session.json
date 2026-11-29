@@ -41,6 +41,7 @@
       "file": "takes/001_pitch-match.json",
       "frames_csv": "takes/001_pitch-match.audio.csv",
       "audio_flac": "takes/001_pitch-match.flac",
+      "face_csv": "takes/001_pitch-match.face.csv",
       "started_s": 3.0,
       "ended_s": 7.0,
       "feedback_level": "live",
@@ -60,7 +61,12 @@
         "within_tolerance_pct": 100.0,
         "steadiness_cents": 6.4,
         "onset_cents": -78.0,
-        "phonation_s": 1.38
+        "phonation_s": 1.38,
+        "face_found_pct": 100.0,
+        "mouth_open_median": 0.214,
+        "brow_raise_vs_pitch_r": null,
+        "mouth_open_vs_pitch_r": null,
+        "head_pitch_vs_pitch_r": null
       },
       "ratings": null
     }
