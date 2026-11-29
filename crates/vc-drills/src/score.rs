@@ -136,7 +136,11 @@ fn smooth_run(run: &mut Vec<(f64, f32)>, contour: &mut Vec<Vec<(f64, f32)>>, ran
     let narrow = median_smooth(run, SMOOTH);
     let wide = median_smooth(run, SMOOTH_RANGE);
     range.extend(
-        narrow.iter().zip(&wide).filter(|(n, w)| (n.1 - w.1).abs() < RANGE_OUTLIER_SEMITONES).map(|(n, _)| n.1),
+        narrow
+            .iter()
+            .zip(&wide)
+            .filter(|(n, w)| (n.1 - w.1).abs() < RANGE_OUTLIER_SEMITONES)
+            .map(|(n, _)| n.1),
     );
     contour.push(narrow);
     run.clear();
