@@ -13,6 +13,19 @@ pub enum Shape {
     Model(u32),
     /// A steady drone on this note (MIDI) under the whole take.
     Drone(f32),
+    /// Up to four notes struck together (MIDI); `n` of `notes` are used.
+    Chord { notes: [f32; 4], n: u8 },
+}
+
+impl Shape {
+    /// A chord of the first four of `midi`.
+    pub fn chord(midi: &[i32]) -> Shape {
+        let mut notes = [0.0; 4];
+        for (slot, &m) in notes.iter_mut().zip(midi) {
+            *slot = m as f32;
+        }
+        Shape::Chord { notes, n: midi.len().min(4) as u8 }
+    }
 }
 
 /// Seconds of drone alone before a drone take's pattern plays over it.

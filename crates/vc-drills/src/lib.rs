@@ -11,6 +11,7 @@ pub mod def;
 pub mod discrimination;
 pub mod hold;
 pub mod plan;
+pub mod quiz;
 pub mod runner;
 pub mod score;
 pub mod task;

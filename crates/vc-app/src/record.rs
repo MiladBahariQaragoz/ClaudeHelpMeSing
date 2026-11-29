@@ -386,6 +386,7 @@ pub fn take_record(
         discrimination: None,
         melody: None,
         drone: None,
+        quiz: None,
         face_baseline: None,
         voice: None,
     };

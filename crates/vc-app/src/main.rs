@@ -7,6 +7,7 @@ mod engine;
 mod face_meters;
 mod face_setup;
 mod lane;
+mod quiz;
 mod record;
 mod settings;
 mod theme;

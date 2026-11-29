@@ -519,6 +519,10 @@ impl DrillView {
                         .clone(),
                     Shape::Model(i) => self.model_sound(i as usize, t.dur_s, sr),
                     Shape::Drone(m) => vc_synth::drone(hz(m), t.dur_s, sr, speaker).into(),
+                    Shape::Chord { notes, n } => {
+                        let f: Vec<f32> = notes[..usize::from(n)].iter().map(|&m| hz(m)).collect();
+                        vc_synth::chord(&f, t.dur_s, sr, speaker).into()
+                    }
                 };
                 ((t.start_s * sr as f32).round() as usize, sound)
             })

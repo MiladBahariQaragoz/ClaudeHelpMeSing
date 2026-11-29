@@ -79,6 +79,8 @@ pub struct VocalCoachApp {
     today: TodayPlan,
     /// The ear check (pitch discrimination), when open.
     ear: crate::ear::EarCheck,
+    /// The listening quiz, when open.
+    quiz: crate::quiz::QuizCard,
     /// Session log; declared after `engine` so the engine (and its audio feed) stops first.
     log: Option<SessionLogger>,
 }
@@ -151,6 +153,7 @@ impl VocalCoachApp {
             face_history: VecDeque::new(),
             today: TodayPlan::new(),
             ear: crate::ear::EarCheck::default(),
+            quiz: crate::quiz::QuizCard::default(),
             log,
         }
     }
@@ -325,6 +328,10 @@ impl VocalCoachApp {
         if let Some(f) = self.ear.take_finished() {
             log.takes += 1;
             log.writer.take(crate::ear::take_record(log.takes, &log.session_id, &f));
+        }
+        if let Some(f) = self.quiz.take_finished() {
+            log.takes += 1;
+            log.writer.take(crate::quiz::take_record(log.takes, &log.session_id, &f));
         }
         if let Some(rx) = &log.model_save
             && let Ok(r) = rx.try_recv()
@@ -529,6 +536,11 @@ impl VocalCoachApp {
                 if ui.add_enabled(enabled, theme::primary_button("Ear check")).clicked() {
                     self.ear.open();
                 }
+                for family in vc_drills::quiz::Family::ALL {
+                    if ui.add_enabled(enabled, theme::primary_button(family.name())).clicked() {
+                        self.quiz.open(family);
+                    }
+                }
             });
             if self.sung_s > 0.0 {
                 ui.add_space(10.0);
@@ -719,6 +731,11 @@ impl eframe::App for VocalCoachApp {
                         (f64::from(d.defaults.low.midi()), f64::from(d.defaults.high.midi()))
                     });
                     self.ear.panel(ui, clock, &mut self.engine, range);
+                } else if self.quiz.is_open() && self.phase == Phase::Listening {
+                    let range = vc_drills::def::find("pitch-match").map_or((45.0, 57.0), |d| {
+                        (f64::from(d.defaults.low.midi()), f64::from(d.defaults.high.midi()))
+                    });
+                    self.quiz.panel(ui, clock, &mut self.engine, range);
                 } else {
                     // Scrolls when the cards are taller than the window, so the camera card is
                     // never cut off.
@@ -796,9 +813,10 @@ impl eframe::App for VocalCoachApp {
                     self.face_setup.check_view(ui);
                     return;
                 }
-                if self.ear.is_open() && self.phase == Phase::Listening {
+                if (self.ear.is_open() || self.quiz.is_open()) && self.phase == Phase::Listening {
                     // The mic hears the check's tones, so the pitch lane would show which one was
-                    // higher and give the answer away. Hide it until the check is closed.
+                    // higher (or which notes a chord had) and give the answer away. Hide it until
+                    // the check or quiz is closed.
                     ear_lane_hidden(ui);
                     return;
                 }
@@ -903,7 +921,7 @@ fn banner(ui: &mut egui::Ui, text: &str, (fg, bg): Colors) {
     });
 }
 
-/// What the central area shows during the ear check, in place of the pitch lane.
+/// What the central area shows during the ear check and the listening quiz, in place of the pitch lane.
 fn ear_lane_hidden(ui: &mut egui::Ui) {
     ui.add_space(ui.available_height() * 0.4);
     ui.vertical_centered(|ui| {
@@ -913,7 +931,7 @@ fn ear_lane_hidden(ui: &mut egui::Ui) {
         ui.add_space(6.0);
         ui.label(
             egui::RichText::new(
-                "The pitch line is hidden during the ear check, because the mic hears the tones too.",
+                "The pitch line is hidden during ear training, because the mic hears the tones too.",
             )
             .color(theme::MUTED),
         );
