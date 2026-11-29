@@ -1,0 +1,21 @@
+# Messa di voce: one note, soft → loud → soft, over about eight seconds. Measures breath control of
+# loudness, and whether the pitch holds as the voice swells.
+id = "messa-di-voce"
+kind = "messa"
+name = "Swell (messa di voce)"
+summary = "Hold one note, start soft, swell to loud, and fade back to soft."
+prompt = "Start soft, swell slowly to loud by the middle, then fade back to soft. About eight seconds."
+
+[timing]
+listen_s = 1.5
+gap_s = 0.5
+sing_s = 14.0
+
+[hold]
+end_after_silence_s = 0.8
+
+[defaults]
+low = "A2"
+high = "A3"
+reps = 2
+feedback = "after-take"

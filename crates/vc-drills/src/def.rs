@@ -10,6 +10,11 @@ const BUILTIN: &[(&str, &str)] = &[
     ("pitch-match.toml", include_str!("../../../data/drills/pitch-match.toml")),
     ("siren.toml", include_str!("../../../data/drills/siren.toml")),
     ("five-note-scale.toml", include_str!("../../../data/drills/five-note-scale.toml")),
+    ("sustain.toml", include_str!("../../../data/drills/sustain.toml")),
+    ("max-sustain.toml", include_str!("../../../data/drills/max-sustain.toml")),
+    ("s-z.toml", include_str!("../../../data/drills/s-z.toml")),
+    ("vowel-ladder.toml", include_str!("../../../data/drills/vowel-ladder.toml")),
+    ("messa-di-voce.toml", include_str!("../../../data/drills/messa-di-voce.toml")),
 ];
 
 /// How a drill's takes work.
@@ -22,6 +27,48 @@ pub enum DrillKind {
     Scale,
     /// A glide from the bottom of the range up to a target band near the top, and back.
     Siren,
+    /// Hear a note, then hold it (`hold.min_s`; without it, as long as is comfortable).
+    Sustain,
+    /// No reference: a hiss on /s/ or a buzz on /z/ as long as is comfortable (`hold.sounds`).
+    Hiss,
+    /// Hear a note, then sing it on each vowel of `hold.vowels` in turn, `hold.vowel_s` each.
+    VowelLadder,
+    /// Hear a note, then sing it soft → loud → soft (messa di voce).
+    Messa,
+}
+
+impl DrillKind {
+    /// The battery kinds measure the voice rather than a melody.
+    pub fn is_battery(self) -> bool {
+        matches!(self, DrillKind::Sustain | DrillKind::Hiss | DrillKind::VowelLadder | DrillKind::Messa)
+    }
+}
+
+/// Settings of the battery drill kinds.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hold {
+    /// Sustain: hold at least this long for a hit. None: as long as is comfortable.
+    #[serde(default)]
+    pub min_s: Option<f32>,
+    /// The turn ends this long after the sound stops (default 0.8 s).
+    #[serde(default)]
+    pub end_after_silence_s: Option<f32>,
+    /// Hiss: the sounds, alternating take by take ("s", "z").
+    #[serde(default)]
+    pub sounds: Vec<String>,
+    /// Vowel ladder: the vowels in order, and seconds per vowel.
+    #[serde(default)]
+    pub vowels: Vec<String>,
+    #[serde(default)]
+    pub vowel_s: Option<f32>,
+}
+
+impl Hold {
+    /// Silence that ends the turn once the sound has started, seconds.
+    pub fn end_after_silence_s(&self) -> f64 {
+        f64::from(self.end_after_silence_s.unwrap_or(0.8))
+    }
 }
 
 /// The note pattern of a scale drill.
@@ -123,6 +170,12 @@ pub struct DrillDef {
     pub timing: Timing,
     #[serde(default)]
     pub pattern: Pattern,
+    /// Settings of the battery kinds.
+    #[serde(default)]
+    pub hold: Hold,
+    /// What to do in the singer's turn, shown while singing (default: per kind).
+    #[serde(default)]
+    pub prompt: Option<String>,
     pub defaults: Params,
 }
 
@@ -172,10 +225,33 @@ impl DrillDef {
                     return Err(err("listen_s is too short: each pattern note needs at least 0.25 s".into()));
                 }
             }
-            DrillKind::PitchMatch | DrillKind::Siren if !steps.is_empty() => {
+            _ if !steps.is_empty() => {
                 return Err(err("pattern.steps is only for scale drills".into()));
             }
             _ => {}
+        }
+        let h = &def.hold;
+        if def.kind == DrillKind::Hiss
+            && (h.sounds.is_empty() || h.sounds.iter().any(|s| s != "s" && s != "z"))
+        {
+            return Err(err("a hiss drill needs hold.sounds, each \"s\" or \"z\"".into()));
+        }
+        if def.kind == DrillKind::VowelLadder
+            && (h.vowels.is_empty()
+                || h.vowels.len() > 8
+                || !h.vowel_s.is_some_and(|s| (0.8..=5.0).contains(&s)))
+        {
+            return Err(err("a vowel ladder needs hold.vowels (1 to 8) and hold.vowel_s (0.8–5 s)".into()));
+        }
+        if h.min_s.is_some_and(|m| !(0.5..=60.0).contains(&m)) {
+            return Err(err("hold.min_s must be between 0.5 and 60".into()));
+        }
+        if (def.kind != DrillKind::Hiss && !h.sounds.is_empty())
+            || (def.kind != DrillKind::VowelLadder && !h.vowels.is_empty())
+        {
+            return Err(
+                err("hold.sounds is only for hiss drills, hold.vowels only for vowel ladders".into()),
+            );
         }
         if def.kind == DrillKind::Siren && p.high.midi() - p.low.midi() < 5 {
             return Err(err("a siren needs at least 5 semitones between low and high".into()));

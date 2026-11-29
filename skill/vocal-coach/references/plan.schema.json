@@ -38,7 +38,7 @@
       "additionalProperties": false,
       "required": ["drill_id"],
       "properties": {
-        "drill_id": { "enum": ["pitch-match", "siren", "five-note-scale"] },
+        "drill_id": { "enum": ["pitch-match", "siren", "five-note-scale", "sustain", "max-sustain", "s-z", "vowel-ladder", "messa-di-voce"] },
         "reps": { "description": "Takes in the block.", "type": "integer", "minimum": 1, "maximum": 50 },
         "params": { "$ref": "#/$defs/params" },
         "cue": {

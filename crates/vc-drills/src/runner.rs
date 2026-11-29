@@ -3,6 +3,7 @@
 
 use crate::call_response::{Outcome, Take, TakeEvent, TakeResult};
 use crate::def::{DrillDef, DrillKind, Params};
+use crate::hold::LevelPoint;
 use crate::task::Task;
 use crate::tolerance::Tolerance;
 use vc_dsp::notes::PitchPoint;
@@ -98,7 +99,7 @@ impl Drill {
         let task = self.pick_task();
         let (take, events) =
             Take::start(self.def.timing, self.output_delay_s, task.clone(), self.tolerance.cents(), now);
-        self.take = Some(take);
+        self.take = Some(take.with_hold(self.def.hold.clone()));
         let index = self.results.len() as u32 + 1;
         let mut out = vec![DrillEvent::TakeStarted { index, task }];
         out.extend(events.into_iter().map(DrillEvent::Take));
@@ -108,6 +109,13 @@ impl Drill {
     pub fn push(&mut self, points: &[PitchPoint]) {
         if let Some(t) = &mut self.take {
             t.push(points);
+        }
+    }
+
+    /// Feeds loudness frames (hisses and swells use them).
+    pub fn push_levels(&mut self, levels: &[LevelPoint]) {
+        if let Some(t) = &mut self.take {
+            t.push_levels(levels);
         }
     }
 
@@ -163,6 +171,21 @@ impl Drill {
             DrillKind::Siren => {
                 let top = self.pick((lo + 5).max(hi - 4), hi);
                 Task::Siren { low: lo as f32, top: top as f32 }
+            }
+            DrillKind::Sustain => Task::Sustain { target: self.pick(lo, hi) as f32 },
+            DrillKind::Messa => Task::Messa { target: self.pick(lo, hi) as f32 },
+            DrillKind::VowelLadder => Task::Vowels {
+                target: self.pick(lo, hi) as f32,
+                vowels: self.def.hold.vowels.clone(),
+                each_s: self.def.hold.vowel_s.unwrap_or(1.5),
+            },
+            DrillKind::Hiss => {
+                let sounds = &self.def.hold.sounds;
+                let sound = sounds
+                    .get(self.results.len() % sounds.len().max(1))
+                    .cloned()
+                    .unwrap_or_else(|| "s".into());
+                Task::Hiss { sound }
             }
         }
     }

@@ -31,22 +31,46 @@ pub enum Task {
     /// Pitch matching against the singer's own model take `index` (P1-24); `target` is the pitch
     /// sung in it.
     Model { index: u32, target: f32 },
+    /// Hold one note (sustain and longest-note drills).
+    Sustain { target: f32 },
+    /// A hiss ("s") or buzz ("z"), no reference and no target note.
+    Hiss { sound: String },
+    /// One note on each vowel in turn, `each_s` seconds each.
+    Vowels { target: f32, vowels: Vec<String>, each_s: f32 },
+    /// One note, soft → loud → soft.
+    Messa { target: f32 },
 }
 
 impl Task {
-    /// The note a take is named after: the target, the scale's first note, or the siren's top.
+    /// The note a take is named after: the target, the scale's first note, or the siren's top
+    /// (0 for a hiss, which has no note).
     pub fn main_target(&self) -> f32 {
         match self {
-            Task::Single { target } | Task::Model { target, .. } => *target,
+            Task::Single { target }
+            | Task::Model { target, .. }
+            | Task::Sustain { target }
+            | Task::Vowels { target, .. }
+            | Task::Messa { target } => *target,
             Task::Scale { notes } => notes.first().copied().unwrap_or(0.0),
             Task::Siren { top, .. } => *top,
+            Task::Hiss { .. } => 0.0,
         }
+    }
+
+    /// The take has a note to sing (everything but a hiss).
+    pub fn has_target(&self) -> bool {
+        !matches!(self, Task::Hiss { .. })
     }
 
     /// Every note the singer should land on, in order (the siren: its low and top).
     pub fn notes(&self) -> Vec<f32> {
         match self {
-            Task::Single { target } | Task::Model { target, .. } => vec![*target],
+            Task::Single { target }
+            | Task::Model { target, .. }
+            | Task::Sustain { target }
+            | Task::Vowels { target, .. }
+            | Task::Messa { target } => vec![*target],
+            Task::Hiss { .. } => Vec::new(),
             Task::Scale { notes } => notes.clone(),
             Task::Siren { low, top } => vec![*low, *top],
         }
@@ -55,9 +79,13 @@ impl Task {
     /// The reference, filling `listen_s` seconds.
     pub fn reference(&self, listen_s: f32) -> Vec<Tone> {
         match self {
-            Task::Single { target } => {
+            Task::Single { target }
+            | Task::Sustain { target }
+            | Task::Vowels { target, .. }
+            | Task::Messa { target } => {
                 vec![Tone { start_s: 0.0, dur_s: listen_s, shape: Shape::Steady(*target) }]
             }
+            Task::Hiss { .. } => Vec::new(),
             Task::Scale { notes } => {
                 let each = listen_s / notes.len().max(1) as f32;
                 notes

@@ -23,6 +23,7 @@ pub fn after_take(r: &TakeResult) -> String {
     match &r.detail {
         Detail::Scale(s) => return scale_cue(r, s),
         Detail::Siren(s) => return siren_cue(r, s),
+        Detail::Sustain(_) | Detail::Hiss(_) | Detail::Vowels(_) | Detail::Messa(_) => return battery_cue(r),
         Detail::Single => {}
     }
     match r.outcome {
@@ -63,6 +64,59 @@ pub fn after_take(r: &TakeResult) -> String {
                 "A little low. Lift up to meet the tone, like reaching for the top shelf.".into()
             }
         }
+    }
+}
+
+/// Battery takes measure more than they train, so the sentence reports what was measured and
+/// keeps any advice gentle (never "longer" at the cost of strain).
+fn battery_cue(r: &TakeResult) -> String {
+    match &r.detail {
+        Detail::Hiss(h) if r.outcome == Outcome::Silent => format!(
+            "I couldn't hear the \"{}\". Make it a little louder than the room, steady like a tyre losing air.",
+            h.sound
+        ),
+        Detail::Hiss(h) => format!(
+            "\"{}\" for {:.1} s. Next time, the same easy breath; there is no prize for squeezing out the last of the air.",
+            h.sound, h.longest_s
+        ),
+        _ if r.outcome == Outcome::Silent => SILENT.into(),
+        Detail::Sustain(s) if s.min_s.is_none() => format!(
+            "You held it for {:.1} s. That is your number for today: stop before it strains next time too.",
+            s.held_s
+        ),
+        Detail::Sustain(s) => match r.outcome {
+            Outcome::Hit => {
+                format!("Held {:.1} s, in tune. Let it float like a balloon on a string.", s.held_s)
+            }
+            Outcome::Miss => {
+                let dir = if r.cents_error.unwrap_or(0.0) > 0.0 { "high" } else { "low" };
+                format!("Held {:.1} s, but a little {dir}. Hear the note first, then lean into it.", s.held_s)
+            }
+            _ => format!("{:.1} s of voice. Settle on one pitch and stay there, like a held door.", s.held_s),
+        },
+        Detail::Vowels(Some(v)) if v.voiced_share < 0.7 => {
+            "Keep the sound going through every vowel, like one long ribbon changing colour.".into()
+        }
+        Detail::Vowels(_) => {
+            "Through all five vowels on one note. Let only the mouth change, the note stays put.".into()
+        }
+        Detail::Messa(Some(m)) if m.rise_db.min(m.fall_db) < 6.0 => format!(
+            "The swell grew {:.0} dB and came back {:.0} dB. Start softer, like a wave coming in from far away.",
+            m.rise_db, m.fall_db
+        ),
+        Detail::Messa(Some(m)) if !(0.2..=0.8).contains(&m.peak_at) => {
+            "The loudest moment came early or late. Aim it at the middle, like the top of a hill.".into()
+        }
+        Detail::Messa(Some(m)) => match m.cents_per_10db {
+            Some(c) if c.abs() >= 15.0 => format!(
+                "A good swell ({:.0} dB up). The pitch went {} as it got louder: keep it level, like a car on cruise control up a hill.",
+                m.rise_db.min(m.fall_db),
+                if c < 0.0 { "flat" } else { "sharp" }
+            ),
+            _ => format!("A good swell ({:.0} dB up and back), and the note held.", m.rise_db.min(m.fall_db)),
+        },
+        Detail::Messa(None) => "Hold the note longer, soft to loud and back, about eight seconds.".into(),
+        _ => SILENT.into(),
     }
 }
 

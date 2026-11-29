@@ -12,6 +12,24 @@ while the singer sings, so the mic never scores the reference.
 | `five-note-scale` | Five-note scale | Hear do-re-mi-fa-sol-fa-mi-re-do (0.45 s per note), then sing it back. Every note is scored. The starting note is drawn so the pattern fits the range when it can. | A2–A3 | 6 | about 20 s |
 | `siren` | Siren | Hear a smooth glide from `low` up to a top note near `high` and back down (4 s), then sing it on "oo" or a lip trill. Maps range and register breaks. | A2–A3 | 5 | about 18 s |
 
+### Battery drills (phase 2)
+
+These measure the voice more than they train a melody. They run in the battery (`vcoach battery`,
+see "The battery" below) and can be used in any plan block. Silence ends each turn early, so a
+long window costs nothing.
+
+| `drill_id` | Name | What one take is | Default range | Default takes | Time per take |
+|---|---|---|---|---|---|
+| `sustain` | Sustain | Hear a note (1.5 s), then hold it on "ah". A hit is 3 s held within tolerance. | A2–A3 | 3 | about 14 s |
+| `max-sustain` | Longest note | Hear a comfortable note, then hold "ah" for as long as is comfortable (up to 40 s). Measures maximum phonation time. Always gives the time; a hit just means a second or more of voice. | C3 | 2 | about 30 s |
+| `s-z` | S and Z | No reference. A long "sss", then (next take) a long "zzz", each as long as is comfortable. Timed from loudness above the room, so /s/ counts without a pitch. | (no note) | 4 | about 30 s |
+| `vowel-ladder` | Vowel ladder | Hear a note, then sing it on "ee, eh, ah, oh, oo" (1.5 s each) without stopping. Formants per vowel give the vowel space. | C3 | 2 | about 20 s |
+| `messa-di-voce` | Swell | Hear a note, then sing it soft → loud → soft over about 8 s. A hit: at least 6 dB up and back, the loudest point in the middle 60%, and the pitch in tune. | A2–A3 | 2 | about 22 s |
+
+For `max-sustain`, `s-z` and the vowel ladder, set `low` and `high` to the same comfortable note so
+results compare across sessions. Never push for longer times: the numbers are measurements, and
+straining to beat them teaches the wrong thing.
+
 The defaults (A2–A3) suit a low voice. Set ranges from the digest (the siren `range` and the
 targets that were hit), not from voice-type charts.
 
@@ -27,7 +45,7 @@ targets that were hit), not from voice-type charts.
 
 | Key | Values | Default | Notes |
 |---|---|---|---|
-| `drill_id` | `pitch-match`, `five-note-scale`, `siren` | required | |
+| `drill_id` | `pitch-match`, `five-note-scale`, `siren`, `sustain`, `max-sustain`, `s-z`, `vowel-ladder`, `messa-di-voce` | required | |
 | `reps` | 1–50 | per drill (above) | Takes in the block |
 | `params.low`, `params.high` | Note names C2–C6 (`A2`, `F#3`, `Bb3`) | A2, A3 | `low` must not be above `high`. A siren needs at least 5 semitones between them. |
 | `params.tolerance_cents` | 5–100, or `null` | `null` (the staged ladder) | A fixed tolerance for the block. Leave it out to let the ladder adapt (50 → 30 → 20 → 15). |

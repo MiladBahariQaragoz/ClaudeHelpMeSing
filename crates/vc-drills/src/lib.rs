@@ -7,6 +7,7 @@ pub mod call_response;
 pub mod catalog;
 pub mod cue;
 pub mod def;
+pub mod hold;
 pub mod plan;
 pub mod runner;
 pub mod score;
@@ -15,7 +16,8 @@ pub mod tolerance;
 
 pub use call_response::{Detail, Outcome, Stage, Take, TakeEvent, TakeResult};
 pub use catalog::{Catalog, CueDef, CuePicker, CueType, Focus, focus_of};
-pub use def::{DrillDef, DrillKind, Feedback, Params, SUMMARY_EVERY, Timing};
+pub use def::{DrillDef, DrillKind, Feedback, Hold, Params, SUMMARY_EVERY, Timing};
+pub use hold::{HissScore, LevelPoint, MessaScore, SustainScore, VowelScore, VowelWindow};
 pub use plan::{Block, Plan, PlanCue, PlanError};
 pub use runner::{Drill, DrillEvent};
 pub use score::{Break, BreakKind, ScaleNote, ScaleScore, SirenScore};

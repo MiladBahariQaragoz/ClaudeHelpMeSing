@@ -1,0 +1,21 @@
+# Vowel ladder: one comfortable note sung on five vowels in turn. Measures the vowel space (formants
+# per vowel) and, with the camera, how much the mouth opens on each vowel.
+id = "vowel-ladder"
+kind = "vowel-ladder"
+name = "Vowel ladder"
+summary = "Hold one note and move through \"ee, eh, ah, oh, oo\" without stopping."
+
+[timing]
+listen_s = 1.5
+gap_s = 0.5
+sing_s = 10.0
+
+[hold]
+vowels = ["i", "e", "a", "o", "u"]
+vowel_s = 1.5
+
+[defaults]
+low = "C3"
+high = "C3"
+reps = 2
+feedback = "after-take"

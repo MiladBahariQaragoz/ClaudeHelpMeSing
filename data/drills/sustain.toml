@@ -1,0 +1,23 @@
+# Sustain: hear a note, then hold it on "ah" for a few seconds. Used three times in the battery
+# (low, middle and high in the range) to measure steadiness, tone and mouth opening against pitch.
+id = "sustain"
+kind = "sustain"
+name = "Sustain"
+summary = "Hear a note, then hold it on \"ah\" for three seconds."
+prompt = "Hold the note on \"ah\" for three seconds, easy and steady."
+
+[timing]
+listen_s = 1.5
+gap_s = 0.5
+sing_s = 6.0
+
+[hold]
+# A hit needs a note held this long within tolerance.
+min_s = 3.0
+end_after_silence_s = 0.6
+
+[defaults]
+low = "A2"
+high = "A3"
+reps = 3
+feedback = "after-take"
