@@ -33,6 +33,18 @@ straining to beat them teaches the wrong thing.
 The defaults (A2–A3) suit a low voice. Set ranges from the digest (the siren `range` and the
 targets that were hit), not from voice-type charts.
 
+### Ear drills (phase 5): intervals and melodies
+
+Sung answers: the app plays notes, the singer sings them back. These are scored by the **steps**
+between the notes (interval errors), so a take that starts off pitch can still be a hit. A hit needs
+every note sung, every step going the right way, and at least 7 of 9 steps within tolerance.
+
+| `drill_id` | Name | What one take is | Default range | Default takes | Time per take |
+|---|---|---|---|---|---|
+| `interval-echo` | Interval echo | Hear two notes (0.8 s each), then sing both. The interval comes from `params.intervals` (default M2 m3 M3 P4 P5) and `params.direction` (default up), in random order. | A2–A3 | 8 | about 12 s |
+| `interval-sing` | Interval from its name | Hear the first note only and read the interval ("perfect fifth up"), then sing the note and the interval from it. The second note comes from memory of the interval. Default intervals M2 M3 P4 P5 P8, up. | A2–A3 | 8 | about 12 s |
+| `melody-echo` | Melody echo | Hear a short tune in a major key (`params.length` notes, default 4, 0.55 s each; mostly steps, at most one leap up to `params.max_leap` semitones), then sing it back. The result says how many notes were kept and whether the shape was right. | A2–A3 | 6 | about 14 s |
+
 ## The battery
 
 `vcoach battery` makes the diagnostic battery today's plan (`vcoach battery --print` only prints
@@ -84,11 +96,15 @@ result with care, and repeat the probe in another session before acting on it.
 
 | Key | Values | Default | Notes |
 |---|---|---|---|
-| `drill_id` | `pitch-match`, `five-note-scale`, `siren`, `sustain`, `max-sustain`, `s-z`, `vowel-ladder`, `messa-di-voce` | required | |
+| `drill_id` | `pitch-match`, `five-note-scale`, `siren`, `sustain`, `max-sustain`, `s-z`, `vowel-ladder`, `messa-di-voce`, `interval-echo`, `interval-sing`, `melody-echo` | required | |
 | `reps` | 1–50 | per drill (above) | Takes in the block |
 | `params.low`, `params.high` | Note names C2–C6 (`A2`, `F#3`, `Bb3`) | A2, A3 | `low` must not be above `high`. A siren needs at least 5 semitones between them. |
 | `params.tolerance_cents` | 5–100, or `null` | `null` (the staged ladder) | A fixed tolerance for the block. Leave it out to let the ladder adapt (50 → 30 → 20 → 15). |
 | `params.summary_every` | 2–20 | 5 | Only with `feedback_level` `summary` |
+| `params.intervals` | list of `m2` `M2` `m3` `M3` `P4` `TT` `P5` `m6` `M6` `m7` `M7` `P8` | per drill (above) | Interval drills only. Intervals wider than `low`–`high` are skipped |
+| `params.direction` | `up`, `down`, `both` | `up` | Interval drills only |
+| `params.length` | 2–8 | 4 | `melody-echo` only: notes per melody |
+| `params.max_leap` | 2–12 | 7 | `melody-echo` only: largest jump, semitones (never a tritone) |
 | `feedback_level` | `live`, `after-take`, `summary`, `none` | `live` | See below |
 | `cue` | See `cues.md`, or `null` | `null` | The cue tried in every take of the block |
 | `note` | text, up to 300 characters | none | Why this block, shown to the singer |

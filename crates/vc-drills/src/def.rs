@@ -1,6 +1,7 @@
 //! Drill definitions, read from `data/drills/*.toml`. The built-in catalog is compiled into the
 //! binary so the app works from any directory.
 
+use crate::theory::{Directions, IntervalSet};
 use serde::Deserialize;
 use std::fmt;
 use vc_core::Note;
@@ -15,6 +16,9 @@ const BUILTIN: &[(&str, &str)] = &[
     ("s-z.toml", include_str!("../../../data/drills/s-z.toml")),
     ("vowel-ladder.toml", include_str!("../../../data/drills/vowel-ladder.toml")),
     ("messa-di-voce.toml", include_str!("../../../data/drills/messa-di-voce.toml")),
+    ("interval-echo.toml", include_str!("../../../data/drills/interval-echo.toml")),
+    ("interval-sing.toml", include_str!("../../../data/drills/interval-sing.toml")),
+    ("melody-echo.toml", include_str!("../../../data/drills/melody-echo.toml")),
 ];
 
 /// How a drill's takes work.
@@ -35,12 +39,29 @@ pub enum DrillKind {
     VowelLadder,
     /// Hear a note, then sing it soft → loud → soft (messa di voce).
     Messa,
+    /// Hear two notes an interval apart (`params.intervals`, `params.direction`), sing both back.
+    IntervalEcho,
+    /// Hear the first note and see the interval named, then sing both notes.
+    IntervalSing,
+    /// Hear a short generated melody (`params.length`, `params.max_leap`), sing it back.
+    MelodyEcho,
 }
 
 impl DrillKind {
     /// The battery kinds measure the voice rather than a melody.
     pub fn is_battery(self) -> bool {
         matches!(self, DrillKind::Sustain | DrillKind::Hiss | DrillKind::VowelLadder | DrillKind::Messa)
+    }
+
+    /// The interval kinds take `params.intervals` and `params.direction`.
+    pub fn is_interval(self) -> bool {
+        matches!(self, DrillKind::IntervalEcho | DrillKind::IntervalSing)
+    }
+
+    /// The kinds whose takes are melodies ([`crate::Task::Melody`]): `pattern.note_s` sets the
+    /// length of each note.
+    pub fn is_melody(self) -> bool {
+        matches!(self, DrillKind::IntervalEcho | DrillKind::IntervalSing | DrillKind::MelodyEcho)
     }
 }
 
@@ -78,6 +99,9 @@ pub struct Pattern {
     /// Semitones above the starting note, in the order sung.
     #[serde(default)]
     pub steps: Vec<i32>,
+    /// Interval and melody drills: length of each reference note, seconds.
+    #[serde(default)]
+    pub note_s: Option<f32>,
 }
 
 /// Call-and-response timing, seconds.
@@ -148,6 +172,42 @@ pub struct Params {
     /// Takes per summary in `summary` feedback.
     #[serde(default = "summary_every")]
     pub summary_every: u32,
+    /// Interval drills: the intervals to ask for (all of them when not set).
+    #[serde(default)]
+    pub intervals: Option<IntervalSet>,
+    /// Interval drills: which way the second note goes (default up).
+    #[serde(default)]
+    pub direction: Option<Directions>,
+    /// Melody echo: notes per melody (2–8; default 4).
+    #[serde(default)]
+    pub length: Option<u32>,
+    /// Melody echo: largest jump in a melody, semitones (2–12; default 7).
+    #[serde(default)]
+    pub max_leap: Option<u32>,
+}
+
+/// Default notes per melody echo.
+pub const MELODY_LENGTH: u32 = 4;
+/// Default largest jump in a melody echo, semitones (a perfect fifth).
+pub const MELODY_MAX_LEAP: u32 = 7;
+
+impl Params {
+    /// The intervals an interval drill asks for.
+    pub fn interval_set(&self) -> IntervalSet {
+        self.intervals.unwrap_or_else(IntervalSet::all)
+    }
+
+    pub fn directions(&self) -> Directions {
+        self.direction.unwrap_or_default()
+    }
+
+    pub fn melody_length(&self) -> u32 {
+        self.length.unwrap_or(MELODY_LENGTH)
+    }
+
+    pub fn melody_max_leap(&self) -> u32 {
+        self.max_leap.unwrap_or(MELODY_MAX_LEAP)
+    }
 }
 
 fn summary_every() -> u32 {
@@ -177,6 +237,20 @@ pub struct DrillDef {
     #[serde(default)]
     pub prompt: Option<String>,
     pub defaults: Params,
+}
+
+impl DrillDef {
+    /// Timing of a typical take with `params`: the drill's, except for interval and melody drills,
+    /// whose reference and turn follow the notes (see [`crate::Task::timing`]).
+    pub fn take_timing(&self, params: &Params) -> Timing {
+        let Some(note_s) = self.pattern.note_s.filter(|_| self.kind.is_melody()) else { return self.timing };
+        let (notes, heard) = match self.kind {
+            DrillKind::IntervalEcho => (2, 2),
+            DrillKind::IntervalSing => (2, 1),
+            _ => (params.melody_length(), params.melody_length()),
+        };
+        crate::Task::Melody { notes: vec![0.0; notes as usize], note_s, heard }.timing(self.timing)
+    }
 }
 
 /// A drill file that could not be used.
@@ -229,6 +303,22 @@ impl DrillDef {
                 return Err(err("pattern.steps is only for scale drills".into()));
             }
             _ => {}
+        }
+        match (def.kind.is_melody(), def.pattern.note_s) {
+            (true, Some(n)) if (0.3..=1.5).contains(&n) => {}
+            (true, _) => {
+                return Err(err("interval and melody drills need pattern.note_s from 0.3 to 1.5".into()));
+            }
+            (false, Some(_)) => {
+                return Err(err("pattern.note_s is only for interval and melody drills".into()));
+            }
+            (false, None) => {}
+        }
+        if !def.kind.is_interval() && (p.intervals.is_some() || p.direction.is_some()) {
+            return Err(err("intervals and direction are only for interval drills".into()));
+        }
+        if def.kind != DrillKind::MelodyEcho && (p.length.is_some() || p.max_leap.is_some()) {
+            return Err(err("length and max_leap are only for the melody echo".into()));
         }
         let h = &def.hold;
         if def.kind == DrillKind::Hiss

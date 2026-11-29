@@ -1,0 +1,24 @@
+# Melody echo: hear a short tune in a major key, then sing it back. Every note and every step is
+# scored, and the result says how many notes you kept.
+id = "melody-echo"
+kind = "melody-echo"
+name = "Melody echo"
+summary = "Hear a short tune, then sing it back, one clear note each."
+
+[timing]
+# The reference lasts as long as its notes (pattern.note_s each); listen_s is not used.
+listen_s = 2.2
+gap_s = 0.6
+sing_s = 6.0
+
+[pattern]
+note_s = 0.55
+
+[defaults]
+low = "A2"
+high = "A3"
+reps = 6
+feedback = "live"
+# Notes per melody (2–8) and the largest jump in it (semitones).
+length = 4
+max_leap = 7

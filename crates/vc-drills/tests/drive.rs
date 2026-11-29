@@ -409,3 +409,52 @@ fn a_fifth_sung_forty_cents_small_shows_on_its_step() {
     let e = m.steps[0].error_cents.unwrap();
     assert!((e + 40.0).abs() < 12.0, "{e}");
 }
+
+/// The notes of a melody task, `each` seconds apiece with a 40 ms slide into each new note.
+fn sing_melody(t: f32, task: &Task, each: f32, shift: f32) -> f32 {
+    let Task::Melody { notes, .. } = task else { panic!("{task:?}") };
+    let i = ((t / each) as usize).min(notes.len() - 1);
+    let into = t - i as f32 * each;
+    let n = |k: usize| notes[k] + shift;
+    if i > 0 && into < 0.04 { n(i - 1) + (n(i) - n(i - 1)) * into / 0.04 } else { n(i) }
+}
+
+#[test]
+fn interval_echo_draws_from_its_set_and_scores_the_step() {
+    let (task, r) = one_take_of("interval-echo", 1.2, |t, task| sing_melody(t, task, 0.6, 0.3));
+    let Task::Melody { notes, heard, .. } = &task else { panic!() };
+    assert_eq!((notes.len(), *heard), (2, 2));
+    let semis = (notes[1] - notes[0]) as i32;
+    assert!([2, 3, 4, 5, 7].contains(&semis), "{notes:?}");
+    assert!(notes.iter().all(|n| (45.0..=57.0).contains(n)), "{notes:?}");
+    let Detail::Melody(m) = &r.detail else { panic!("{r:?}") };
+    assert!(m.steps[0].error_cents.unwrap().abs() < 15.0, "{m:#?}");
+    assert_eq!(r.outcome, Outcome::Hit);
+}
+
+#[test]
+fn interval_from_its_name_plays_only_the_first_note() {
+    let def = find("interval-sing").unwrap();
+    let mut d = Drill::new(def, find("interval-sing").unwrap().defaults, 0.0, 9);
+    let ev = d.next_take(T0);
+    let tones = ev.iter().find_map(|e| match e {
+        DrillEvent::Take(TakeEvent::Play(t)) => Some(t.clone()),
+        _ => None,
+    });
+    assert_eq!(tones.unwrap().len(), 1);
+    let (task, r) = one_take_of("interval-sing", 1.2, |t, task| sing_melody(t, task, 0.6, 0.0));
+    assert!(task.label().ends_with(" up"), "{}", task.label());
+    assert_eq!(r.outcome, Outcome::Hit, "{r:?}");
+}
+
+#[test]
+fn melody_echo_sings_back_a_generated_tune() {
+    let (task, r) = one_take_of("melody-echo", 2.4, |t, task| sing_melody(t, task, 0.6, -0.7));
+    let Task::Melody { notes, .. } = &task else { panic!() };
+    assert_eq!(notes.len(), 4);
+    let Detail::Melody(m) = &r.detail else { panic!("{r:?}") };
+    assert_eq!(m.kept(), 4, "{m:#?}");
+    // 70 cents flat throughout: out of tune, but every step right.
+    assert_eq!(m.scale.hits(), 0);
+    assert_eq!(r.outcome, Outcome::Hit);
+}

@@ -5,6 +5,7 @@ use crate::call_response::{Outcome, Take, TakeEvent, TakeResult};
 use crate::def::{DrillDef, DrillKind, Params};
 use crate::hold::LevelPoint;
 use crate::task::Task;
+use crate::theory::{Interval, MelodyRules, Mode, melody};
 use crate::tolerance::Tolerance;
 use vc_dsp::notes::PitchPoint;
 
@@ -37,6 +38,7 @@ pub struct Drill {
     /// Pitches of the singer's model takes to match instead of tones (pitch matching only).
     models: Vec<f32>,
     last_model: Option<u32>,
+    last_interval: Option<Interval>,
 }
 
 impl Drill {
@@ -54,6 +56,7 @@ impl Drill {
             last_target: None,
             models: Vec::new(),
             last_model: None,
+            last_interval: None,
         }
     }
 
@@ -179,6 +182,28 @@ impl Drill {
                 vowels: self.def.hold.vowels.clone(),
                 each_s: self.def.hold.vowel_s.unwrap_or(1.5),
             },
+            DrillKind::IntervalEcho | DrillKind::IntervalSing => self.pick_interval(lo, hi),
+            DrillKind::MelodyEcho => {
+                let rules = MelodyRules {
+                    length: self.params.melody_length() as usize,
+                    max_leap: self.params.melody_max_leap() as i32,
+                    mode: Mode::Major,
+                };
+                let note_s = self.def.pattern.note_s.unwrap_or(0.55);
+                let mut next = || self.next_random();
+                match melody(lo, hi, rules, &mut next) {
+                    Some(m) => {
+                        let n = m.notes.len() as u32;
+                        Task::Melody { notes: m.notes.iter().map(|&x| x as f32).collect(), note_s, heard: n }
+                    }
+                    // The range is too small for the melody: a step up and back instead.
+                    None => Task::Melody {
+                        notes: vec![lo as f32, (lo + 2).min(hi) as f32, lo as f32],
+                        note_s,
+                        heard: 3,
+                    },
+                }
+            }
             DrillKind::Hiss => {
                 let sounds = &self.def.hold.sounds;
                 let sound = sounds
@@ -188,6 +213,30 @@ impl Drill {
                 Task::Hiss { sound }
             }
         }
+    }
+
+    /// An interval take: an interval from the set (never the previous one when there are more) and
+    /// a direction, on a first note that keeps both notes in range. Intervals wider than the range
+    /// are skipped; when none fits, the smallest is used from the bottom of the range.
+    fn pick_interval(&mut self, lo: i32, hi: i32) -> Task {
+        let set = self.params.interval_set();
+        let dirs = self.params.directions().list();
+        let fits: Vec<Interval> = set.list().into_iter().filter(|i| i.semitones() <= hi - lo).collect();
+        let pool = if fits.is_empty() { set.list().into_iter().take(1).collect() } else { fits };
+        let mut i = pool[(self.next_random() % pool.len() as u64) as usize];
+        if pool.len() > 1 && Some(i) == self.last_interval {
+            let k = pool.iter().position(|x| *x == i).unwrap_or(0);
+            i = pool[(k + 1 + (self.next_random() % (pool.len() as u64 - 1)) as usize) % pool.len()];
+        }
+        self.last_interval = Some(i);
+        let dir = dirs[(self.next_random() % dirs.len() as u64) as usize];
+        let semis = i.semitones() * dir.sign();
+        // First notes that keep the second in range.
+        let (from, to) = if semis > 0 { (lo, hi - semis) } else { (lo - semis, hi) };
+        let first = if from <= to { self.pick(from, to) } else { lo };
+        let note_s = self.def.pattern.note_s.unwrap_or(0.8);
+        let heard = if self.def.kind == DrillKind::IntervalSing { 1 } else { 2 };
+        Task::Melody { notes: vec![first as f32, (first + semis) as f32], note_s, heard }
     }
 
     /// A random whole note in `lo..=hi`, never the previous one (when the range allows).
