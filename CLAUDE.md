@@ -6,10 +6,11 @@ coaching skill that reads those logs and writes practice plans back.
 
 ## Status
 
-Phase 1 is complete (2026-11-29): tasks P1-01 to P1-29 are merged, and the end-to-end check passed
-(a real session was logged, an agent using only the coaching skill wrote a plan, and the app showed
-it as "Today's plan"). Next step: write the detailed plan for phase 2 (diagnosis), outlined in
-`docs/plan.md` section 9. Open problems are in `docs/plan.md` section 12.
+Phase 1 is complete (2026-11-29): tasks P1-01 to P1-29 are merged, and the end-to-end check passed.
+Phase 2 (diagnosis, `docs/plan-phase2.md`): tasks P2-01 to P2-19 are built (PRs #40–#54, stacked,
+merged in order); each task row has a done note. Next: P2-20, the end-to-end check with the user
+(run `vcoach battery`, read `vcoach problems` and the digest, a fresh agent with the skill plans a
+probe and a fix, the app runs it). Open problems are in `docs/plan.md` section 12.
 
 Read `docs/research.md` (section 15 lists the decisions already made) and `docs/plan.md` (build
 order, schemas, phase tasks, known issues) before working on anything.
