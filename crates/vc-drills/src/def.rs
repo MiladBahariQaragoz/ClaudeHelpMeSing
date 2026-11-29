@@ -45,15 +45,45 @@ pub struct Timing {
     pub sing_s: f32,
 }
 
-/// How much the singer sees while singing (research section 6: feedback fades as skill grows).
+/// How much the singer is told (research section 6: feedback fades as skill grows, so the singer
+/// learns to judge by ear and feel instead of leaning on the screen).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Feedback {
-    /// Pitch line visible while singing ("seen").
+    /// Pitch line visible while singing, result after every take ("seen").
     Live,
-    /// Pitch line hidden until the result ("blind").
+    /// Pitch line hidden while singing, result after every take ("blind").
     AfterTake,
+    /// No pitch line and no per-take result; a summary after every `summary_every` takes.
+    Summary,
+    /// No pitch line and no results until the end of the block.
+    None,
 }
+
+impl Feedback {
+    /// As written in the logs and drill files.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Feedback::Live => "live",
+            Feedback::AfterTake => "after-take",
+            Feedback::Summary => "summary",
+            Feedback::None => "none",
+        }
+    }
+
+    /// The pitch line is drawn while singing.
+    pub fn shows_line(self) -> bool {
+        self == Feedback::Live
+    }
+
+    /// Each take's result is shown right after it.
+    pub fn shows_each_result(self) -> bool {
+        matches!(self, Feedback::Live | Feedback::AfterTake)
+    }
+}
+
+/// Takes per summary in `summary` feedback, when the drill file does not say.
+pub const SUMMARY_EVERY: u32 = 5;
 
 /// Parameters a plan block may set; the drill file holds the defaults.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
@@ -68,6 +98,13 @@ pub struct Params {
     /// Fixed tolerance; `None` uses the staged ladder.
     #[serde(default)]
     pub tolerance_cents: Option<f32>,
+    /// Takes per summary in `summary` feedback.
+    #[serde(default = "summary_every")]
+    pub summary_every: u32,
+}
+
+fn summary_every() -> u32 {
+    SUMMARY_EVERY
 }
 
 fn note<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Note, D::Error> {
@@ -116,6 +153,9 @@ impl DrillDef {
         let p = def.defaults;
         if p.low > p.high || p.reps == 0 {
             return Err(err("defaults need low <= high and reps >= 1".into()));
+        }
+        if !(2..=20).contains(&p.summary_every) {
+            return Err(err("summary_every must be between 2 and 20".into()));
         }
         if p.tolerance_cents.is_some_and(|c| !(5.0..=100.0).contains(&c)) {
             return Err(err("tolerance_cents must be between 5 and 100".into()));
@@ -186,6 +226,12 @@ mod tests {
         let scale = BUILTIN[2].1;
         let no_steps = scale.replace("steps = [0, 2, 4, 5, 7, 5, 4, 2, 0]", "steps = []");
         assert!(DrillDef::parse("x.toml", &no_steps).unwrap_err().message.contains("pattern.steps"));
+        let summary = good.replace("feedback = \"live\"", "feedback = \"summary\"\nsummary_every = 4");
+        let d = DrillDef::parse("x.toml", &summary).unwrap();
+        assert_eq!((d.defaults.feedback, d.defaults.summary_every), (Feedback::Summary, 4));
+        assert_eq!(find("pitch-match").unwrap().defaults.summary_every, SUMMARY_EVERY);
+        let every_take = good.replace("feedback = \"live\"", "feedback = \"none\"\nsummary_every = 1");
+        assert!(DrillDef::parse("x.toml", &every_take).unwrap_err().message.contains("summary_every"));
         let rushed = scale.replace("listen_s = 4.05", "listen_s = 1.0");
         assert!(DrillDef::parse("x.toml", &rushed).unwrap_err().message.contains("0.25 s"));
     }

@@ -19,6 +19,10 @@ sing_s = 6.0
 low = "A2"
 high = "A3"
 reps = 5
+# How much you are told: "live" (pitch line while you sing, result after each take), "after-take"
+# (no line, result after each take), "summary" (no line, a summary every `summary_every` takes),
+# "none" (nothing until the end).
 feedback = "live"
+# summary_every = 5
 # How far below the top still counts as reaching it, in cents. Leave it out for the staged ladder.
 # tolerance_cents = 50

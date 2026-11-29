@@ -18,7 +18,10 @@ sing_s = 3.5
 low = "A2"
 high = "A3"
 reps = 10
-# "live" shows the pitch line while you sing (seen); "after-take" hides it until the result (blind).
+# How much you are told: "live" (pitch line while you sing, result after each take), "after-take"
+# (no line, result after each take), "summary" (no line, a summary every `summary_every` takes),
+# "none" (nothing until the end).
 feedback = "live"
+# summary_every = 5
 # A fixed tolerance in cents. Leave it out to use the staged ladder (±50 → ±30 → ±20 → ±15).
 # tolerance_cents = 30

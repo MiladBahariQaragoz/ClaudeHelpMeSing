@@ -95,7 +95,8 @@ pub struct FinishedTake {
     pub drill_id: String,
     pub params: Params,
     pub result: TakeResult,
-    pub cue: String,
+    /// The after-take sentence, if the feedback level showed one.
+    pub cue: Option<String>,
     /// The cue the singer was trying during this take.
     pub cue_in_effect: Option<Cue>,
     pub tolerance_change: Option<f32>,
@@ -135,7 +136,7 @@ pub struct DrillView {
     state: State,
     low: Note,
     high: Note,
-    blind: bool,
+    feedback: Feedback,
     /// The singer's pitch-matching model takes, newest first.
     models: Vec<SelfModel>,
     /// Pitch matching uses the model takes as targets instead of tones.
@@ -161,13 +162,20 @@ impl DrillView {
             note(saved.as_ref().map(|p| p.low.as_str()), def.defaults.low),
             note(saved.as_ref().map(|p| p.high.as_str()), def.defaults.high),
         );
-        let blind = saved.map_or(def.defaults.feedback == Feedback::AfterTake, |p| p.blind);
+        let feedback = match saved.as_ref().and_then(|p| p.feedback.as_deref()) {
+            Some("live") => Feedback::Live,
+            Some("after-take") => Feedback::AfterTake,
+            Some("summary") => Feedback::Summary,
+            Some("none") => Feedback::None,
+            _ if saved.as_ref().is_some_and(|p| p.blind) => Feedback::AfterTake,
+            _ => def.defaults.feedback,
+        };
         Self {
             def,
             state: State::Closed,
             low,
             high,
-            blind,
+            feedback,
             models: load_models(),
             use_models: false,
             model_status: None,
@@ -200,7 +208,9 @@ impl DrillView {
     pub fn overlay(&self) -> Overlay {
         let State::Running(r) = &self.state else { return Overlay::default() };
         let tolerance = r.take_tolerance();
-        let hidden = self.blind && r.stage != Stage::Done;
+        let fb = r.drill.params().feedback;
+        // Hidden while singing unless live; after the take too when results are held back.
+        let hidden = !fb.shows_line() && (r.stage != Stage::Done || !fb.shows_each_result());
         let main = r.task.main_target();
         let mut guides: Vec<f32> = r.task.notes().into_iter().filter(|&n| n != main).collect();
         guides.sort_by(f32::total_cmp);
@@ -209,8 +219,14 @@ impl DrillView {
             target: Some((main, tolerance)),
             guides,
             hide_line: hidden,
-            message: (hidden && r.stage == Stage::Sing)
-                .then(|| "Pitch line hidden until the result".to_string()),
+            message: (hidden && r.stage == Stage::Sing).then(|| {
+                if fb.shows_each_result() {
+                    "Pitch line hidden until the result"
+                } else {
+                    "Sing by ear: no line this take"
+                }
+                .to_string()
+            }),
         }
     }
 
@@ -251,11 +267,12 @@ impl DrillView {
         let mut params = self.def.defaults;
         params.low = self.low;
         params.high = self.high;
-        params.feedback = if self.blind { Feedback::AfterTake } else { Feedback::Live };
+        params.feedback = self.feedback;
         let _ = Settings::store_pitch_match(PitchMatchSettings {
             low: self.low.to_string(),
             high: self.high.to_string(),
-            blind: self.blind,
+            blind: self.feedback != Feedback::Live,
+            feedback: Some(self.feedback.as_str().into()),
         });
         let seed = (now * 1000.0) as u64 ^ 0x9E37_79B9_7F4A_7C15;
         let mut drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed);
@@ -324,8 +341,10 @@ impl DrillView {
                 DrillEvent::Take(TakeEvent::Stage(s)) => r.stage = s,
                 DrillEvent::Take(TakeEvent::Scored(res)) => {
                     let c = cue::after_take(&res);
+                    let shown = r.drill.params().feedback.shows_each_result();
                     r.next_cue = if r.picker.kind == CueType::Result {
-                        Some(Cue { kind: "result".into(), id: None, text: c.clone() })
+                        // The result sentence is only a tip if the singer saw it.
+                        shown.then(|| Cue { kind: "result".into(), id: None, text: c.clone() })
                     } else {
                         catalog_cue(&mut r.picker, &self.catalog, &self.def.id, focus_of(Some(&res)))
                     };
@@ -345,7 +364,7 @@ impl DrillView {
                 drill_id: self.def.id.clone(),
                 params: *r.drill.params(),
                 result: result.clone(),
-                cue: cue.clone(),
+                cue: r.drill.params().feedback.shows_each_result().then(|| cue.clone()),
                 cue_in_effect: r.cue_in_effect.clone(),
                 tolerance_change: r.tolerance_change,
                 take_start_s: take.started(),
@@ -490,16 +509,23 @@ impl DrillView {
             std::mem::swap(&mut self.low, &mut self.high);
         }
         ui.add_space(14.0);
-        caption(ui, "MODE");
-        ui.horizontal(|ui| {
+        caption(ui, "FEEDBACK");
+        ui.horizontal_wrapped(|ui| {
             theme::light_hover(ui);
-            ui.selectable_value(&mut self.blind, false, "Seen");
-            ui.selectable_value(&mut self.blind, true, "Blind");
+            for f in [Feedback::Live, Feedback::AfterTake, Feedback::Summary, Feedback::None] {
+                ui.selectable_value(&mut self.feedback, f, feedback_label(f));
+            }
         });
-        let explain = if self.blind {
-            "The line stays hidden until each result, so you rely on your ear."
-        } else {
-            "Your pitch line and the target band stay visible while you sing."
+        let every = self.def.defaults.summary_every;
+        let explain = match self.feedback {
+            Feedback::Live => "Your pitch line and the target band stay visible while you sing.".to_string(),
+            Feedback::AfterTake => {
+                "The line stays hidden until each result, so you rely on your ear.".to_string()
+            }
+            Feedback::Summary => {
+                format!("No line and no result per take; a short summary every {every} takes.")
+            }
+            Feedback::None => "No line and no results until the end. Judge each take by feel.".to_string(),
         };
         ui.label(egui::RichText::new(explain).color(theme::MUTED));
         ui.add_space(14.0);
@@ -567,20 +593,35 @@ impl DrillView {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let tol = r.take_tolerance();
                 theme::pill(ui, &format!("±{tol:.0} CENTS"), theme::INFO);
+                ui.add_space(4.0);
+                theme::pill(ui, &feedback_label(r.drill.params().feedback).to_uppercase(), theme::INFO);
             });
         });
         ui.add_space(8.0);
+        let fb = r.drill.params().feedback;
         match (r.stage, &r.result) {
             (Stage::Done, Some((res, cue))) => {
-                result_ui(ui, res, cue, r.tolerance_change);
+                if fb.shows_each_result() {
+                    result_ui(ui, res, cue, r.tolerance_change);
+                } else {
+                    held_back_ui(
+                        ui,
+                        fb,
+                        r.index,
+                        r.drill.params().summary_every,
+                        r.drill.results(),
+                        r.drill.is_finished(),
+                    );
+                }
                 // Nothing to rate when nothing was sung.
                 let tip = r.cue_in_effect.as_ref().map(|c| c.text.as_str());
                 if res.outcome != Outcome::Silent && ratings_ui(ui, &mut r.ratings, tip) {
                     self.output.push(DrillOutput::Rated(r.ratings));
                 }
-                // A good held note can become a model take (pitch matching).
-                if let (Some(note), Outcome::Hit, DrillKind::PitchMatch) =
-                    (res.note, res.outcome, self.def.kind)
+                // A good held note can become a model take (pitch matching; only when the result
+                // was shown, or the button would give it away).
+                if let (Some(note), Outcome::Hit, DrillKind::PitchMatch, true) =
+                    (res.note, res.outcome, self.def.kind, fb.shows_each_result())
                 {
                     ui.add_space(12.0);
                     if self.saved_take == Some(r.index) {
@@ -616,7 +657,11 @@ impl DrillView {
                         self.cue_type = kind;
                         r.picker = CuePicker::new(kind);
                         r.next_cue = if kind == CueType::Result {
-                            Some(Cue { kind: "result".into(), id: None, text: cue.clone() })
+                            fb.shows_each_result().then(|| Cue {
+                                kind: "result".into(),
+                                id: None,
+                                text: cue.clone(),
+                            })
                         } else {
                             catalog_cue(&mut r.picker, &self.catalog, &self.def.id, focus_of(Some(res)))
                         };
@@ -730,6 +775,55 @@ enum Action {
     Start,
     Next,
     Close,
+}
+
+fn feedback_label(f: Feedback) -> &'static str {
+    match f {
+        Feedback::Live => "Seen",
+        Feedback::AfterTake => "Blind",
+        Feedback::Summary => "Summary",
+        Feedback::None => "No feedback",
+    }
+}
+
+/// The result card when results are held back: "take recorded", and in `summary` feedback a
+/// summary of the last `every` takes when one is due.
+fn held_back_ui(
+    ui: &mut egui::Ui,
+    fb: Feedback,
+    index: u32,
+    every: u32,
+    results: &[TakeResult],
+    finished: bool,
+) {
+    theme::pill(ui, "TAKE RECORDED", theme::INFO);
+    ui.add_space(6.0);
+    let due = fb == Feedback::Summary && (index.is_multiple_of(every) || finished);
+    if !due {
+        let text = match fb {
+            Feedback::Summary => {
+                let left = every - index % every;
+                format!("Summary after {left} more take{}.", if left == 1 { "" } else { "s" })
+            }
+            _ => "Results come at the end. How did that one feel?".to_string(),
+        };
+        ui.label(egui::RichText::new(text).font(theme::font(16.0)).color(theme::MUTED));
+        return;
+    }
+    let first = (index - 1) / every * every;
+    let block = &results[first as usize..results.len().min(index as usize)];
+    let hits = block.iter().filter(|r| r.outcome == Outcome::Hit).count();
+    let mut errs: Vec<f32> = block.iter().filter_map(|r| r.cents_error.map(f32::abs)).collect();
+    errs.sort_by(f32::total_cmp);
+    caption(ui, &format!("TAKES {}–{index}", first + 1));
+    ui.label(
+        egui::RichText::new(format!("{hits} of {} in tune", block.len()))
+            .font(theme::bold(32.0))
+            .color(theme::TEXT),
+    );
+    if let Some(m) = errs.get(errs.len() / 2) {
+        ui.label(egui::RichText::new(format!("Typical miss: {m:.0} cents")).font(theme::font(16.0)));
+    }
 }
 
 /// The pitch-matching model takes, newest first.
@@ -997,6 +1091,60 @@ mod tests {
             .collect();
         out.drop_without_applying_deltas();
         texts
+    }
+
+    fn texts_of(f: impl FnMut(&mut egui::Ui)) -> Vec<String> {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(330.0, 800.0))),
+            ..Default::default()
+        };
+        let out = ctx.run_ui(input, f);
+        let texts = out
+            .shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                _ => None,
+            })
+            .collect();
+        out.drop_without_applying_deltas();
+        texts
+    }
+
+    #[test]
+    fn held_back_feedback_shows_a_summary_only_when_due() {
+        let take = |hit: bool, c: f32| {
+            result(
+                Task::Single { target: 57.0 },
+                if hit { Outcome::Hit } else { Outcome::Miss },
+                Some(c),
+                Detail::Single,
+            )
+        };
+        let results: Vec<TakeResult> =
+            vec![take(true, 5.0), take(false, -80.0), take(true, 10.0), take(true, -20.0), take(false, 60.0)];
+        let t = texts_of(|ui| held_back_ui(ui, Feedback::Summary, 3, 5, &results[..3], false));
+        assert!(t.iter().any(|s| s == "Summary after 2 more takes."), "{t:?}");
+        assert!(!t.iter().any(|s| s.contains("in tune")), "no result leaks: {t:?}");
+        let t = texts_of(|ui| held_back_ui(ui, Feedback::Summary, 5, 5, &results, false));
+        assert!(t.iter().any(|s| s == "TAKES 1–5") && t.iter().any(|s| s == "3 of 5 in tune"), "{t:?}");
+        assert!(t.iter().any(|s| s == "Typical miss: 20 cents"), "{t:?}");
+        let t = texts_of(|ui| held_back_ui(ui, Feedback::None, 5, 5, &results, false));
+        assert!(t.iter().any(|s| s.starts_with("Results come at the end")), "{t:?}");
+        // A run that ends between summaries still gets one for its last takes.
+        let t = texts_of(|ui| {
+            held_back_ui(
+                ui,
+                Feedback::Summary,
+                7,
+                5,
+                &[results.clone(), results[..2].to_vec()].concat(),
+                true,
+            )
+        });
+        assert!(t.iter().any(|s| s == "TAKES 6–7") && t.iter().any(|s| s == "1 of 2 in tune"), "{t:?}");
     }
 
     #[test]
