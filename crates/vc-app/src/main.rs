@@ -2,6 +2,7 @@
 
 mod app;
 mod drill;
+mod ear;
 mod engine;
 mod face_meters;
 mod face_setup;

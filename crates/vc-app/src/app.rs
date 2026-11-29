@@ -77,6 +77,8 @@ pub struct VocalCoachApp {
     face_history: VecDeque<record::FaceFrame>,
     /// The plan in `plan/current.json`.
     today: TodayPlan,
+    /// The ear check (pitch discrimination), when open.
+    ear: crate::ear::EarCheck,
     /// Session log; declared after `engine` so the engine (and its audio feed) stops first.
     log: Option<SessionLogger>,
 }
@@ -148,6 +150,7 @@ impl VocalCoachApp {
             saved_neutral_checked: false,
             face_history: VecDeque::new(),
             today: TodayPlan::new(),
+            ear: crate::ear::EarCheck::default(),
             log,
         }
     }
@@ -319,6 +322,10 @@ impl VocalCoachApp {
             }
         }
         let Some(log) = &mut self.log else { return };
+        if let Some(f) = self.ear.take_finished() {
+            log.takes += 1;
+            log.writer.take(crate::ear::take_record(log.takes, &log.session_id, &f));
+        }
         if let Some(rx) = &log.model_save
             && let Ok(r) = rx.try_recv()
         {
@@ -500,6 +507,9 @@ impl VocalCoachApp {
                     if ui.add_enabled(enabled, theme::primary_button(label)).clicked() {
                         self.drill.open(id);
                     }
+                }
+                if ui.add_enabled(enabled, theme::primary_button("Ear check")).clicked() {
+                    self.ear.open();
                 }
             });
             if self.sung_s > 0.0 {
@@ -686,6 +696,11 @@ impl eframe::App for VocalCoachApp {
                     self.drill.panel(ui, clock, &mut self.engine);
                     ui.add_space(12.0);
                     self.input_card(ui);
+                } else if self.ear.is_open() && self.phase == Phase::Listening {
+                    let range = vc_drills::def::find("pitch-match").map_or((45.0, 57.0), |d| {
+                        (f64::from(d.defaults.low.midi()), f64::from(d.defaults.high.midi()))
+                    });
+                    self.ear.panel(ui, clock, &mut self.engine, range);
                 } else {
                     // Scrolls when the cards are taller than the window, so the camera card is
                     // never cut off.
