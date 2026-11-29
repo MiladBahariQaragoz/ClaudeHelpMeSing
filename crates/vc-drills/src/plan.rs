@@ -1,0 +1,540 @@
+//! Practice plans (P1-27, plan section 5.5): `plan/current.json` in the data folder, written by a
+//! coach (an agent with the coaching skill, or a person) and run by the app as "Today's plan".
+//!
+//! The format is described for writers by `skill/vocal-coach/references/plan.schema.json`. This
+//! module is the check the app and `vcoach plan validate` use: it reports every problem at once,
+//! each with the path of the value (`blocks[1].params.low`), and also checks what a schema cannot
+//! (known cue ids, a range that fits the drill).
+
+use crate::catalog::{Catalog, CueType};
+use crate::def::{self, DrillDef, DrillKind, Feedback, Params};
+use serde_json::{Map, Value};
+use std::fmt;
+use vc_core::Note;
+
+pub const PLAN_SCHEMA_VERSION: u64 = 1;
+
+/// Where the plan lives, in the data folder.
+pub const CURRENT: &str = "plan/current.json";
+/// Earlier plans, as `<plan_id>.json`, in the data folder.
+pub const HISTORY: &str = "plan/history";
+
+/// Limits (also in the schema).
+pub const MAX_BLOCKS: usize = 12;
+pub const MAX_REPS: u64 = 50;
+/// Notes a plan may use (the app's range pickers): C2 to C6.
+pub const LOWEST: i32 = 36;
+pub const HIGHEST: i32 = 84;
+
+/// A checked plan.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    pub plan_id: String,
+    pub written_by: String,
+    pub written_at: String,
+    /// The one thing the plan works on.
+    pub focus: String,
+    pub rationale: Option<String>,
+    pub blocks: Vec<Block>,
+    pub safety_note: Option<String>,
+}
+
+/// One drill run of a plan, with everything resolved against the drill's defaults.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    pub drill_id: String,
+    pub params: Params,
+    /// The cue tried in every take of the block; `None` uses the app's after-take tips.
+    pub cue: Option<PlanCue>,
+    /// Why this block (shown to the singer).
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanCue {
+    pub kind: CueType,
+    /// A catalog cue (`data/cues/*.toml`), if the plan named one.
+    pub id: Option<String>,
+    pub text: String,
+}
+
+/// One problem with a plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanError {
+    /// Where: `blocks[0].cue.type`, or empty for the whole file.
+    pub path: String,
+    pub message: String,
+}
+
+impl fmt::Display for PlanError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.path.is_empty() {
+            write!(f, "{}", self.message)
+        } else {
+            write!(f, "{}: {}", self.path, self.message)
+        }
+    }
+}
+
+pub const TOP_KEYS: [&str; 8] =
+    ["schema_version", "plan_id", "written_by", "written_at", "focus", "rationale", "blocks", "safety_note"];
+pub const BLOCK_KEYS: [&str; 6] = ["drill_id", "reps", "params", "cue", "feedback_level", "note"];
+pub const PARAM_KEYS: [&str; 4] = ["low", "high", "tolerance_cents", "summary_every"];
+pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
+/// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
+pub const PLAN_CUE_TYPES: [CueType; 5] =
+    [CueType::Literal, CueType::External, CueType::Imagery, CueType::Analogy, CueType::SelfModel];
+pub const FEEDBACK_LEVELS: [Feedback; 4] =
+    [Feedback::Live, Feedback::AfterTake, Feedback::Summary, Feedback::None];
+
+struct Check {
+    errors: Vec<PlanError>,
+}
+
+impl Check {
+    fn err(&mut self, path: &str, message: impl Into<String>) {
+        self.errors.push(PlanError { path: path.to_string(), message: message.into() });
+    }
+
+    fn keys(&mut self, path: &str, obj: &Map<String, Value>, allowed: &[&str]) {
+        for k in obj.keys().filter(|k| !allowed.contains(&k.as_str())) {
+            let at = if path.is_empty() { k.clone() } else { format!("{path}.{k}") };
+            self.err(&at, format!("unknown key (allowed: {})", allowed.join(", ")));
+        }
+    }
+
+    /// A required, non-empty string of at most `max` characters.
+    fn text(&mut self, path: &str, v: Option<&Value>, max: usize) -> Option<String> {
+        match v {
+            None | Some(Value::Null) => {
+                self.err(path, "required");
+                None
+            }
+            Some(v) => self.opt_text(path, Some(v), max),
+        }
+    }
+
+    /// A string of 1 to `max` characters, or null / missing.
+    fn opt_text(&mut self, path: &str, v: Option<&Value>, max: usize) -> Option<String> {
+        match v {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if s.trim().is_empty() => {
+                self.err(path, "must not be empty");
+                None
+            }
+            Some(Value::String(s)) if s.chars().count() > max => {
+                self.err(path, format!("too long ({} characters, at most {max})", s.chars().count()));
+                None
+            }
+            Some(Value::String(s)) => Some(s.trim().to_string()),
+            Some(other) => {
+                self.err(path, format!("must be a string, not {}", kind(other)));
+                None
+            }
+        }
+    }
+
+    /// An integer in `range`, or missing.
+    fn int(&mut self, path: &str, v: Option<&Value>, range: std::ops::RangeInclusive<u64>) -> Option<u64> {
+        let v = v?;
+        match v.as_u64() {
+            Some(n) if range.contains(&n) => Some(n),
+            _ => {
+                self.err(path, format!("must be a whole number from {} to {}", range.start(), range.end()));
+                None
+            }
+        }
+    }
+
+    fn note(&mut self, path: &str, v: Option<&Value>) -> Option<Note> {
+        let v = v?;
+        let parsed = v.as_str().and_then(|s| s.parse::<Note>().ok());
+        match parsed {
+            Some(n) if (LOWEST..=HIGHEST).contains(&n.midi()) => Some(n),
+            Some(n) => {
+                self.err(path, format!("{n} is outside the notes the app offers (C2 to C6)"));
+                None
+            }
+            None => {
+                self.err(path, format!("{v} is not a note name like \"A3\" or \"F#4\""));
+                None
+            }
+        }
+    }
+}
+
+fn kind(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Bool(_) => "true/false",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "a list",
+        Value::Object(_) => "an object",
+    }
+}
+
+/// Checks a plan file against the built-in drills and cues.
+pub fn parse(text: &str) -> Result<Plan, Vec<PlanError>> {
+    parse_with(text, &def::builtin(), &Catalog::builtin())
+}
+
+pub fn parse_with(text: &str, drills: &[DrillDef], catalog: &Catalog) -> Result<Plan, Vec<PlanError>> {
+    let v: Value = serde_json::from_str(text).map_err(|e| {
+        vec![PlanError {
+            path: String::new(),
+            message: format!("not valid JSON (line {}, column {}): {e}", e.line(), e.column()),
+        }]
+    })?;
+    let Value::Object(top) = &v else {
+        return Err(vec![PlanError {
+            path: String::new(),
+            message: "the plan must be a JSON object".into(),
+        }]);
+    };
+    let mut c = Check { errors: Vec::new() };
+    c.keys("", top, &TOP_KEYS);
+    match top.get("schema_version") {
+        Some(n) if n.as_u64() == Some(PLAN_SCHEMA_VERSION) => {}
+        None => c.err("schema_version", "required (1)"),
+        Some(other) => c.err("schema_version", format!("{other} is not supported; this app reads version 1")),
+    }
+    let plan_id = c.text("plan_id", top.get("plan_id"), 64);
+    if let Some(id) = &plan_id
+        && !id.chars().all(|ch| ch.is_ascii_alphanumeric() || "._-".contains(ch))
+    {
+        c.err("plan_id", "use only letters, digits, '.', '_' and '-' (it becomes a file name)");
+    }
+    let written_by = c.text("written_by", top.get("written_by"), 100);
+    let written_at = c.text("written_at", top.get("written_at"), 40);
+    if let Some(t) = &written_at
+        && t.parse::<jiff::Timestamp>().is_err()
+    {
+        c.err("written_at", format!("{t:?} is not an RFC 3339 time like \"2026-12-02T21:00:00+01:00\""));
+    }
+    let focus = c.text("focus", top.get("focus"), 200);
+    let rationale = c.opt_text("rationale", top.get("rationale"), 1000);
+    let safety_note = c.opt_text("safety_note", top.get("safety_note"), 1000);
+    let mut blocks = Vec::new();
+    match top.get("blocks") {
+        None => c.err("blocks", "required: a list of 1 to 12 drill blocks"),
+        Some(Value::Array(list)) if list.is_empty() || list.len() > MAX_BLOCKS => {
+            c.err("blocks", format!("needs 1 to {MAX_BLOCKS} blocks, has {}", list.len()))
+        }
+        Some(Value::Array(list)) => {
+            for (i, b) in list.iter().enumerate() {
+                if let Some(b) = block(&mut c, &format!("blocks[{i}]"), b, drills, catalog) {
+                    blocks.push(b);
+                }
+            }
+        }
+        Some(other) => c.err("blocks", format!("must be a list, not {}", kind(other))),
+    }
+    if !c.errors.is_empty() {
+        return Err(c.errors);
+    }
+    Ok(Plan {
+        plan_id: plan_id.unwrap_or_default(),
+        written_by: written_by.unwrap_or_default(),
+        written_at: written_at.unwrap_or_default(),
+        focus: focus.unwrap_or_default(),
+        rationale,
+        blocks,
+        safety_note,
+    })
+}
+
+fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Catalog) -> Option<Block> {
+    let Value::Object(b) = v else {
+        c.err(path, format!("must be an object, not {}", kind(v)));
+        return None;
+    };
+    let before = c.errors.len();
+    c.keys(path, b, &BLOCK_KEYS);
+    let at = |k: &str| format!("{path}.{k}");
+    let ids: Vec<&str> = drills.iter().map(|d| d.id.as_str()).collect();
+    let def = match b.get("drill_id") {
+        None => {
+            c.err(&at("drill_id"), format!("required (one of: {})", ids.join(", ")));
+            None
+        }
+        Some(Value::String(id)) => {
+            let d = drills.iter().find(|d| &d.id == id);
+            if d.is_none() {
+                c.err(&at("drill_id"), format!("unknown drill {id:?} (known: {})", ids.join(", ")));
+            }
+            d
+        }
+        Some(other) => {
+            c.err(&at("drill_id"), format!("must be a string, not {}", kind(other)));
+            None
+        }
+    };
+    let mut params = def.map(|d| d.defaults);
+    if let Some(n) = c.int(&at("reps"), b.get("reps"), 1..=MAX_REPS)
+        && let Some(p) = &mut params
+    {
+        p.reps = n as u32;
+    }
+    match b.get("feedback_level") {
+        None | Some(Value::Null) => {}
+        Some(v) => match FEEDBACK_LEVELS.iter().find(|f| v.as_str() == Some(f.as_str())) {
+            Some(&f) => {
+                if let Some(p) = &mut params {
+                    p.feedback = f;
+                }
+            }
+            None => c.err(
+                &at("feedback_level"),
+                format!(
+                    "{v} is not a feedback level (one of: {})",
+                    FEEDBACK_LEVELS.map(|f| f.as_str()).join(", ")
+                ),
+            ),
+        },
+    }
+    match b.get("params") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(p)) => {
+            let pp = at("params");
+            c.keys(&pp, p, &PARAM_KEYS);
+            let low = c.note(&format!("{pp}.low"), p.get("low"));
+            let high = c.note(&format!("{pp}.high"), p.get("high"));
+            let tol = match p.get("tolerance_cents") {
+                None => None,
+                Some(Value::Null) => Some(None),
+                Some(v) => match v.as_f64() {
+                    Some(x) if (5.0..=100.0).contains(&x) => Some(Some(x as f32)),
+                    _ => {
+                        c.err(&format!("{pp}.tolerance_cents"), "must be a number from 5 to 100, or null");
+                        None
+                    }
+                },
+            };
+            let every = c.int(&format!("{pp}.summary_every"), p.get("summary_every"), 2..=20);
+            if let Some(params) = &mut params {
+                params.low = low.unwrap_or(params.low);
+                params.high = high.unwrap_or(params.high);
+                if let Some(t) = tol {
+                    params.tolerance_cents = t;
+                }
+                if let Some(e) = every {
+                    params.summary_every = e as u32;
+                }
+            }
+        }
+        Some(other) => c.err(&at("params"), format!("must be an object, not {}", kind(other))),
+    }
+    if let (Some(d), Some(p)) = (def, &params) {
+        if p.low > p.high {
+            c.err(&at("params"), format!("low ({}) is above high ({})", p.low, p.high));
+        } else if d.kind == DrillKind::Siren && p.high.midi() - p.low.midi() < 5 {
+            c.err(&at("params"), "a siren needs at least 5 semitones between low and high");
+        }
+    }
+    let cue = match b.get("cue") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(q)) => plan_cue(c, &at("cue"), q, def, catalog),
+        Some(other) => {
+            c.err(&at("cue"), format!("must be an object or null, not {}", kind(other)));
+            None
+        }
+    };
+    let note = c.opt_text(&at("note"), b.get("note"), 300);
+    if c.errors.len() > before {
+        return None;
+    }
+    Some(Block { drill_id: def?.id.clone(), params: params?, cue, note })
+}
+
+fn plan_cue(
+    c: &mut Check,
+    path: &str,
+    q: &Map<String, Value>,
+    def: Option<&DrillDef>,
+    catalog: &Catalog,
+) -> Option<PlanCue> {
+    c.keys(path, q, &CUE_KEYS);
+    let names = PLAN_CUE_TYPES.map(|t| t.as_str()).join(", ");
+    let kind = match q.get("type") {
+        None => {
+            c.err(&format!("{path}.type"), format!("required (one of: {names})"));
+            None
+        }
+        Some(v) if v.as_str() == Some("result") => {
+            c.err(
+                &format!("{path}.type"),
+                "\"result\" tips are the app's own: leave the cue out to use them",
+            );
+            None
+        }
+        Some(v) => {
+            let t = PLAN_CUE_TYPES.into_iter().find(|t| v.as_str() == Some(t.as_str()));
+            if t.is_none() {
+                c.err(&format!("{path}.type"), format!("{v} is not a cue type (one of: {names})"));
+            }
+            t
+        }
+    };
+    let id = c.opt_text(&format!("{path}.id"), q.get("id"), 100);
+    let text = c.opt_text(&format!("{path}.text"), q.get("text"), 300);
+    let (kind, def) = (kind?, def?);
+    if kind == CueType::SelfModel && def.kind != DrillKind::PitchMatch {
+        c.err(&format!("{path}.type"), "self-model cues are for pitch-match blocks only");
+        return None;
+    }
+    if let Some(id) = &id {
+        let Some(found) = catalog.get(id) else {
+            c.err(&format!("{path}.id"), format!("no catalog cue {id:?} (see references/cues.md)"));
+            return None;
+        };
+        if !found.drills.contains(&def.id) || found.kind != kind {
+            c.err(
+                &format!("{path}.id"),
+                format!("cue {id:?} is a {} cue for {}", found.kind.as_str(), found.drills.join(", ")),
+            );
+            return None;
+        }
+        return Some(PlanCue {
+            kind,
+            id: Some(id.clone()),
+            text: text.unwrap_or_else(|| found.text.clone()),
+        });
+    }
+    match (kind, text) {
+        (_, Some(text)) => Some(PlanCue { kind, id: None, text }),
+        (CueType::SelfModel, None) => {
+            Some(PlanCue { kind, id: None, text: "Match your own model take.".into() })
+        }
+        (_, None) => {
+            c.err(&format!("{path}.text"), "required unless the cue names a catalog id");
+            None
+        }
+    }
+}
+
+impl Block {
+    /// One line for lists: drill, takes, range, feedback, cue.
+    pub fn describe(&self) -> String {
+        let name = def::find(&self.drill_id).map_or(self.drill_id.clone(), |d| d.name);
+        let p = &self.params;
+        let mut s =
+            format!("{name}: {} takes, {}–{}, feedback {}", p.reps, p.low, p.high, p.feedback.as_str());
+        if let Some(t) = p.tolerance_cents {
+            s.push_str(&format!(", ±{t:.0} cents"));
+        }
+        if let Some(c) = &self.cue {
+            s.push_str(&format!("; cue ({}): {}", c.kind.as_str(), c.text));
+        }
+        s
+    }
+}
+
+impl Plan {
+    /// Rough length, minutes: each take's listen, gap and sing time plus a few seconds to read
+    /// the result.
+    pub fn minutes(&self) -> f64 {
+        self.blocks
+            .iter()
+            .filter_map(|b| {
+                let t = def::find(&b.drill_id)?.timing;
+                Some(f64::from(t.listen_s + t.gap_s + t.sing_s + 3.0) * f64::from(b.params.reps))
+            })
+            .sum::<f64>()
+            / 60.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) const EXAMPLE: &str = r#"{
+      "schema_version": 1,
+      "plan_id": "plan-2026-12-03",
+      "written_by": "coach-skill",
+      "written_at": "2026-12-02T21:00:00+01:00",
+      "focus": "Open the mouth more on rising notes",
+      "rationale": "Mouth opening stays flat above A3 while pitch rises (last 3 sessions).",
+      "blocks": [
+        {"drill_id": "siren", "reps": 3, "params": {"low": "A2", "high": "E4"},
+         "cue": {"type": "imagery", "text": "Let the jaw fall like a yawn as you go up"},
+         "feedback_level": "live"},
+        {"drill_id": "pitch-match", "reps": 10, "params": {"low": "C3", "high": "G4", "tolerance_cents": 30},
+         "cue": {"type": "external", "id": "pitch-external-far-wall"},
+         "feedback_level": "after-take"},
+        {"drill_id": "five-note-scale"}
+      ],
+      "safety_note": null
+    }"#;
+
+    #[test]
+    fn the_example_plan_is_resolved_against_the_drills() {
+        let p = parse(EXAMPLE).unwrap();
+        assert_eq!(p.blocks.len(), 3);
+        let s = &p.blocks[0];
+        assert_eq!(
+            (s.params.reps, s.params.low.to_string(), s.params.high.to_string()),
+            (3, "A2".into(), "E4".into())
+        );
+        let m = &p.blocks[1];
+        assert_eq!((m.params.feedback, m.params.tolerance_cents), (Feedback::AfterTake, Some(30.0)));
+        let cue = m.cue.as_ref().unwrap();
+        assert!(cue.text.contains("far wall"), "the catalog text fills in: {cue:?}");
+        // No overrides: the drill's defaults.
+        assert_eq!(p.blocks[2].params, def::find("five-note-scale").unwrap().defaults);
+        assert!(p.minutes() > 3.0 && p.minutes() < 4.0, "{}", p.minutes());
+    }
+
+    fn errors(text: &str) -> Vec<String> {
+        parse(text).unwrap_err().iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn every_problem_is_reported_with_its_place() {
+        let bad = EXAMPLE
+            .replace("\"siren\", \"reps\": 3", "\"yodel\", \"reps\": 0")
+            .replace("\"high\": \"G4\"", "\"high\": \"H4\"")
+            .replace("\"after-take\"", "\"blind\"")
+            .replace("\"id\": \"pitch-external-far-wall\"", "\"id\": \"siren-imagery-slide\"")
+            .replace("\"safety_note\": null", "\"safety_note\": null, \"mood\": \"good\"");
+        let e = errors(&bad);
+        for want in [
+            "mood: unknown key",
+            "blocks[0].drill_id: unknown drill \"yodel\"",
+            "blocks[0].reps: must be a whole number from 1 to 50",
+            "blocks[1].params.high: \"H4\" is not a note name",
+            "blocks[1].feedback_level: \"blind\" is not a feedback level",
+        ] {
+            assert!(e.iter().any(|x| x.starts_with(want)), "missing {want:?} in {e:#?}");
+        }
+        // The cue check needs a valid block; fix the others and it shows.
+        let e = errors(
+            &EXAMPLE.replace("\"id\": \"pitch-external-far-wall\"", "\"id\": \"siren-imagery-slide\""),
+        );
+        assert!(
+            e[0].starts_with("blocks[1].cue.id: cue \"siren-imagery-slide\" is a imagery cue for siren"),
+            "{e:?}"
+        );
+    }
+
+    #[test]
+    fn ranges_cues_and_versions_are_checked() {
+        let e = errors(
+            &EXAMPLE.replace("\"low\": \"A2\", \"high\": \"E4\"", "\"low\": \"A3\", \"high\": \"C4\""),
+        );
+        assert_eq!(e, ["blocks[0].params: a siren needs at least 5 semitones between low and high"]);
+        let e = errors(&EXAMPLE.replace("\"high\": \"G4\"", "\"high\": \"G1\""));
+        assert_eq!(e, ["blocks[1].params.high: G1 is outside the notes the app offers (C2 to C6)"]);
+        let e = errors(&EXAMPLE.replace("\"type\": \"imagery\"", "\"type\": \"result\""));
+        assert!(e[0].contains("app's own"), "{e:?}");
+        let e = errors(&EXAMPLE.replace("\"type\": \"imagery\"", "\"type\": \"self-model\""));
+        assert_eq!(e, ["blocks[0].cue.type: self-model cues are for pitch-match blocks only"]);
+        let e = errors(&EXAMPLE.replace("\"schema_version\": 1", "\"schema_version\": 2"));
+        assert!(e[0].starts_with("schema_version: 2 is not supported"), "{e:?}");
+        let e = errors(&EXAMPLE.replace("plan-2026-12-03", "../evil"));
+        assert!(e[0].starts_with("plan_id: use only letters"), "{e:?}");
+        assert!(errors("[1, 2")[0].starts_with("not valid JSON (line 1"));
+        assert_eq!(errors("{}").len(), 6, "{:?}", errors("{}"));
+    }
+}

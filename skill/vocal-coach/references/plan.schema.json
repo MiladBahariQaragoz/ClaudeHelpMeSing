@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MiladBahariQaragoz/ClaudeHelpMeSing/skill/vocal-coach/references/plan.schema.json",
+  "title": "Vocal Coach practice plan",
+  "description": "plan/current.json in the Vocal Coach data folder (~/.local/share/vocal-coach/). The app runs the blocks in order as \"Today's plan\". Check a plan with `vcoach plan validate <file>`, which also checks what this schema cannot (catalog cue ids, ranges that fit the drill), and install it with `vcoach plan install <file>`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "plan_id", "written_by", "written_at", "focus", "blocks"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "plan_id": {
+      "description": "Unique id; becomes a file name in plan/history/ and is logged as plan_id in every session that runs the plan.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+    },
+    "written_by": { "description": "Who wrote it, e.g. \"coach-skill\".", "$ref": "#/$defs/text100" },
+    "written_at": {
+      "description": "RFC 3339 time with offset, e.g. \"2026-12-02T21:00:00+01:00\".",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "maxLength": 40
+    },
+    "focus": { "description": "The one thing the plan works on, in plain words; shown at the top of Today's plan.", "$ref": "#/$defs/text200" },
+    "rationale": { "description": "Why this focus, with the evidence (shown under the focus).", "$ref": "#/$defs/optionalText1000" },
+    "safety_note": { "description": "A rest or care reminder shown before the plan starts, or null.", "$ref": "#/$defs/optionalText1000" },
+    "blocks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": { "$ref": "#/$defs/block" }
+    }
+  },
+  "$defs": {
+    "block": {
+      "description": "One drill run. Anything left out uses the drill's defaults (see references/drills.md).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["drill_id"],
+      "properties": {
+        "drill_id": { "enum": ["pitch-match", "siren", "five-note-scale"] },
+        "reps": { "description": "Takes in the block.", "type": "integer", "minimum": 1, "maximum": 50 },
+        "params": { "$ref": "#/$defs/params" },
+        "cue": {
+          "description": "The cue the singer tries in every take of the block. Leave it out (or null) for the app's own after-take tips.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/cue" }]
+        },
+        "feedback_level": {
+          "description": "live: pitch line while singing and a result after each take; after-take: no line, result after each take; summary: no line, a summary every summary_every takes; none: nothing until the end of the block.",
+          "enum": ["live", "after-take", "summary", "none"]
+        },
+        "note": { "description": "Why this block, shown to the singer.", "$ref": "#/$defs/optionalText300" }
+      }
+    },
+    "params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "low": { "$ref": "#/$defs/note" },
+        "high": { "$ref": "#/$defs/note" },
+        "tolerance_cents": {
+          "description": "Fixed tolerance in cents; null or left out uses the staged ladder (50, 30, 20, 15).",
+          "oneOf": [{ "type": "null" }, { "type": "number", "minimum": 5, "maximum": 100 }]
+        },
+        "summary_every": { "description": "Takes per summary with feedback_level summary.", "type": "integer", "minimum": 2, "maximum": 20 }
+      }
+    },
+    "cue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "description": "self-model: pitch-match only; the takes play the singer's own saved model takes as targets.",
+          "enum": ["literal", "external", "imagery", "analogy", "self-model"]
+        },
+        "id": {
+          "description": "A catalog cue id for this drill and type (references/cues.md); its text is used when text is left out.",
+          "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^[a-z0-9-]{1,100}$" }]
+        },
+        "text": { "description": "Required unless id is given (or the type is self-model).", "$ref": "#/$defs/text300" }
+      }
+    },
+    "note": {
+      "description": "Note name from C2 to C6, sharps (#) or flats (b), e.g. \"A2\", \"F#3\", \"Bb3\".",
+      "type": "string",
+      "pattern": "^[A-Ga-g][#b]?[2-6]$"
+    },
+    "text100": { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "\\S" },
+    "text200": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "\\S" },
+    "text300": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" },
+    "optionalText300": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/text300" }] },
+    "optionalText1000": { "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1, "maxLength": 1000, "pattern": "\\S" }] }
+  }
+}

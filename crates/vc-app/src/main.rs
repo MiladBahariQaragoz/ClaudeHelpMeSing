@@ -9,6 +9,7 @@ mod lane;
 mod record;
 mod settings;
 mod theme;
+mod today;
 
 fn main() -> eframe::Result {
     // `--mic <text>` picks a microphone by name; otherwise the built-in mic is used.

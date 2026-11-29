@@ -183,7 +183,7 @@ from them (`vcoach reindex`, phase 2).
     {"drill_id": "siren", "reps": 3, "params": {"low": "A2", "high": "E4"},
      "cue": {"type": "imagery", "text": "Let the jaw fall like a yawn as you go up"},
      "feedback_level": "live"},
-    {"drill_id": "pitch-match", "reps": 10, "params": {"range": ["C3", "G4"], "tolerance_cents": 30},
+    {"drill_id": "pitch-match", "reps": 10, "params": {"low": "C3", "high": "G4", "tolerance_cents": 30},
      "cue": {"type": "external", "text": "Send each note to the far wall"},
      "feedback_level": "after-take"}
   ],
@@ -259,7 +259,7 @@ check. Spikes S1–S5 come first and may change the tasks below.
 | Task | Work | Done when |
 |---|---|---|
 | P1-26 | `vcoach digest --since 7d [--json]` and `vcoach session show <id>` | Snapshot tests of digest text for fixture sessions; under 1,500 tokens for a typical session |  *Built:* `vc-log::digest` reads the session files (not `coach.db`): notes first (fewer than five sessions → trends not reliable; unclosed session; Bluetooth mic; noisy room; raw face values; voice-use spike; unreadable folders), the latest session per drill, one value per session per drill, cue types in effect with hit rate and "it clicked" ratings, the best-rated cue, voiced minutes per day; `--json` gives the same as data (`digest_version` 1, documented in `docs/schema/v1.md`); `--since` takes `7d`/`2w`/`36h` or a date. `session show` accepts an id, folder or unique prefix. Snapshot tests on a fixture week (6 sessions, 126 takes): about 600 tokens
-| P1-27 | Plan schema (`plan.schema.json`), `vcoach plan validate`, app "Today's plan" view that runs the plan's blocks in order | Invalid plans rejected with clear errors; a valid plan runs end to end |
+| P1-27 | Plan schema (`plan.schema.json`), `vcoach plan validate`, app "Today's plan" view that runs the plan's blocks in order | Invalid plans rejected with clear errors; a valid plan runs end to end | *Built:* `skill/vocal-coach/references/plan.schema.json` for plan writers; `vc-drills::plan` (not `vc-log`: it needs the drill and cue catalogs) checks a plan and reports every problem with its path (`blocks[1].params.low: "H4" is not a note name …`), including what the schema cannot (catalog cue ids for the block's drill and type, low ≤ high, siren span, C2–C6); a test runs the schema (via `jsonschema`) and the check side by side so they agree. `vcoach plan validate [file]`, `plan install <file>` (old plan → `plan/history/<id>.json`), `plan show`. The home screen shows a TODAY'S PLAN card (focus, rationale, safety note, blocks with their cues, Start / Continue plan; a broken file lists its problems), re-read every 3 s; blocks run without the setup card, with the block's cue fixed for every take, and the summary card offers the next block. Logged: session `plan_id`, take `plan_block`. Block params are `low`, `high`, `tolerance_cents`, `summary_every`, plus `reps` and `feedback_level` (the 5.5 example's `range` became `low`/`high`). Test: a valid three-block plan runs every take of every block with a synthetic singer
 | P1-28 | Skill v0 (section 7) | Dry run: an agent with only the skill and the CLI produces a valid plan from fixture data |
 | P1-29 | End-to-end session test (section 1 checklist) on my laptop; fix what breaks | All seven success steps pass in one real session |
 

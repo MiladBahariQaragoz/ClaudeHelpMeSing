@@ -12,6 +12,7 @@ use crate::lane::{PitchLane, SPAN_S};
 use crate::record;
 use crate::settings::Settings;
 use crate::theme;
+use crate::today::{TodayAction, TodayPlan};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -72,6 +73,8 @@ pub struct VocalCoachApp {
     face_setup: FaceSetup,
     /// Tracked camera frames of the last minute, for the take logs.
     face_history: VecDeque<record::FaceFrame>,
+    /// The plan in `plan/current.json`.
+    today: TodayPlan,
     /// Session log; declared after `engine` so the engine (and its audio feed) stops first.
     log: Option<SessionLogger>,
 }
@@ -135,6 +138,7 @@ impl VocalCoachApp {
             camera_t: None,
             face_setup: FaceSetup::default(),
             face_history: VecDeque::new(),
+            today: TodayPlan::new(),
             log,
         }
     }
@@ -307,6 +311,7 @@ impl VocalCoachApp {
                     log.model_save = Some(log.writer.save_model(model, window));
                 }
                 DrillOutput::SaveModel(_) => {}
+                DrillOutput::PlanStarted(id) => log.writer.update(move |s| s.plan_id = Some(id)),
             }
         }
     }
@@ -626,6 +631,16 @@ impl eframe::App for VocalCoachApp {
                     ui.add_space(12.0);
                     self.input_card(ui);
                     ui.add_space(12.0);
+                    self.today.refresh();
+                    let enabled = self.phase == Phase::Listening && self.clock_live;
+                    if let Some(TodayAction::Start(plan, from)) =
+                        self.today.card(ui, self.drill.plan_run(), enabled)
+                    {
+                        self.drill.start_plan(plan, from, clock, &mut self.engine);
+                    }
+                    if self.today.loaded != crate::today::Loaded::None {
+                        ui.add_space(12.0);
+                    }
                     self.practice_card(ui);
                     if matches!(self.vision.camera_status(), CameraStatus::Running { .. }) {
                         ui.add_space(12.0);
