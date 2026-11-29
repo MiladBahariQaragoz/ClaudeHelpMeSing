@@ -23,6 +23,10 @@ pub struct Settings {
     /// Ask "How did it feel?" (effort, ease, tip helped) on every result card. Off by default.
     #[serde(default)]
     pub rate_takes: bool,
+    /// Singing style (an id from `data/styles.toml`: classical, musical-theatre, pop, rock, rnb).
+    /// Unset or unknown: pop. Logged with each session; the coach judges problems by it.
+    #[serde(default)]
+    pub style: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -51,6 +55,7 @@ impl Default for Settings {
             pitch_match: None,
             backlight_ok: false,
             rate_takes: false,
+            style: None,
         }
     }
 }
