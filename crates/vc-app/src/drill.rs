@@ -167,6 +167,8 @@ pub struct DrillView {
     use_models: bool,
     /// Outcome of the last "save as model" (text, success), shown on the result card.
     model_status: Option<(String, bool)>,
+    /// Why the drill did not start (the drone through the speakers), shown on the setup card.
+    blocked: Option<String>,
     /// Take index whose note was saved, so it is offered once.
     saved_take: Option<u32>,
     catalog: Catalog,
@@ -210,6 +212,7 @@ impl DrillView {
             rate_takes,
             use_models: false,
             model_status: None,
+            blocked: None,
             saved_take: None,
             catalog: Catalog::builtin(),
             cue_type: CueType::Result,
@@ -363,6 +366,21 @@ impl DrillView {
         engine: &mut Engine,
     ) {
         let (plan_block, probe) = plan_block.map_or((None, None), |(b, p)| (Some(b), p));
+        self.blocked = None;
+        if self.def.kind == DrillKind::Drone
+            && let Ok(player) = engine.player()
+        {
+            let out = player.output();
+            let port = vc_audio::active_port(&out.node_name);
+            if vc_audio::plays_on_speakers(out, port.as_deref()) == Some(true) {
+                self.blocked = Some(format!(
+                    "The drone needs headphones: through {} the mic hears it as loud as your voice. Plug in headphones (or pick them with --out) and start again.",
+                    out.description
+                ));
+                self.state = State::Setup;
+                return;
+            }
+        }
         let seed = (now * 1000.0) as u64 ^ 0x9E37_79B9_7F4A_7C15;
         let mut drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed);
         if use_models && self.def.kind == DrillKind::PitchMatch && !self.models.is_empty() {
@@ -500,6 +518,7 @@ impl DrillView {
                         .or_insert_with(|| siren_tone(hz(low), hz(top), t.dur_s, sr, speaker).into())
                         .clone(),
                     Shape::Model(i) => self.model_sound(i as usize, t.dur_s, sr),
+                    Shape::Drone(m) => vc_synth::drone(hz(m), t.dur_s, sr, speaker).into(),
                 };
                 ((t.start_s * sr as f32).round() as usize, sound)
             })
@@ -613,6 +632,10 @@ impl DrillView {
         let mut action = None;
         caption(ui, &self.def.name.to_uppercase());
         ui.label(egui::RichText::new(&self.def.summary).font(theme::font(16.0)).color(theme::TEXT));
+        if let Some(why) = &self.blocked {
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new(why).font(theme::font(15.0)).color(theme::OFF.0));
+        }
         ui.add_space(16.0);
         caption(ui, "RANGE");
         ui.horizontal(|ui| {
@@ -839,6 +862,16 @@ impl DrillView {
                     (Stage::Listen, DrillKind::MelodyEcho, _) => {
                         ("Listen".into(), "Hear the tune. Don't sing yet.".into())
                     }
+                    (Stage::Listen, DrillKind::Drone, _) => {
+                        ("Listen".into(), "Hear the drone, then the notes over it. Don't sing yet.".into())
+                    }
+                    (Stage::Gap, DrillKind::Drone, _) => (
+                        "Get ready".into(),
+                        "Stay quiet for a moment: the mic is checking it can't hear the drone.".into(),
+                    ),
+                    (_, DrillKind::Drone, t @ Task::Drone { .. }) => {
+                        (t.label(), "Sing the notes against the drone and let each one settle.".into())
+                    }
                     (_, DrillKind::IntervalSing, t @ Task::Melody { .. }) => {
                         (t.label(), "Sing the note you heard, then the interval from it.".into())
                     }
@@ -955,6 +988,7 @@ impl DrillView {
             DrillKind::IntervalEcho | DrillKind::IntervalSing | DrillKind::MelodyEcho => {
                 "with every step right"
             }
+            DrillKind::Drone => "in tune against the drone",
         };
         ui.label(
             egui::RichText::new(format!("{hits} of {takes} {what}"))
@@ -1250,6 +1284,7 @@ fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: O
             });
         }
         Detail::Melody(m) => melody_result_ui(ui, res, m),
+        Detail::Drone(d) => drone_result_ui(ui, res, d),
         Detail::Siren(s) => {
             let (headline, colors) = match res.outcome {
                 Outcome::Hit => ("REACHED THE TOP", theme::GOOD),
@@ -1287,6 +1322,46 @@ fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: O
         };
         ui.label(egui::RichText::new(text).color(theme::INFO.0));
     }
+}
+
+/// Signed whole cents without a "−0".
+fn cents(c: f32) -> String {
+    format!("{:+.0}", c.round() + 0.0)
+}
+
+/// Result card of drone takes: each degree against the drone.
+fn drone_result_ui(ui: &mut egui::Ui, res: &TakeResult, d: &vc_drills::DroneScore) {
+    let n = d.melody.expected();
+    let hits = d.melody.scale.hits();
+    let (headline, colors) = match res.outcome {
+        _ if d.leak => ("MIC HEARD THE DRONE".to_string(), theme::OFF),
+        Outcome::Hit => ("LOCKED IN".to_string(), theme::GOOD),
+        Outcome::Silent => ("NOT HEARD".to_string(), theme::NEAR),
+        Outcome::NoSteadyNote => ("NO CLEAR NOTES".to_string(), theme::NEAR),
+        Outcome::Miss => (format!("{hits} OF {n} IN TUNE"), theme::NEAR),
+    };
+    theme::pill(ui, &headline, colors);
+    ui.add_space(6.0);
+    ui.label(egui::RichText::new(format!("{hits}/{n}")).font(theme::bold(40.0)).color(colors.0));
+    ui.label(egui::RichText::new(res.task.label()).font(theme::font(14.0)).color(theme::MUTED));
+    // Every degree: tempered error, and the pure interval's in brackets.
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(10.0, 4.0);
+        for (g, n) in d.degrees.iter().zip(&d.melody.scale.notes) {
+            let color = if n.hit { theme::GOOD.0 } else { theme::OFF.0 };
+            let (text, color) = match (g.et_cents, g.just_cents) {
+                (Some(e), Some(j)) => (format!("{}: {} ({})", g.degree, cents(e), cents(j)), color),
+                (Some(e), None) => (format!("{}: {}", g.degree, cents(e)), color),
+                _ => (format!("{}: –", g.degree), theme::MUTED),
+            };
+            ui.label(egui::RichText::new(text).font(theme::mono(13.0)).color(color));
+        }
+    });
+    ui.label(
+        egui::RichText::new("cents from the tempered note (from the pure interval)")
+            .font(theme::mono(12.0))
+            .color(theme::MUTED),
+    );
 }
 
 /// Result card of interval and melody takes: the steps first (their size does not depend on where
@@ -1616,6 +1691,37 @@ mod battery_tests {
             "{t:?}"
         );
         assert!(cue::after_take(&r).contains("too narrow"), "{}", cue::after_take(&r));
+    }
+
+    #[test]
+    fn drone_results_show_each_degree_and_a_leak() {
+        let sung = |m: f32, at: f64| vc_dsp::notes::SungNote {
+            voiced_start_s: at,
+            start_s: at,
+            end_s: at + 0.4,
+            midi: m,
+            steadiness_cents: 5.0,
+            drift_cents: 0.0,
+            onset_cents: None,
+        };
+        let notes = [48.0, 52.0, 55.0];
+        let task = Task::Drone { tonic: 48.0, notes: notes.to_vec(), note_s: 0.6 };
+        let d = vc_drills::score::score_drone(
+            48.0,
+            &notes,
+            &[sung(48.0, 0.0), sung(51.86, 0.6), sung(55.0, 1.2)],
+            &[],
+            20.0,
+        );
+        let r = res(task.clone(), Outcome::Hit, Detail::Drone(Box::new(d)));
+        let t = texts_of(|ui| result_ui(ui, &r, &cue::after_take(&r), None));
+        assert!(t.iter().any(|s| s == "LOCKED IN") && t.iter().any(|s| s == "3: -14 (+0)"), "{t:?}");
+        let gap: Vec<vc_dsp::notes::PitchPoint> =
+            (0..50).map(|i| vc_dsp::notes::PitchPoint { t: f64::from(i) * 0.01, midi: Some(48.0) }).collect();
+        let d = vc_drills::score::score_drone(48.0, &notes, &[sung(48.0, 0.0)], &gap, 20.0);
+        let r = res(task, Outcome::Miss, Detail::Drone(Box::new(d)));
+        let t = texts_of(|ui| result_ui(ui, &r, &cue::after_take(&r), None));
+        assert!(t.iter().any(|s| s == "MIC HEARD THE DRONE"), "{t:?}");
     }
 
     #[test]

@@ -38,7 +38,7 @@
       "additionalProperties": false,
       "required": ["drill_id"],
       "properties": {
-        "drill_id": { "enum": ["pitch-match", "siren", "five-note-scale", "sustain", "max-sustain", "s-z", "vowel-ladder", "messa-di-voce", "interval-echo", "interval-sing", "melody-echo"] },
+        "drill_id": { "enum": ["pitch-match", "siren", "five-note-scale", "sustain", "max-sustain", "s-z", "vowel-ladder", "messa-di-voce", "interval-echo", "interval-sing", "melody-echo", "drone"] },
         "reps": { "description": "Takes in the block.", "type": "integer", "minimum": 1, "maximum": 50 },
         "params": { "$ref": "#/$defs/params" },
         "cue": {
@@ -86,7 +86,14 @@
         "direction": { "description": "Interval drills: which way the second note goes.", "enum": ["up", "down", "both"] },
         "length": { "description": "melody-echo: notes per melody.", "type": "integer", "minimum": 2, "maximum": 8 },
         "max_leap": { "description": "melody-echo: largest jump in a melody, semitones.", "type": "integer", "minimum": 2, "maximum": 12 },
-        "imagine_s": { "description": "Imagine first: seconds of silent imagining between the reference and the turn (not for s-z).", "type": "number", "minimum": 1, "maximum": 5 }
+        "imagine_s": { "description": "Imagine first: seconds of silent imagining between the reference and the turn (not for s-z).", "type": "number", "minimum": 1, "maximum": 5 },
+        "degrees": {
+          "description": "drone: the major-scale degrees to sing over the drone, in order (8 = the octave).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "type": "integer", "minimum": 1, "maximum": 8 }
+        }
       }
     },
     "cue": {

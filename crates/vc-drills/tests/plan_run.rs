@@ -23,7 +23,9 @@ fn sung(task: &Task, t: f64) -> Option<f32> {
     match task {
         Task::Single { target } | Task::Model { target, .. } => (t < 1.0).then_some(*target),
         Task::Scale { notes } => notes.get((t / 0.45) as usize).copied(),
-        Task::Melody { notes, note_s, .. } => notes.get((t / note_s) as usize).copied(),
+        Task::Melody { notes, note_s, .. } | Task::Drone { notes, note_s, .. } => {
+            notes.get((t / note_s) as usize).copied()
+        }
         Task::Siren { low, top } => (t < 3.0).then(|| {
             let x = if t < 1.5 { t / 1.5 } else { 2.0 - t / 1.5 };
             low + (top - low) * x

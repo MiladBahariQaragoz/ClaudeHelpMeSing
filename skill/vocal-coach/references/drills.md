@@ -43,6 +43,7 @@ every note sung, every step going the right way, and at least 7 of 9 steps withi
 |---|---|---|---|---|---|
 | `interval-echo` | Interval echo | Hear two notes (0.8 s each), then sing both. The interval comes from `params.intervals` (default M2 m3 M3 P4 P5) and `params.direction` (default up), in random order. | A2–A3 | 8 | about 12 s |
 | `interval-sing` | Interval from its name | Hear the first note only and read the interval ("perfect fifth up"), then sing the note and the interval from it. The second note comes from memory of the interval. Default intervals M2 M3 P4 P5 P8, up. | A2–A3 | 8 | about 12 s |
+| `drone` | Drone | A drone on the tonic plays under the whole take; the degrees (`params.degrees`, default 1-3-5-3-1, 0.6 s each) play once over it, then the singer sings them against it. Each note is judged against equal temperament (the hit) and against the pure interval over the drone. **Needs headphones**: the app refuses it on the laptop speakers, and a take where the mic hears the drone in the gap is marked `drone_leak` and should be ignored. | A2–A3 | 3 | about 18 s |
 | `melody-echo` | Melody echo | Hear a short tune in a major key (`params.length` notes, default 4, 0.55 s each; mostly steps, at most one leap up to `params.max_leap` semitones), then sing it back. The result says how many notes were kept and whether the shape was right. | A2–A3 | 6 | about 14 s |
 
 ## The battery
@@ -97,7 +98,7 @@ result with care, and repeat the probe in another session before acting on it.
 
 | Key | Values | Default | Notes |
 |---|---|---|---|
-| `drill_id` | `pitch-match`, `five-note-scale`, `siren`, `sustain`, `max-sustain`, `s-z`, `vowel-ladder`, `messa-di-voce`, `interval-echo`, `interval-sing`, `melody-echo` | required | |
+| `drill_id` | `pitch-match`, `five-note-scale`, `siren`, `sustain`, `max-sustain`, `s-z`, `vowel-ladder`, `messa-di-voce`, `interval-echo`, `interval-sing`, `melody-echo`, `drone` | required | |
 | `reps` | 1–50 | per drill (above) | Takes in the block |
 | `params.low`, `params.high` | Note names C2–C6 (`A2`, `F#3`, `Bb3`) | A2, A3 | `low` must not be above `high`. A siren needs at least 5 semitones between them. |
 | `params.tolerance_cents` | 5–100, or `null` | `null` (the staged ladder) | A fixed tolerance for the block. Leave it out to let the ladder adapt (50 → 30 → 20 → 15). |
@@ -106,6 +107,7 @@ result with care, and repeat the probe in another session before acting on it.
 | `params.direction` | `up`, `down`, `both` | `up` | Interval drills only |
 | `params.length` | 2–8 | 4 | `melody-echo` only: notes per melody |
 | `params.max_leap` | 2–12 | 7 | `melody-echo` only: largest jump, semitones (never a tritone) |
+| `params.degrees` | list of 1–8 scale degrees (8 = octave), up to 8 | `[1, 3, 5, 3, 1]` | `drone` only |
 | `params.imagine_s` | 1–5 seconds | none | "Imagine first": after the reference, a silent pause with "Hear it again in your head", then the turn. Any drill with a reference (not `s-z`). Logged on each take as `imagine_s` |
 | `feedback_level` | `live`, `after-take`, `summary`, `none` | `live` | See below |
 | `cue` | See `cues.md`, or `null` | `null` | The cue tried in every take of the block |

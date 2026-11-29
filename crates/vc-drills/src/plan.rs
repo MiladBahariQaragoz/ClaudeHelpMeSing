@@ -8,7 +8,7 @@
 
 use crate::catalog::{Catalog, CueType};
 use crate::def::{self, DrillDef, DrillKind, Feedback, Params};
-use crate::theory::{Directions, IntervalSet};
+use crate::theory::{Degrees, Directions, IntervalSet};
 use serde_json::{Map, Value};
 use std::fmt;
 use vc_core::Note;
@@ -127,7 +127,7 @@ pub const PROBE_PROBLEMS: [&str; 12] = [
     "vibrato",
 ];
 const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
-pub const PARAM_KEYS: [&str; 9] = [
+pub const PARAM_KEYS: [&str; 10] = [
     "low",
     "high",
     "tolerance_cents",
@@ -137,6 +137,7 @@ pub const PARAM_KEYS: [&str; 9] = [
     "length",
     "max_leap",
     "imagine_s",
+    "degrees",
 ];
 pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
 /// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
@@ -403,6 +404,20 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                 },
             };
             only(c, "imagine_s", kind_of != Some(DrillKind::Hiss), "drills with a reference (not s-z)");
+            only(c, "degrees", kind_of == Some(DrillKind::Drone), "the drone drill");
+            let degrees = match p.get("degrees") {
+                None => None,
+                Some(v) => match serde_json::from_value::<Degrees>(v.clone()) {
+                    Ok(d) => Some(d),
+                    Err(e) => {
+                        c.err(
+                            &format!("{pp}.degrees"),
+                            format!("must be a list of 1 to 8 scale degrees (1–8): {e}"),
+                        );
+                        None
+                    }
+                },
+            };
             let imagine = match p.get("imagine_s") {
                 None | Some(Value::Null) => None,
                 Some(v) => match v.as_f64() {
@@ -430,6 +445,9 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                 }
                 if imagine.is_some() {
                     params.imagine_s = imagine;
+                }
+                if degrees.is_some() {
+                    params.degrees = degrees;
                 }
                 params.low = low.unwrap_or(params.low);
                 params.high = high.unwrap_or(params.high);
@@ -588,6 +606,10 @@ impl Block {
             if d.kind == DrillKind::MelodyEcho {
                 s.push_str(&format!(", {} notes", p.melody_length()));
             }
+            if d.kind == DrillKind::Drone {
+                let degrees: Vec<String> = p.drone_degrees().iter().map(i32::to_string).collect();
+                s.push_str(&format!(", degrees {} over a drone (headphones)", degrees.join("-")));
+            }
         }
         if let Some(p) = &self.probe {
             s.push_str(&format!("; probe {} ({})", p.problem, p.arm.as_str()));
@@ -662,6 +684,14 @@ mod tests {
         assert!((p.minutes() - plain.minutes() - 8.0 / 60.0).abs() < 1e-9);
         assert!(errs(r#"{"drill_id": "s-z", "params": {"imagine_s": 2}}"#)[0].contains("not s-z"));
         assert!(errs(r#"{"drill_id": "siren", "params": {"imagine_s": 9}}"#)[0].contains("1 to 5"));
+        let p = one_block(r#"{"drill_id": "drone", "params": {"degrees": [1, 2, 3, 2, 1]}}"#).unwrap();
+        assert_eq!(p.blocks[0].params.drone_degrees(), [1, 2, 3, 2, 1]);
+        assert!(p.blocks[0].describe().contains("degrees 1-2-3-2-1 over a drone (headphones)"));
+        assert!(
+            errs(r#"{"drill_id": "melody-echo", "params": {"degrees": [1]}}"#)[0]
+                .contains("only for the drone")
+        );
+        assert!(errs(r#"{"drill_id": "drone", "params": {"degrees": [9]}}"#)[0].contains("degrees"));
         // A longer melody makes the estimate longer.
         let short = one_block(r#"{"drill_id": "melody-echo", "reps": 4, "params": {"length": 3}}"#).unwrap();
         let long = one_block(r#"{"drill_id": "melody-echo", "reps": 4, "params": {"length": 8}}"#).unwrap();

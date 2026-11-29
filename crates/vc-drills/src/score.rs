@@ -222,6 +222,89 @@ pub fn score_melody(expected: &[f32], sung: &[SungNote], tolerance_cents: f32) -
     MelodyScore { scale: matched, offset_cents, steps }
 }
 
+/// One sung note of a drone take against the drone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DroneDegree {
+    /// Major-scale degree (1–8, 8 = the octave).
+    pub degree: i32,
+    /// Against equal temperament (the reference notes), cents.
+    pub et_cents: Option<f32>,
+    /// Against the pure (just) interval over the drone, cents.
+    pub just_cents: Option<f32>,
+}
+
+/// Scoring of a drone take (P5-07).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DroneScore {
+    pub tonic_midi: f32,
+    /// The pattern as a melody (notes, steps, kept).
+    pub melody: MelodyScore,
+    pub degrees: Vec<DroneDegree>,
+    /// The mic heard the drone in the silent gap before the turn: the take's tuning cannot be
+    /// trusted (the drone plays through speakers, or headphones leak).
+    pub leak: bool,
+}
+
+impl DroneScore {
+    /// Every note sung and at least [`SCALE_PASS_SHARE`] of them in tune against the drone (equal
+    /// temperament), and no leak.
+    pub fn passed(&self) -> bool {
+        !self.leak && self.melody.kept() == self.melody.expected() && self.melody.scale.passed()
+    }
+}
+
+/// Scores a drone take: the pattern note by note against equal temperament and just intonation,
+/// and whether the mic heard the drone in the gap (`gap` points, where only the drone plays).
+pub fn score_drone(
+    tonic: f32,
+    notes: &[f32],
+    sung: &[SungNote],
+    gap: &[PitchPoint],
+    tolerance_cents: f32,
+) -> DroneScore {
+    let melody = score_melody(notes, sung, tolerance_cents);
+    let degrees = melody
+        .scale
+        .notes
+        .iter()
+        .map(|n| {
+            let semis = (n.target_midi - tonic).round() as i32;
+            let degree = crate::theory::Mode::Major
+                .steps()
+                .iter()
+                .position(|&s| s == semis.rem_euclid(12))
+                .map_or(0, |k| k as i32 + 1 + 7 * semis.div_euclid(12));
+            let just = crate::theory::just_cents(degree);
+            DroneDegree {
+                degree,
+                et_cents: n.cents_error,
+                just_cents: n.note.zip(just).map(|(s, j)| (s.midi - tonic) * 100.0 - j),
+            }
+        })
+        .collect();
+    DroneScore { tonic_midi: tonic, melody, degrees, leak: drone_leak(gap, tonic) }
+}
+
+/// The mic hears the drone: in the gap (where only the drone plays) at least 40% of the frames
+/// have a pitch, and at least 60% of those sit within 50 cents of the drone or an octave of it.
+pub fn drone_leak(gap: &[PitchPoint], tonic: f32) -> bool {
+    if gap.is_empty() {
+        return false;
+    }
+    let voiced: Vec<f32> = gap.iter().filter_map(|p| p.midi).collect();
+    if (voiced.len() as f32) < 0.4 * gap.len() as f32 {
+        return false;
+    }
+    let near = voiced
+        .iter()
+        .filter(|&&m| {
+            let d = (m - tonic).rem_euclid(12.0);
+            d.min(12.0 - d) <= 0.5
+        })
+        .count();
+    near as f32 >= 0.6 * voiced.len() as f32
+}
+
 /// A sudden change during a siren: where the voice flips register, or cuts out.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Break {
@@ -510,5 +593,30 @@ mod tests {
         // A step that goes the wrong way breaks the contour.
         let m = score_melody(&[48.0, 50.0, 48.0], &sing(&[48.0, 47.0, 48.0]), 50.0);
         assert!(!m.contour_ok());
+    }
+
+    #[test]
+    fn the_leak_check_hears_a_drone_in_the_gap_and_nothing_else() {
+        let pts = |m: Option<f32>, n: usize| -> Vec<PitchPoint> {
+            (0..n).map(|i| PitchPoint { t: i as f64 * 0.01, midi: m }).collect()
+        };
+        assert!(drone_leak(&pts(Some(48.1), 60), 48.0));
+        // The tracker may lock onto the drone an octave up.
+        assert!(drone_leak(&pts(Some(59.8), 60), 48.0));
+        assert!(!drone_leak(&pts(None, 60), 48.0));
+        assert!(!drone_leak(&pts(Some(52.0), 60), 48.0));
+        assert!(!drone_leak(&[], 48.0));
+    }
+
+    #[test]
+    fn drone_degrees_are_judged_tempered_and_pure() {
+        // 1-3-5 over C3, the third sung pure (14 cents under tempered).
+        let d = score_drone(48.0, &[48.0, 52.0, 55.0], &sing(&[48.0, 51.86, 55.02]), &[], 20.0);
+        let g: Vec<(i32, f32, f32)> =
+            d.degrees.iter().map(|g| (g.degree, g.et_cents.unwrap(), g.just_cents.unwrap())).collect();
+        assert_eq!(g[1].0, 3);
+        assert!((g[1].1 + 14.0).abs() < 0.5 && g[1].2.abs() < 0.5, "{g:?}");
+        assert!((g[2].2 - 0.0).abs() < 0.5, "{g:?}");
+        assert!(d.passed() && !d.leak);
     }
 }

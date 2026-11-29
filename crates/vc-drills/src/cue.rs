@@ -4,7 +4,7 @@
 //! The full cue catalog with variants and logging comes in P1-23.
 
 use crate::call_response::{Detail, Outcome, TakeResult};
-use crate::score::{BreakKind, MelodyScore, ScaleScore, SirenScore};
+use crate::score::{BreakKind, DroneScore, MelodyScore, ScaleScore, SirenScore};
 use vc_core::Note;
 
 /// Pitch wobble (standard deviation, cents) above which a hit gets a steadiness cue. Vibrato
@@ -23,6 +23,7 @@ pub fn after_take(r: &TakeResult) -> String {
     match &r.detail {
         Detail::Scale(s) => return scale_cue(r, s),
         Detail::Melody(m) => return melody_cue(r, m),
+        Detail::Drone(d) => return drone_cue(r, d),
         Detail::Siren(s) => return siren_cue(r, s),
         Detail::Sustain(_) | Detail::Hiss(_) | Detail::Vowels(_) | Detail::Messa(_) => return battery_cue(r),
         Detail::Single => {}
@@ -65,6 +66,32 @@ pub fn after_take(r: &TakeResult) -> String {
                 "A little low. Lift up to meet the tone, like reaching for the top shelf.".into()
             }
         }
+    }
+}
+
+/// Drone takes: tuning of each degree against the drone.
+fn drone_cue(r: &TakeResult, d: &DroneScore) -> String {
+    if d.leak {
+        return "The mic could hear the drone, so this take's tuning can't be trusted. Use headphones for the drone."
+            .into();
+    }
+    if matches!(r.outcome, Outcome::Silent | Outcome::NoSteadyNote) || d.melody.kept() < d.melody.expected() {
+        return melody_cue(r, &d.melody);
+    }
+    let worst = d
+        .degrees
+        .iter()
+        .filter_map(|g| g.et_cents.map(|c| (g.degree, c)))
+        .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()));
+    match worst {
+        Some((deg, c)) if c.abs() > r.tolerance_cents => {
+            let dir = if c > 0.0 { "high" } else { "low" };
+            format!(
+                "Degree {deg} came out {:.0} cents {dir} against the drone. Let it settle until the two sounds stop beating, like two ripples going still.",
+                c.abs()
+            )
+        }
+        _ => "Locked in with the drone. Listen for that calm, still sound when a note sits right.".into(),
     }
 }
 

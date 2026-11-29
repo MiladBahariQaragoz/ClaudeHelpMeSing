@@ -255,6 +255,9 @@ pub struct TakeMetrics {
     pub notes_kept: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contour_ok: Option<bool>,
+    /// Drone takes: the mic heard the drone, so the tuning cannot be trusted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drone_leak: Option<bool>,
 }
 
 /// Per-take ratings by the singer, each 0–10 or `null` when skipped.
@@ -322,6 +325,9 @@ pub struct TakeDetail {
     /// Interval and melody takes (phase 5): what was asked and every step between the notes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub melody: Option<MelodyRecord>,
+    /// Drone takes: the drone, the leak check and every degree against the drone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drone: Option<DroneRecord>,
     /// Voice measures from the take's audio (phase 2). Absent in older takes until `vcoach analyze`
     /// fills it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -347,6 +353,25 @@ pub struct MelodyRecord {
     /// Every judged step went the right way.
     pub contour_ok: bool,
     pub steps: Vec<MelodyStepRecord>,
+}
+
+/// A drone take: the pattern is also in `pattern_notes` and `melody`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DroneRecord {
+    pub tonic: Pitch,
+    /// The mic heard the drone in the gap before the turn: leave the take out of tuning results.
+    pub leak: bool,
+    pub degrees: Vec<DroneDegreeRecord>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DroneDegreeRecord {
+    /// Major-scale degree, 1–8 (8 = the octave).
+    pub degree: i32,
+    /// Against equal temperament, cents (`null`: not sung).
+    pub et_cents: Option<f64>,
+    /// Against the pure (just) interval over the drone, cents.
+    pub just_cents: Option<f64>,
 }
 
 /// One step between two consecutive asked notes.

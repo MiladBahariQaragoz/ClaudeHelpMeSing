@@ -1,7 +1,7 @@
 //! Drill definitions, read from `data/drills/*.toml`. The built-in catalog is compiled into the
 //! binary so the app works from any directory.
 
-use crate::theory::{Directions, IntervalSet};
+use crate::theory::{Degrees, Directions, IntervalSet};
 use serde::Deserialize;
 use std::fmt;
 use vc_core::Note;
@@ -19,6 +19,7 @@ const BUILTIN: &[(&str, &str)] = &[
     ("interval-echo.toml", include_str!("../../../data/drills/interval-echo.toml")),
     ("interval-sing.toml", include_str!("../../../data/drills/interval-sing.toml")),
     ("melody-echo.toml", include_str!("../../../data/drills/melody-echo.toml")),
+    ("drone.toml", include_str!("../../../data/drills/drone.toml")),
 ];
 
 /// How a drill's takes work.
@@ -45,6 +46,8 @@ pub enum DrillKind {
     IntervalSing,
     /// Hear a short generated melody (`params.length`, `params.max_leap`), sing it back.
     MelodyEcho,
+    /// Sing scale degrees (`params.degrees`) against a drone on the tonic. Needs headphones.
+    Drone,
 }
 
 impl DrillKind {
@@ -61,7 +64,10 @@ impl DrillKind {
     /// The kinds whose takes are melodies ([`crate::Task::Melody`]): `pattern.note_s` sets the
     /// length of each note.
     pub fn is_melody(self) -> bool {
-        matches!(self, DrillKind::IntervalEcho | DrillKind::IntervalSing | DrillKind::MelodyEcho)
+        matches!(
+            self,
+            DrillKind::IntervalEcho | DrillKind::IntervalSing | DrillKind::MelodyEcho | DrillKind::Drone
+        )
     }
 }
 
@@ -188,7 +194,13 @@ pub struct Params {
     /// in the head before the turn (research 14.11). Not for hisses, which have no reference.
     #[serde(default)]
     pub imagine_s: Option<f32>,
+    /// Drone drill: the major-scale degrees to sing, in order (1–8; default 1-3-5-3-1).
+    #[serde(default)]
+    pub degrees: Option<Degrees>,
 }
+
+/// Default drone pattern: 1-3-5-3-1.
+pub const DRONE_DEGREES: [i32; 5] = [1, 3, 5, 3, 1];
 
 /// Default notes per melody echo.
 pub const MELODY_LENGTH: u32 = 4;
@@ -211,6 +223,10 @@ impl Params {
 
     pub fn melody_max_leap(&self) -> u32 {
         self.max_leap.unwrap_or(MELODY_MAX_LEAP)
+    }
+
+    pub fn drone_degrees(&self) -> Vec<i32> {
+        self.degrees.map_or_else(|| DRONE_DEGREES.to_vec(), |d| d.list())
     }
 }
 
@@ -257,6 +273,10 @@ impl DrillDef {
         let (notes, heard) = match self.kind {
             DrillKind::IntervalEcho => (2, 2),
             DrillKind::IntervalSing => (2, 1),
+            DrillKind::Drone => {
+                let n = params.drone_degrees().len();
+                return crate::Task::Drone { tonic: 0.0, notes: vec![0.0; n], note_s }.timing(self.timing);
+            }
             _ => (params.melody_length(), params.melody_length()),
         };
         crate::Task::Melody { notes: vec![0.0; notes as usize], note_s, heard }.timing(self.timing)
@@ -331,6 +351,9 @@ impl DrillDef {
             || (def.kind == DrillKind::Hiss && p.imagine_s.is_some())
         {
             return Err(err("imagine_s must be 1 to 5 seconds, and not on a hiss".into()));
+        }
+        if def.kind != DrillKind::Drone && p.degrees.is_some() {
+            return Err(err("degrees are only for the drone drill".into()));
         }
         if def.kind != DrillKind::MelodyEcho && (p.length.is_some() || p.max_leap.is_some()) {
             return Err(err("length and max_leap are only for the melody echo".into()));
