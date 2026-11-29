@@ -8,9 +8,9 @@ coaching skill that reads those logs and writes practice plans back.
 
 Phase 1 is complete (2026-11-29): tasks P1-01 to P1-29 are merged, and the end-to-end check passed.
 Phase 2 (diagnosis, `docs/plan-phase2.md`) is complete (2026-11-29): P2-01 to P2-20 are merged and
-the end-to-end check passed. Phase 5 (ear training, `docs/plan-phase5.md`) is next, ahead of
-phases 3 and 4; its tasks are P5-01 to P5-14, each with a done note when built. Open problems are in
-`docs/plan.md` section 12.
+the end-to-end check passed. Phase 5 (ear training, `docs/plan-phase5.md`) comes ahead of phases 3
+and 4: P5-01 to P5-13 are built (2026-11-30, stacked PRs #57 to #69, each with a done note); P5-14,
+the end-to-end check with the user, is next. Open problems are in `docs/plan.md` section 12.
 
 Read `docs/research.md` (section 15 lists the decisions already made) and `docs/plan.md` (build
 order, schemas, phase tasks, known issues) before working on anything.
