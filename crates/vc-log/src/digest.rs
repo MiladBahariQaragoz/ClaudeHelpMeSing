@@ -188,6 +188,9 @@ pub struct Digest {
     /// Range, breaks and comfortable band over at least the last 30 days (see `with_map`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_map: Option<crate::map::VoiceMap>,
+    /// Whether the mic gain moved on its own during the latest session (from its frame files).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gain_drift: Option<crate::gain::GainDrift>,
     /// Voice type estimate from the voice map (a spread, never a verdict).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_type: Option<crate::voicetype::VoiceTypeEstimate>,
@@ -398,6 +401,12 @@ pub fn build(
         if s.devices.input.as_ref().is_some_and(|d| d.bluetooth) {
             notes.push("The latest session used a Bluetooth mic: narrowband, pitch only.".into());
         }
+        if let Some(p) = s.setup.input_processing.as_ref().filter(|p| !p.is_empty()) {
+            notes.push(format!(
+                "The latest session's mic input had {} on it: loudness, onsets and tone measures are unreliable.",
+                p.join(", ")
+            ));
+        }
         if s.setup.room_steady == Some(false) {
             notes.push("The room was not quiet during the latest noise check.".into());
         }
@@ -431,6 +440,7 @@ pub fn build(
         bands,
         voice_map: None,
         voice_type: None,
+        gain_drift: None,
     }
 }
 
@@ -708,6 +718,15 @@ pub fn with_map(mut d: Digest, root: &Path, all: &[Loaded], since: &Since, now_s
     let window = Since::Seconds(crate::map::MAP_DAYS * 86_400);
     let sessions: Vec<&Loaded> =
         all.iter().filter(|s| since.includes(s, now_s) || window.includes(s, now_s)).collect();
+    d.gain_drift =
+        all.iter().rfind(|s| since.includes(s, now_s)).and_then(|l| crate::gain::check_session(root, l));
+    if d.gain_drift.as_ref().is_some_and(|g| g.flagged) {
+        let g = d.gain_drift.as_ref().expect("checked");
+        d.notes.push(format!(
+            "The mic level seems to adjust itself: in the latest session the room level between takes spread {:.0} dB and fell after louder takes (r = {:.2}). Loudness and breath measures are unreliable; look for auto gain on the input.",
+            g.floor_spread_db, g.r
+        ));
+    }
     d.voice_map = crate::map::build(root, &sessions);
     d.voice_type = d.voice_map.as_ref().and_then(|m| {
         crate::voicetype::estimate(&crate::voicetype::Evidence::from_map(m), sessions.len() as u32)

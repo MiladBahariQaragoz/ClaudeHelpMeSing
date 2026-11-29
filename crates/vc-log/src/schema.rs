@@ -95,6 +95,10 @@ pub struct Setup {
     /// when that one was recorded (RFC 3339).
     #[serde(default)]
     pub neutral_face_saved_at: Option<String>,
+    /// Processing found on the mic input before the app sees it ("echo-cancel",
+    /// "noise-suppression", "auto-gain"); absent when none was found or not checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_processing: Option<Vec<String>>,
 }
 
 /// One take as listed in `session.json`; details are in its own file.

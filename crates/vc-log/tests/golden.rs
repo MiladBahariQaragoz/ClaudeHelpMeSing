@@ -47,6 +47,7 @@ fn synthetic_session_matches_golden_files() {
             neutral_face_recorded: Some(true),
             neutral_face: Some([("mouth_open".to_string(), 0.012), ("brow_raise".to_string(), 0.08)].into()),
             neutral_face_saved_at: None,
+            input_processing: None,
         };
     })
     .unwrap();
