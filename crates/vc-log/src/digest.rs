@@ -221,6 +221,22 @@ pub struct DrillStats {
     pub brow_raise_vs_pitch_r: Option<f64>,
     pub mouth_open_vs_pitch_r: Option<f64>,
     pub head_pitch_vs_pitch_r: Option<f64>,
+    /// Voice measures (medians over the takes analyzed; absent before phase 2 or `vcoach analyze`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpps_db: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spr_db: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub h1_h2_db: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub f1_hz: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vtl_cm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub onset_rise_ms: Option<f64>,
+    /// Takes whose longest note had vibrato.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vibrato_takes: Option<u32>,
     /// Ratings (means over the rated takes).
     pub effort_mean: Option<f64>,
     pub ease_mean: Option<f64>,
@@ -449,6 +465,15 @@ pub fn drill_stats(drill_id: &str, takes: &[&TakeSummary]) -> DrillStats {
     d.brow_raise_vs_pitch_r = m(|t| t.summary.brow_raise_vs_pitch_r).map(|v| round(v, 2));
     d.mouth_open_vs_pitch_r = m(|t| t.summary.mouth_open_vs_pitch_r).map(|v| round(v, 2));
     d.head_pitch_vs_pitch_r = m(|t| t.summary.head_pitch_vs_pitch_r).map(|v| round(v, 2));
+    d.cpps_db = m(|t| t.summary.cpps_db).map(|v| round(v, 1));
+    d.spr_db = m(|t| t.summary.spr_db).map(|v| round(v, 1));
+    d.h1_h2_db = m(|t| t.summary.h1_h2_db).map(|v| round(v, 1));
+    d.f1_hz = m(|t| t.summary.f1_hz).map(|v| round(v, 0));
+    d.vtl_cm = m(|t| t.summary.vtl_cm).map(|v| round(v, 1));
+    d.onset_rise_ms = m(|t| t.summary.onset_rise_ms).map(|v| round(v, 0));
+    if d.cpps_db.is_some() {
+        d.vibrato_takes = Some(takes.iter().filter(|t| t.summary.vibrato_rate_hz.is_some()).count() as u32);
+    }
     let rated: Vec<_> = takes.iter().filter_map(|t| t.ratings).filter(|r| !r.is_empty()).collect();
     d.rated_takes = rated.len() as u32;
     d.effort_mean = mean(rated.iter().filter_map(|r| r.effort).map(f64::from).collect()).map(|v| round(v, 1));
@@ -747,6 +772,28 @@ fn drill_line(d: &DrillStats) -> String {
     }
     if !face.is_empty() {
         parts.push(format!("face: {}", face.join(", ")));
+    }
+    let mut voice = Vec::new();
+    if let Some(v) = d.cpps_db {
+        voice.push(format!("CPPS {v:.1} dB"));
+    }
+    if let Some(v) = d.spr_db {
+        voice.push(format!("SPR {v:.0} dB"));
+    }
+    if let Some(v) = d.h1_h2_db {
+        voice.push(format!("H1–H2 {v:+.0} dB"));
+    }
+    if let Some(v) = d.f1_hz {
+        voice.push(format!("F1 {v:.0} Hz"));
+    }
+    if let Some(v) = d.onset_rise_ms {
+        voice.push(format!("onset rise {v:.0} ms"));
+    }
+    if let Some(n) = d.vibrato_takes.filter(|n| *n > 0) {
+        voice.push(format!("vibrato in {}", plural(n, "take")));
+    }
+    if !voice.is_empty() {
+        parts.push(format!("voice: {}", voice.join(", ")));
     }
     if d.rated_takes > 0 {
         let f = |v: Option<f64>| v.map_or("–".to_string(), |v| format!("{v:.1}"));
