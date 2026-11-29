@@ -80,6 +80,24 @@ impl fmt::Display for Interval {
     }
 }
 
+impl Interval {
+    /// Spaced-repetition item of an interval sung in one direction: `P5 up`, `m3 down`.
+    pub fn item(self, up: bool) -> String {
+        format!("{} {}", self.short(), if up { "up" } else { "down" })
+    }
+
+    /// Reads an item written by [`Interval::item`]: the interval and whether it goes up.
+    pub fn from_item(item: &str) -> Option<(Self, bool)> {
+        let (name, dir) = item.split_once(' ')?;
+        let up = match dir {
+            "up" => true,
+            "down" => false,
+            _ => return None,
+        };
+        Some((name.parse().ok()?, up))
+    }
+}
+
 impl FromStr for Interval {
     type Err = String;
 

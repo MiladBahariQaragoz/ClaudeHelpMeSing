@@ -26,6 +26,8 @@ commands:
                   one session take by take (id, folder name, or the start of either)
   problems [--since 14d] [--json]
                   problems the logs show, most likely first, with evidence, probe and drills
+  ear [--json]    ear items (intervals, melodies, drone degrees, quiz answers) with their
+                  spaced-repetition box, when each is due and recent accuracy
   analyze [session…] [--force]
                   fill in the voice measures of takes saved with audio (default: every session;
                   --force redoes takes that already have them)
@@ -51,6 +53,8 @@ fn main() -> ExitCode {
         ["session", "show", key, rest @ ..] => session_cmd(key, rest),
         ["analyze", rest @ ..] => analyze_cmd(rest),
         ["problems", rest @ ..] => problems_cmd(rest),
+        ["ear"] => ear_cmd(false),
+        ["ear", "--json"] => ear_cmd(true),
         ["plan", "validate"] => plan_cmd::validate(None),
         ["plan", "validate", file] => plan_cmd::validate(Some(file)),
         ["plan", "install", file] => plan_cmd::install(file),
@@ -103,6 +107,26 @@ fn problems_cmd(args: &[&str]) -> ExitCode {
         }
     } else {
         out!("{}", digest::render_problems(&report).trim_end());
+    }
+    ExitCode::SUCCESS
+}
+
+fn ear_cmd(json: bool) -> ExitCode {
+    let Some(root) = data_dir() else { return ExitCode::FAILURE };
+    let (all, _) = digest::load_sessions(&root);
+    let today = vc_log::ear::today();
+    let states = vc_log::ear::states(&vc_log::ear::attempts(&all), today);
+    if json {
+        let doc = serde_json::json!({"today": today.to_string(), "items": states});
+        match serde_json::to_string_pretty(&doc) {
+            Ok(text) => out!("{text}"),
+            Err(e) => {
+                eprintln!("vcoach: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        out!("{}", vc_log::ear::render(&states, today).trim_end());
     }
     ExitCode::SUCCESS
 }

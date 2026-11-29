@@ -199,6 +199,26 @@ fn melody_into(
     });
 }
 
+/// Spaced-repetition items of an interval or melody take: the interval in its direction (right when
+/// both notes were sung and the step was within tolerance), or the melody length (right on a hit).
+fn melody_items(
+    m: &vc_drills::MelodyScore,
+    task: &vc_drills::Task,
+    interval: bool,
+    hit: bool,
+) -> Vec<vc_log::ItemResult> {
+    let vc_drills::Task::Melody { notes, .. } = task else { return Vec::new() };
+    if interval && notes.len() == 2 {
+        let step = notes[1] - notes[0];
+        let Some(interval) = vc_drills::theory::Interval::from_semitones(step.abs().round() as i32) else {
+            return Vec::new();
+        };
+        let right = m.kept() == 2 && m.steps.first().is_some_and(|s| s.hit);
+        return vec![vc_log::ItemResult { item: interval.item(step > 0.0), right }];
+    }
+    vec![vc_log::ItemResult { item: format!("length {}", notes.len()), right: hit }]
+}
+
 /// Every note of a scale or melody with the held note matched to it.
 fn pattern_records(s: &vc_drills::ScaleScore) -> Vec<PatternNoteRecord> {
     s.notes
@@ -313,6 +333,7 @@ pub fn take_record(
             .as_ref()
             .map(|p| vc_log::ProbeRecord { problem: p.problem.clone(), arm: p.arm.as_str().into() }),
         imagine_s: t.params.imagine_s.map(f64::from),
+        items: Vec::new(),
         ratings: None,
     };
     let kind = |k: GlideKind| match k {
@@ -448,10 +469,24 @@ pub fn take_record(
         }
         Detail::Melody(m) => {
             melody_into(m, &r.task, &mut summary.summary, &mut detail);
+            let interval = vc_drills::def::find(&t.drill_id).is_some_and(|d| d.kind.is_interval());
+            summary.items = melody_items(m, &r.task, interval, r.outcome == Outcome::Hit);
         }
         Detail::Drone(d) => {
             melody_into(&d.melody, &r.task, &mut summary.summary, &mut detail);
             summary.summary.drone_leak = Some(d.leak);
+            // A take where the mic heard the drone says nothing about the singer's tuning.
+            if !d.leak {
+                let tol = r.tolerance_cents;
+                summary.items = d
+                    .degrees
+                    .iter()
+                    .map(|g| vc_log::ItemResult {
+                        item: format!("degree {}", g.degree),
+                        right: g.et_cents.is_some_and(|c| c.abs() <= tol),
+                    })
+                    .collect();
+            }
             detail.drone = Some(DroneRecord {
                 tonic: pitch(f64::from(d.tonic_midi)),
                 leak: d.leak,
@@ -652,6 +687,32 @@ mod tests {
 
     fn face_with(mouth: f32, brow: f32) -> FaceMetrics {
         FaceMetrics { mouth_open: mouth, brow_raise: brow, ..FaceMetrics::default() }
+    }
+
+    #[test]
+    fn ear_takes_list_their_items_for_spaced_repetition() {
+        let interval = |drill: &str, second: f32| {
+            let task = vc_drills::Task::Melody { notes: vec![57.0, 64.0], note_s: 0.8, heard: 2 };
+            let t = drive_task(drill, task, move |t| {
+                if t < 0.9 {
+                    Some(57.0)
+                } else if (1.0..1.9).contains(&t) {
+                    Some(second)
+                } else {
+                    None
+                }
+            });
+            take_record(1, "a1b2c3", &t, &[], None).summary.items
+        };
+        let item = |item: &str, right: bool| vc_log::ItemResult { item: item.into(), right };
+        assert_eq!(interval("interval-echo", 64.0), [item("P5 up", true)]);
+        assert_eq!(interval("interval-sing", 63.0), [item("P5 up", false)], "a semitone short");
+        let task = vc_drills::Task::Melody { notes: vec![57.0, 59.0, 61.0], note_s: 0.55, heard: 3 };
+        let notes = [57.0, 59.0, 61.0];
+        let t = drive_task("melody-echo", task, move |t| notes.get((t / 0.6) as usize).copied());
+        assert_eq!(take_record(1, "a1b2c3", &t, &[], None).summary.items, [item("length 3", true)]);
+        // Other takes list none.
+        assert!(take_record(1, "a1b2c3", &drive(10.0, |t| t < 1.6), &[], None).summary.items.is_empty());
     }
 
     #[test]
