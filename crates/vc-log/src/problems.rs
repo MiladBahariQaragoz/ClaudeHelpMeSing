@@ -1,0 +1,649 @@
+//! Problem rules (P2-15): the problems of the catalog (research 2.2) that the logs can show, each
+//! with a confidence, its evidence in words, a probe that would test it, and drills that work on it.
+//!
+//! Each rule reads the takes of a period (session summaries, plus the take files for note drift and
+//! vowel formants), the voice map, the personal noise bands and the singer's style. A rule fires
+//! when its measure passes a threshold; the confidence grows with how far past it is, how many takes
+//! show it and over how many sessions, and with a latest session that is worse than usual. Problems
+//! are hypotheses for the coach to test with probes, not diagnoses.
+
+use crate::bands::BandCheck;
+use crate::digest::Loaded;
+use crate::map::VoiceMap;
+use crate::schema::{TakeDetail, TakeMetrics, TakeSummary};
+use crate::styles::Style;
+use serde::Serialize;
+use std::path::Path;
+
+/// Default look-back of `vcoach problems`.
+pub const DEFAULT_SINCE: &str = "14d";
+
+/// Probe ids (P2-16): drill blocks that test a problem.
+pub const PROBE_LIVE_LINE: &str = "live-line";
+pub const PROBE_SPLIT_PHRASE: &str = "split-phrase";
+pub const PROBE_RELAXED_FACE: &str = "relaxed-face";
+pub const PROBE_STRAW_SIREN: &str = "straw-siren";
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Problem {
+    pub id: String,
+    pub name: String,
+    /// "low", "medium" or "high".
+    pub confidence: String,
+    /// 0–1 within its confidence level: how far past the threshold.
+    pub strength: f64,
+    /// Takes that show it (or pieces of evidence, for problems built from several measures).
+    pub takes: u32,
+    pub evidence: Vec<String>,
+    /// The probe that would test it (a plan block's `probe`), if there is one.
+    pub probe: Option<String>,
+    /// Drill ids that work on it.
+    pub drills: Vec<String>,
+}
+
+/// Everything the rules read.
+#[derive(Debug)]
+pub struct Input<'a> {
+    pub root: &'a Path,
+    /// Sessions of the period, oldest first.
+    pub sessions: &'a [&'a Loaded],
+    pub map: Option<&'a VoiceMap>,
+    pub bands: &'a [BandCheck],
+    pub style: &'a Style,
+}
+
+fn median(mut v: Vec<f64>) -> Option<f64> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(f64::total_cmp);
+    let n = v.len();
+    Some(if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 })
+}
+
+fn share(v: &[bool]) -> f64 {
+    if v.is_empty() { 0.0 } else { v.iter().filter(|&&b| b).count() as f64 / v.len() as f64 }
+}
+
+/// Confidence from the evidence: how many takes, over how many sessions, how far past the
+/// threshold (0–1).
+fn confidence(takes: usize, sessions: usize, strength: f64) -> &'static str {
+    if takes < 5 || sessions < 2 {
+        "low"
+    } else if takes >= 15 && sessions >= 3 && strength >= 0.4 {
+        "high"
+    } else {
+        "medium"
+    }
+}
+
+fn level(c: &str) -> u8 {
+    match c {
+        "high" => 2,
+        "medium" => 1,
+        _ => 0,
+    }
+}
+
+/// What the rules see of the period.
+struct Period<'a> {
+    takes: Vec<(&'a TakeSummary, usize)>,
+    sessions: usize,
+    /// Drift of held notes of at least 1 s (cents; negative = sagging), with their session.
+    drifts: Vec<(f64, usize)>,
+    /// F1 of /a/ in vowel ladders, Hz.
+    a_f1: Vec<f64>,
+}
+
+impl<'a> Period<'a> {
+    fn read(input: &Input<'a>) -> Self {
+        let mut takes = Vec::new();
+        let mut drifts = Vec::new();
+        let mut a_f1 = Vec::new();
+        for (si, l) in input.sessions.iter().enumerate() {
+            let dir = input.root.join("sessions").join(&l.folder);
+            for t in &l.session.takes {
+                takes.push((t, si));
+                if t.summary.outcome == "silent" {
+                    continue;
+                }
+                let Ok(bytes) = std::fs::read(dir.join(&t.file)) else { continue };
+                let Ok(d) = serde_json::from_slice::<TakeDetail>(&bytes) else { continue };
+                if d.siren.is_none() {
+                    for n in d.notes.iter().filter(|n| n.end_s - n.start_s >= 1.0) {
+                        drifts.push((n.drift_cents, si));
+                    }
+                }
+                if let Some(v) = &d.voice {
+                    a_f1.extend(v.vowels.iter().filter(|w| w.vowel == "a").filter_map(|w| w.f1_hz));
+                }
+            }
+        }
+        Self { takes, sessions: input.sessions.len(), drifts, a_f1 }
+    }
+
+    /// Sung takes of these drills, with the session each came from.
+    fn of(&self, drills: &[&str]) -> Vec<(&'a TakeMetrics, usize)> {
+        self.takes
+            .iter()
+            .filter(|(t, _)| drills.contains(&t.drill_id.as_str()) && t.summary.outcome != "silent")
+            .map(|(t, s)| (&t.summary, *s))
+            .collect()
+    }
+
+    fn values(&self, drills: &[&str], f: impl Fn(&TakeMetrics) -> Option<f64>) -> (Vec<f64>, usize) {
+        let takes = self.of(drills);
+        let mut sessions: Vec<usize> = Vec::new();
+        let mut v = Vec::new();
+        for (m, s) in takes {
+            if let Some(x) = f(m) {
+                v.push(x);
+                if !sessions.contains(&s) {
+                    sessions.push(s);
+                }
+            }
+        }
+        (v, sessions.len())
+    }
+}
+
+const SUNG_HELD: &[&str] = &["pitch-match", "five-note-scale", "sustain", "max-sustain", "messa-di-voce"];
+const MOVING: &[&str] = &["siren", "five-note-scale"];
+
+struct Draft {
+    id: &'static str,
+    name: &'static str,
+    takes: usize,
+    sessions: usize,
+    strength: f64,
+    evidence: Vec<String>,
+    probe: Option<&'static str>,
+    drills: &'static [&'static str],
+    /// Band measures that, when worse than usual in the latest session, strengthen it.
+    measures: &'static [&'static str],
+}
+
+fn inaccurate_pitch(p: &Period, style: &Style) -> Option<Draft> {
+    let tol = style.pitch_tolerance_cents;
+    let (errors, sessions) = p.values(&["pitch-match"], |m| m.cents_error.map(f64::abs));
+    let scale_takes = p.of(&["five-note-scale"]);
+    let scale: Vec<(u32, u32)> =
+        scale_takes.iter().filter_map(|(m, _)| Some((m.notes_hit?, m.notes_expected?))).collect();
+    let mut scale_sessions: Vec<usize> = scale_takes.iter().map(|t| t.1).collect();
+    scale_sessions.dedup();
+    let scale_share = (scale.len() >= 3).then(|| {
+        f64::from(scale.iter().map(|s| s.0).sum::<u32>())
+            / f64::from(scale.iter().map(|s| s.1).sum::<u32>().max(1))
+    });
+    let med = median(errors.clone());
+    let pm_bad = med.is_some_and(|m| m > tol) && errors.len() >= 3;
+    let scale_bad = scale_share.is_some_and(|s| s < 0.7);
+    if !pm_bad && !scale_bad {
+        return None;
+    }
+    let mut evidence = Vec::new();
+    let mut strength: f64 = 0.0;
+    if let Some(m) = med.filter(|_| pm_bad) {
+        let within = share(&errors.iter().map(|e| *e <= tol).collect::<Vec<_>>());
+        evidence.push(format!(
+            "pitch matching: median error {m:.0} cents over {} takes ({}, {:.0}% within ±{tol:.0})",
+            errors.len(),
+            style.name,
+            within * 100.0
+        ));
+        strength = strength.max(((m - tol) / tol).min(1.0));
+    }
+    if let Some(s) = scale_share.filter(|_| scale_bad) {
+        evidence.push(format!(
+            "five-note scale: {:.0}% of the notes within tolerance over {} takes",
+            s * 100.0,
+            scale.len()
+        ));
+        strength = strength.max(((0.7 - s) / 0.4).min(1.0));
+    }
+    Some(Draft {
+        id: "inaccurate-pitch",
+        name: "Inaccurate pitch",
+        takes: errors.len().max(scale.len()),
+        sessions: if pm_bad { sessions } else { scale_sessions.len() },
+        strength,
+        evidence,
+        probe: Some(PROBE_LIVE_LINE),
+        drills: &["pitch-match", "siren", "five-note-scale"],
+        measures: &["abs_cents_median", "hit_pct"],
+    })
+}
+
+fn scooping(p: &Period, style: &Style) -> Option<Draft> {
+    let limit = style.scoop_tolerance_cents;
+    let (onsets, sessions) = p.values(&["pitch-match", "five-note-scale", "sustain"], |m| m.onset_cents);
+    if onsets.len() < 4 {
+        return None;
+    }
+    let s = share(&onsets.iter().map(|o| *o < -limit).collect::<Vec<_>>());
+    (s >= 0.3).then(|| Draft {
+        id: "scooping",
+        name: "Scooping into notes",
+        takes: onsets.len(),
+        sessions,
+        strength: ((s - 0.3) / 0.4).min(1.0),
+        evidence: vec![format!(
+            "{:.0}% of {} onsets start more than {limit:.0} cents below the note (the limit for {}); median onset {:.0} cents",
+            s * 100.0,
+            onsets.len(),
+            style.name,
+            median(onsets.clone()).unwrap_or(0.0)
+        )],
+        probe: Some(PROBE_LIVE_LINE),
+        drills: &["pitch-match", "sustain"],
+        measures: &[],
+    })
+}
+
+fn endings(p: &Period) -> Option<Draft> {
+    if p.drifts.len() < 5 {
+        return None;
+    }
+    let med = median(p.drifts.iter().map(|d| d.0).collect())?;
+    if med.abs() < 12.0 {
+        return None;
+    }
+    let mut sessions: Vec<usize> = p.drifts.iter().map(|d| d.1).collect();
+    sessions.dedup();
+    let (id, name, way) = if med < 0.0 {
+        ("flat-endings", "Notes sag flat", "flat")
+    } else {
+        ("sharp-endings", "Notes drift sharp", "sharp")
+    };
+    Some(Draft {
+        id,
+        name,
+        takes: p.drifts.len(),
+        sessions: sessions.len(),
+        strength: ((med.abs() - 12.0) / 20.0).min(1.0),
+        evidence: vec![format!(
+            "held notes of a second or more drift {med:+.0} cents from start to end (median of {}): they go {way}",
+            p.drifts.len()
+        )],
+        probe: Some(PROBE_SPLIT_PHRASE),
+        drills: &["sustain", "five-note-scale", "s-z"],
+        measures: &["steadiness_median"],
+    })
+}
+
+fn weak_breath(p: &Period) -> Option<Draft> {
+    let mut evidence = Vec::new();
+    let mut strength: f64 = 0.0;
+    let mut sessions = 0;
+    let (held, s1) = p.values(&["max-sustain"], |m| m.held_s);
+    if let Some(longest) = held.iter().copied().reduce(f64::max).filter(|l| *l < 10.0) {
+        evidence.push(format!("longest comfortable note {longest:.1} s (under 10 s is a warning sign)"));
+        strength = strength.max((10.0 - longest) / 5.0);
+        sessions = sessions.max(s1);
+    }
+    let longest = |sound: &str| {
+        p.of(&["s-z"])
+            .iter()
+            .filter(|(m, _)| m.sound.as_deref() == Some(sound))
+            .filter_map(|(m, _)| m.held_s)
+            .reduce(f64::max)
+    };
+    if let (Some(s), Some(z)) = (longest("s"), longest("z"))
+        && z > 0.5
+        && s / z > 1.4
+    {
+        evidence.push(format!("s/z ratio {:.1} (longest /s/ {s:.1} s, /z/ {z:.1} s; above 1.4 can mean air escaping while the voice runs)", s / z));
+        strength = strength.max((s / z - 1.4) / 0.6);
+        sessions = sessions.max(1);
+    }
+    let (slopes, s3) = p.values(&["sustain", "max-sustain"], |m| m.loudness_slope_db_per_s);
+    if let Some(m) = median(slopes.clone()).filter(|m| *m < -2.0 && slopes.len() >= 3) {
+        evidence.push(format!("sustains fade {:.1} dB per second (median of {})", -m, slopes.len()));
+        strength = strength.max((-m - 2.0) / 3.0);
+        sessions = sessions.max(s3);
+    }
+    let (swells, s4) = p.values(&["messa-di-voce"], |m| m.swell_db);
+    if let Some(m) = median(swells.clone()).filter(|m| *m < 6.0 && swells.len() >= 2) {
+        evidence.push(format!("swells reach only {m:.1} dB up and back (median of {})", swells.len()));
+        strength = strength.max((6.0 - m) / 6.0);
+        sessions = sessions.max(s4);
+    }
+    if evidence.is_empty() {
+        return None;
+    }
+    // Several measures agreeing count like more takes.
+    let pieces = evidence.len();
+    Some(Draft {
+        id: "weak-breath",
+        name: "Weak breath control",
+        takes: pieces * 5,
+        sessions: sessions.max(if pieces > 1 { 2 } else { 1 }),
+        strength: strength.min(1.0),
+        evidence,
+        probe: Some(PROBE_SPLIT_PHRASE),
+        drills: &["s-z", "max-sustain", "messa-di-voce"],
+        measures: &["held_max_s", "s_z_ratio", "swell_db"],
+    })
+}
+
+fn mouth_closed(p: &Period) -> Option<Draft> {
+    let mut evidence = Vec::new();
+    let mut strength: f64 = 0.0;
+    let mut takes = 0;
+    let mut sessions = 0;
+    let (r, s1) = p.values(MOVING, |m| m.mouth_open_vs_pitch_r);
+    if let Some(m) = median(r.clone()).filter(|m| *m < 0.1 && r.len() >= 4) {
+        evidence.push(format!(
+            "camera: the mouth hardly opens as the pitch rises (mouth vs. pitch r = {m:.2} over {} sirens and scales)",
+            r.len()
+        ));
+        strength = strength.max((0.1 - m) / 0.3);
+        takes += r.len();
+        sessions = sessions.max(s1);
+    }
+    let (space, s2) = p.values(&["vowel-ladder"], |m| m.vowel_space_hz2);
+    if let Some(m) = median(space.clone()).filter(|m| *m < 250_000.0) {
+        evidence.push(format!(
+            "small vowel space: {:.0} kHz² (median of {} vowel ladders)",
+            m / 1e6 * 1000.0,
+            space.len()
+        ));
+        strength = strength.max((250_000.0 - m) / 150_000.0);
+        takes += space.len();
+        sessions = sessions.max(s2);
+    }
+    if let Some(m) = median(p.a_f1.clone()).filter(|m| *m < 600.0 && p.a_f1.len() >= 2) {
+        evidence.push(format!(
+            "/a/ has a low F1 ({m:.0} Hz, median of {}): the jaw stays fairly closed",
+            p.a_f1.len()
+        ));
+        strength = strength.max((600.0 - m) / 200.0);
+        takes += p.a_f1.len();
+    }
+    if evidence.is_empty() {
+        return None;
+    }
+    Some(Draft {
+        id: "mouth-closed",
+        name: "Mouth not opening enough",
+        takes,
+        sessions,
+        strength: strength.min(1.0),
+        evidence,
+        probe: None,
+        drills: &["vowel-ladder", "siren"],
+        measures: &["vowel_space_hz2", "mouth_open_median"],
+    })
+}
+
+fn face_tension(p: &Period) -> Option<Draft> {
+    let (brow, s1) = p.values(MOVING, |m| m.brow_raise_vs_pitch_r);
+    let (head, s2) = p.values(MOVING, |m| m.head_pitch_vs_pitch_r);
+    let mut evidence = Vec::new();
+    let mut strength: f64 = 0.0;
+    for (v, what) in [(&brow, "the brows rise"), (&head, "the chin lifts")] {
+        if let Some(m) = median(v.clone()).filter(|m| *m > 0.35 && v.len() >= 4) {
+            evidence.push(format!(
+                "camera: {what} with the pitch (r = {m:.2} over {} sirens and scales)",
+                v.len()
+            ));
+            strength = strength.max((m - 0.35) / 0.4);
+        }
+    }
+    if evidence.is_empty() {
+        return None;
+    }
+    Some(Draft {
+        id: "face-tension",
+        name: "Facial tension on high notes",
+        takes: brow.len().max(head.len()),
+        sessions: s1.max(s2),
+        strength: strength.min(1.0),
+        evidence,
+        probe: Some(PROBE_RELAXED_FACE),
+        drills: &["siren", "five-note-scale"],
+        measures: &[],
+    })
+}
+
+fn tone(p: &Period, style: &Style) -> Vec<Draft> {
+    let mut out = Vec::new();
+    let (h12, s1) = p.values(SUNG_HELD, |m| m.h1_h2_db);
+    let (cpps, s2) = p.values(SUNG_HELD, |m| m.cpps_db);
+    let (rise, s3) = p.values(SUNG_HELD, |m| m.onset_rise_ms);
+    let hard = share(&rise.iter().map(|r| *r < 25.0).collect::<Vec<_>>());
+    let h12_med = median(h12.clone()).filter(|_| h12.len() >= 4);
+    let cpps_med = median(cpps.clone()).filter(|_| cpps.len() >= 4);
+
+    let mut evidence = Vec::new();
+    let mut strength: f64 = 0.0;
+    if let Some(h) = h12_med.filter(|h| *h > style.max_h1_h2_db) {
+        evidence.push(format!(
+            "H1–H2 {h:+.1} dB (median of {}; above {:.0} dB reads breathy for {})",
+            h12.len(),
+            style.max_h1_h2_db,
+            style.name
+        ));
+        strength = strength.max((h - style.max_h1_h2_db) / 6.0);
+    }
+    if let Some(c) = cpps_med.filter(|c| *c < 11.0) {
+        evidence.push(format!(
+            "CPPS {c:.1} dB (median of {}): a weak harmonic structure, noisy or breathy",
+            cpps.len()
+        ));
+        strength = strength.max((11.0 - c) / 4.0);
+    }
+    if !evidence.is_empty() {
+        out.push(Draft {
+            id: "breathy-tone",
+            name: "Breathy tone",
+            takes: h12.len().max(cpps.len()),
+            sessions: s1.max(s2),
+            strength: strength.min(1.0),
+            evidence,
+            probe: Some(PROBE_STRAW_SIREN),
+            drills: &["siren", "messa-di-voce"],
+            measures: &["cpps_db", "h1_h2_db"],
+        });
+    }
+
+    let pressed_h = h12_med.is_some_and(|h| h < -2.0);
+    if (pressed_h && hard >= 0.4 && rise.len() >= 4) || (hard >= 0.6 && rise.len() >= 6) {
+        let mut evidence = vec![format!(
+            "{:.0}% of {} onsets are hard (loudness rises in under 25 ms)",
+            hard * 100.0,
+            rise.len()
+        )];
+        if let Some(h) = h12_med.filter(|_| pressed_h) {
+            evidence.push(format!("H1–H2 {h:+.1} dB: the first harmonic is weak, as in a pressed voice"));
+        }
+        out.push(Draft {
+            id: "pressed-tone",
+            name: "Pressed tone",
+            takes: rise.len(),
+            sessions: s3,
+            strength: ((hard - 0.4) / 0.4).clamp(0.0, 1.0),
+            evidence,
+            probe: Some(PROBE_STRAW_SIREN),
+            drills: &["siren", "messa-di-voce"],
+            measures: &["onset_rise_ms", "h1_h2_db"],
+        });
+    }
+    out
+}
+
+fn register_break(map: Option<&VoiceMap>) -> Option<Draft> {
+    let m = map?;
+    let b = m.breaks.iter().max_by_key(|b| b.sirens)?;
+    let others: Vec<&str> = m.breaks.iter().filter(|x| x.note != b.note).map(|x| x.note.as_str()).collect();
+    let mut evidence = vec![format!(
+        "sirens flip register near {} in {} of {} ({} going up, {} going down)",
+        b.note, b.sirens, m.sirens, b.going_up, b.going_down
+    )];
+    if !others.is_empty() {
+        evidence.push(format!("also near {}", others.join(", ")));
+    }
+    Some(Draft {
+        id: "register-break",
+        name: "Register break",
+        takes: b.sirens as usize * 3,
+        sessions: m.sessions as usize,
+        strength: (f64::from(b.sirens) / f64::from(m.sirens.max(1))).min(1.0),
+        evidence,
+        probe: Some(PROBE_STRAW_SIREN),
+        drills: &["siren"],
+        measures: &[],
+    })
+}
+
+fn little_ring(p: &Period, style: &Style) -> Option<Draft> {
+    // SPR = strongest peak 0–2 kHz minus 2–4 kHz: larger means less ring.
+    let limit = if style.loud_high_notes || style.resonance == "f0" { 28.0 } else { 34.0 };
+    let (spr, sessions) = p.values(SUNG_HELD, |m| m.spr_db);
+    let m = median(spr.clone()).filter(|m| *m > limit && spr.len() >= 4)?;
+    Some(Draft {
+        id: "little-ring",
+        name: "Little ring",
+        takes: spr.len(),
+        sessions,
+        strength: ((m - limit) / 10.0).min(1.0),
+        evidence: vec![format!(
+            "the 2–4 kHz band sits {m:.0} dB under the strongest low peak (median of {}; {} usually has it within {limit:.0} dB)",
+            spr.len(),
+            style.name
+        )],
+        probe: None,
+        drills: &["sustain"],
+        measures: &["spr_db"],
+    })
+}
+
+fn vibrato(p: &Period, style: &Style) -> Option<Draft> {
+    let held = p.of(&["sustain", "max-sustain", "messa-di-voce", "pitch-match"]);
+    if held.len() < 5 {
+        return None;
+    }
+    let with: Vec<&TakeMetrics> =
+        held.iter().filter(|(m, _)| m.vibrato_rate_hz.is_some()).map(|(m, _)| *m).collect();
+    let mut sessions: Vec<usize> = held.iter().map(|h| h.1).collect();
+    sessions.dedup();
+    let mut evidence = Vec::new();
+    let mut strength: f64 = 0.0;
+    let s = with.len() as f64 / held.len() as f64;
+    if style.vibrato == "expected" && s < 0.2 {
+        evidence.push(format!(
+            "vibrato on {:.0}% of {} held notes; {} expects it on held notes",
+            s * 100.0,
+            held.len(),
+            style.name
+        ));
+        strength = strength.max((0.2 - s) / 0.2);
+    }
+    if with.len() >= 3 {
+        let extent = median(with.iter().filter_map(|m| m.vibrato_extent_cents).collect()).unwrap_or(0.0);
+        let rate = median(with.iter().filter_map(|m| m.vibrato_rate_hz).collect()).unwrap_or(5.5);
+        let wide = style.vibrato_extent_cents[1];
+        if extent > wide {
+            evidence.push(format!(
+                "wide vibrato: ±{extent:.0} cents (median of {}; {} usually stays within {wide:.0})",
+                with.len(),
+                style.name
+            ));
+            strength = strength.max((extent - wide) / wide);
+        }
+        if !(4.5..=7.0).contains(&rate) {
+            evidence.push(format!("vibrato rate {rate:.1} Hz (median of {}; usually 4.5–7 Hz)", with.len()));
+            strength = strength.max(((rate - 5.75).abs() - 1.25) / 1.5);
+        }
+    }
+    if evidence.is_empty() {
+        return None;
+    }
+    Some(Draft {
+        id: "vibrato",
+        name: "Vibrato issues",
+        takes: held.len(),
+        sessions: sessions.len(),
+        strength: strength.clamp(0.0, 1.0),
+        evidence,
+        probe: None,
+        drills: &["sustain", "messa-di-voce"],
+        measures: &[],
+    })
+}
+
+/// Every problem that passes its threshold, most likely first.
+pub fn find(input: &Input) -> Vec<Problem> {
+    let p = Period::read(input);
+    let style = input.style;
+    let mut drafts: Vec<Draft> = [
+        inaccurate_pitch(&p, style),
+        scooping(&p, style),
+        endings(&p),
+        weak_breath(&p),
+        mouth_closed(&p),
+        face_tension(&p),
+        register_break(input.map),
+        little_ring(&p, style),
+        vibrato(&p, style),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    drafts.extend(tone(&p, style));
+    let mut out: Vec<Problem> = drafts
+        .into_iter()
+        .map(|mut d| {
+            let worse: Vec<&BandCheck> = input
+                .bands
+                .iter()
+                .filter(|b| d.measures.contains(&b.measure.as_str()) && b.better == Some(false))
+                .collect();
+            for b in &worse {
+                d.evidence.push(format!(
+                    "the latest session is worse than usual: {} {} {} (normal {}–{})",
+                    b.drill_id, b.measure, b.latest, b.low, b.high
+                ));
+            }
+            let strength = (d.strength + if worse.is_empty() { 0.0 } else { 0.2 }).clamp(0.0, 1.0);
+            Problem {
+                id: d.id.into(),
+                name: d.name.into(),
+                confidence: confidence(d.takes, d.sessions.min(p.sessions), strength).into(),
+                strength: (strength * 100.0).round() / 100.0,
+                takes: d.takes as u32,
+                evidence: d.evidence,
+                probe: d.probe.map(Into::into),
+                drills: d.drills.iter().map(|s| (*s).into()).collect(),
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        level(&b.confidence).cmp(&level(&a.confidence)).then(b.strength.total_cmp(&a.strength))
+    });
+    out
+}
+
+/// The problems as text: most likely first, each with its evidence, probe and drills.
+pub fn render(problems: &[Problem], period: &str, sessions: usize, style: &Style) -> String {
+    use std::fmt::Write as _;
+    let mut o = String::new();
+    let _ = writeln!(
+        o,
+        "Problems, {period} ({sessions} session{}, style {}), most likely first. These are hypotheses to test with the probe, not diagnoses.",
+        if sessions == 1 { "" } else { "s" },
+        style.id
+    );
+    if problems.is_empty() {
+        let _ = writeln!(o, "No problem passes its threshold.");
+    }
+    for (i, p) in problems.iter().enumerate() {
+        let _ = writeln!(o, "\n{}. {} ({}): {} confidence", i + 1, p.name, p.id, p.confidence);
+        for e in &p.evidence {
+            let _ = writeln!(o, "   - {e}");
+        }
+        let probe = p.probe.as_deref().map_or("none yet".to_string(), |x| format!("`{x}`"));
+        let _ = writeln!(o, "   Probe: {probe}. Drills: {}.", p.drills.join(", "));
+    }
+    o
+}

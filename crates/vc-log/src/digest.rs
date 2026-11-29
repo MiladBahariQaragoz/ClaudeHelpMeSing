@@ -711,6 +711,54 @@ pub fn with_map(mut d: Digest, root: &Path, all: &[Loaded], since: &Since, now_s
     d
 }
 
+/// What `vcoach problems` reports.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ProblemReport {
+    pub period: String,
+    pub sessions: u32,
+    /// The style of the newest session in the period (the default without one).
+    pub style: String,
+    pub problems: Vec<crate::problems::Problem>,
+}
+
+/// The problems of the period's sessions, judged by the newest session's style, with the voice
+/// map over at least the last 30 days and the noise bands of the newest session.
+pub fn problems(root: &Path, all: &[Loaded], since: &Since, now_s: i64) -> ProblemReport {
+    let in_period: Vec<&Loaded> = all.iter().filter(|s| since.includes(s, now_s)).collect();
+    let window = Since::Seconds(crate::map::MAP_DAYS * 86_400);
+    let map_sessions: Vec<&Loaded> =
+        all.iter().filter(|s| since.includes(s, now_s) || window.includes(s, now_s)).collect();
+    let map = crate::map::build(root, &map_sessions);
+    let bands = in_period
+        .last()
+        .and_then(|l| all.iter().position(|s| std::ptr::eq(s, *l)))
+        .map(|i| crate::bands::check(&all[..=i]))
+        .unwrap_or_default();
+    let style = crate::styles::or_default(in_period.last().and_then(|l| l.session.style.as_deref()));
+    let problems = crate::problems::find(&crate::problems::Input {
+        root,
+        sessions: &in_period,
+        map: map.as_ref(),
+        bands: &bands,
+        style,
+    });
+    ProblemReport {
+        period: since.describe(),
+        sessions: in_period.len() as u32,
+        style: style.id.clone(),
+        problems,
+    }
+}
+
+pub fn render_problems(r: &ProblemReport) -> String {
+    crate::problems::render(
+        &r.problems,
+        &r.period,
+        r.sessions as usize,
+        crate::styles::or_default(Some(&r.style)),
+    )
+}
+
 pub fn render(d: &Digest) -> String {
     let mut o = String::new();
     let _ = writeln!(o, "Vocal Coach digest, {}", d.period);
