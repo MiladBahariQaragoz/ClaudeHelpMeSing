@@ -146,6 +146,9 @@ pub struct TakeSummary {
     /// The plan block was a probe: the problem it tests and the arm ("plain" or "helped").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub probe: Option<ProbeRecord>,
+    /// The plan block belonged to a personal experiment: its id and the day's condition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub experiment: Option<ExperimentTag>,
     /// "Imagine first": seconds of silent imagining between the reference and the turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imagine_s: Option<f64>,
@@ -173,6 +176,13 @@ pub struct ItemResult {
     /// `degree 3` (drone), or a quiz answer (`m3`, `minor`, `5`).
     pub item: String,
     pub right: bool,
+}
+
+/// The experiment a take belonged to, and the condition it ran under.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExperimentTag {
+    pub id: String,
+    pub condition: String,
 }
 
 /// The probe a take belonged to.

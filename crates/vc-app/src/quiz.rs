@@ -373,6 +373,7 @@ pub fn take_record(index: u32, session_id: &str, f: &Finished) -> TakeRecord {
         },
         plan_block: f.plan_block,
         probe: None,
+        experiment: None,
         imagine_s: None,
         contrast: None,
         way: None,

@@ -107,9 +107,28 @@ impl TodayPlan {
     }
 }
 
-/// Checks a plan file's text; problems as sentences.
+/// Checks a plan file's text, with today's experiment conditions applied; problems as sentences.
 pub fn load(text: &str) -> Loaded {
-    match plan::parse(text) {
+    let experiments =
+        vc_log::paths::data_dir().map(|root| vc_log::experiment::load_all(&root).0).unwrap_or_default();
+    load_on(text, &experiments, vc_log::experiment::today())
+}
+
+/// [`load`] for a given day and set of experiments: blocks naming a running experiment get that
+/// day's condition.
+pub fn load_on(
+    text: &str,
+    experiments: &[vc_log::experiment::Experiment],
+    date: jiff::civil::Date,
+) -> Loaded {
+    let applied = match serde_json::from_str::<serde_json::Value>(text) {
+        Ok(mut v) if !experiments.is_empty() => {
+            vc_log::experiment::apply(&mut v, experiments, date);
+            v.to_string()
+        }
+        _ => text.to_string(),
+    };
+    match plan::parse(&applied) {
         Ok(p) => Loaded::Plan(Box::new(p)),
         Err(e) => Loaded::Invalid(e.iter().map(ToString::to_string).collect()),
     }
@@ -191,6 +210,37 @@ mod tests {
 
     fn texts(f: impl FnMut(&mut egui::Ui)) -> Vec<String> {
         crate::drill::tests::texts_of(f)
+    }
+
+    #[test]
+    fn a_running_experiment_changes_its_blocks_for_the_day() {
+        let plan = r#"{"schema_version": 1, "plan_id": "p2", "written_by": "coach-skill",
+            "written_at": "2026-12-02T21:00:00+01:00", "focus": "Clearer tone",
+            "blocks": [{"drill_id": "sustain", "reps": 3, "experiment": "straw-warm-up"},
+                       {"drill_id": "pitch-match"}]}"#;
+        let e: vc_log::experiment::Experiment = serde_json::from_value(serde_json::json!({
+            "schema_version": 1, "id": "straw-warm-up", "question": "Does a straw make my tone clearer?",
+            "drill_id": "sustain", "measure": "cpps_db", "days": 4, "seed": 5, "started_on": "2026-12-03",
+            "conditions": [{"id": "plain"}, {"id": "straw", "label": "Through a straw today",
+                            "change": {"params": {"condition": "straw"}}}]
+        }))
+        .unwrap();
+        let first: jiff::civil::Date = "2026-12-03".parse().unwrap();
+        for day in 0..4 {
+            let date = first.checked_add(jiff::Span::new().days(day)).unwrap();
+            let Loaded::Plan(p) = load_on(plan, std::slice::from_ref(&e), date) else { panic!() };
+            let want = &e.conditions[e.schedule()[day as usize]];
+            let b = &p.blocks[0];
+            assert_eq!(b.experiment.as_ref().unwrap().condition.as_deref(), Some(want.id.as_str()));
+            let straw = b.params.condition == Some(vc_drills::def::Condition::Straw);
+            assert_eq!(straw, want.id == "straw");
+            assert_eq!(b.note.is_some(), straw, "the condition is named on the card");
+            assert!(p.blocks[1].experiment.is_none());
+        }
+        // After the last day the block runs as written, untagged.
+        let after = first.checked_add(jiff::Span::new().days(4)).unwrap();
+        let Loaded::Plan(p) = load_on(plan, std::slice::from_ref(&e), after) else { panic!() };
+        assert!(p.blocks[0].experiment.is_none() && p.blocks[0].params.condition.is_none());
     }
 
     #[test]

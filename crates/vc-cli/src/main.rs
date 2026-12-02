@@ -10,6 +10,7 @@ macro_rules! out {
     }};
 }
 
+mod experiment_cmd;
 mod models;
 mod plan_cmd;
 
@@ -44,6 +45,13 @@ commands:
                   an interval quiz, and with --headphones the drone (about 8 minutes)
   plan quiet [--print]
                   a listening-only plan for a voice rest day: the ear check and the quizzes
+  experiment start <file> [--on <date>]
+                  start a personal experiment: two or three conditions given to the days in a
+                  balanced, shuffled order; plan blocks join it with \"experiment\": \"<id>\"
+  experiment status [id]
+                  where each experiment stands, and the takes logged per condition
+  experiment stop <id>
+                  stop an experiment (its blocks run as written from today on)
   reference list  the references to imitate: kept takes, imported recordings, old model takes
   reference add <file.wav> --name <text>
                   import a recording of one voice alone (up to 30 s) as a reference
@@ -72,6 +80,11 @@ fn main() -> ExitCode {
         ["battery", rest @ ..] => battery_cmd(rest),
         ["plan", "quiet"] => plan_cmd::generated(plan_cmd::Generated::Quiet, false),
         ["plan", "quiet", "--print"] => plan_cmd::generated(plan_cmd::Generated::Quiet, true),
+        ["experiment", "start", file] => experiment_cmd::start(file, None),
+        ["experiment", "start", file, "--on", on] => experiment_cmd::start(file, Some(on)),
+        ["experiment", "status"] => experiment_cmd::status(None),
+        ["experiment", "status", id] => experiment_cmd::status(Some(id)),
+        ["experiment", "stop", id] => experiment_cmd::stop(id),
         ["reference", "list"] => reference_list(),
         ["reference", "add", file, "--name", name] | ["reference", "add", "--name", name, file] => {
             reference_add(file, name)

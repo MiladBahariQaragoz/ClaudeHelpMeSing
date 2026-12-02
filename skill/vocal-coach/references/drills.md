@@ -173,6 +173,7 @@ result with care, and repeat the probe in another session before acting on it.
 | `cue` | See `cues.md`, or `null` | `null` | The cue tried in every take of the block |
 | `note` | text, up to 300 characters | none | Why this block, shown to the singer |
 | `probe` | `{"problem": "<id>", "arm": "plain" \| "helped"}` or `null` | `null` | Marks one arm of a probe pair (see Probes above). Sung drills only |
+| `experiment` | an experiment id or `null` | `null` | Joins the block to a running personal experiment (`vcoach experiment start`, `status`, `stop`): each day the app applies that day's condition to the block (its feedback level, cue, params, or a warm-up block before it) and every take logs `experiment {id, condition}`. Put it on the blocks of the experiment's drill, every day the experiment runs; on days it does not run the block is used as written. Sung drills only |
 | `items` | `"due"` or `null` | `null` | Interval drills and quizzes only. At block start the app replaces the block's intervals (3) or quiz answers (4) with the items due for review in `vcoach ear` (lowest box first), topped up with the weakest. Interval items carry a direction; mixed directions make the block `both`. Without history the block's own intervals or answers are used |
 
 Unknown keys, drills or values are refused by `vcoach plan validate`, which names each problem.

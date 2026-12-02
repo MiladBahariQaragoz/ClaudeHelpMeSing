@@ -75,6 +75,7 @@ pub fn take(index: u32) -> TakeRecord {
         },
         plan_block: None,
         probe: None,
+        experiment: None,
         imagine_s: None,
         contrast: None,
         way: None,

@@ -335,6 +335,7 @@ pub fn take_record(
             .probe
             .as_ref()
             .map(|p| vc_log::ProbeRecord { problem: p.problem.clone(), arm: p.arm.as_str().into() }),
+        experiment: t.experiment.clone(),
         imagine_s: t.params.imagine_s.map(f64::from),
         contrast: match &r.task {
             vc_drills::Task::Contrast { pair, .. } => Some(pair.as_str().into()),
@@ -725,6 +726,7 @@ mod tests {
             output_delay_s: take.output_delay_s(),
             frames,
             variation: None,
+            experiment: None,
         }
     }
 
@@ -928,6 +930,7 @@ mod tests {
             output_delay_s: 0.0,
             frames,
             variation: None,
+            experiment: None,
         }
     }
 
@@ -943,8 +946,14 @@ mod tests {
         });
         let p = take_record(1, "a1b2c3", &probed, &[], None).summary.probe.unwrap();
         assert_eq!((p.problem.as_str(), p.arm.as_str()), ("flat-endings", "plain"));
+        let mut tagged = probed.clone();
+        tagged.experiment =
+            Some(vc_log::ExperimentTag { id: "straw-warm-up".into(), condition: "straw".into() });
+        let x = take_record(1, "a1b2c3", &tagged, &[], None).summary.experiment.unwrap();
+        assert_eq!((x.id.as_str(), x.condition.as_str()), ("straw-warm-up", "straw"));
         let r = take_record(1, "a1b2c3", &sustain, &[], None);
         assert_eq!(r.summary.probe, None);
+        assert_eq!(r.summary.experiment, None);
         assert_eq!(r.summary.summary.outcome, "hit");
         assert!((r.summary.summary.held_s.unwrap() - 3.3).abs() < 0.05);
         assert_eq!(r.detail.sustain.as_ref().unwrap().min_s, Some(3.0));
