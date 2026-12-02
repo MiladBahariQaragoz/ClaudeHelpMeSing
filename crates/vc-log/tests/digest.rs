@@ -160,6 +160,7 @@ fn session(day: u32, id: &str, closed: bool) -> (String, Session) {
             neutral_face: Some([("mouth_open".to_string(), 0.01)].into()),
             neutral_face_saved_at: None,
             input_processing: None,
+            echo_canceller: None,
         },
         plan_id: (day >= 5).then(|| "plan-2026-12-05".into()),
         style: (day >= 5).then(|| "pop".into()),

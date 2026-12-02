@@ -55,6 +55,9 @@ pub struct VocalCoachApp {
     mic_volume: Option<f32>,
     last_clip: Option<f64>,
     level_note: Option<LevelNote>,
+    /// The echo canceller's latest state (sing-along on), and what was last written to the log.
+    aec: Option<vc_dsp::aec::AecState>,
+    aec_logged: Option<vc_log::EchoCancellerRecord>,
     drill: DrillView,
     /// Drill to start once listening (`--drill`).
     autostart: Option<String>,
@@ -134,6 +137,8 @@ impl VocalCoachApp {
             mic_volume: None,
             last_clip: None,
             level_note: None,
+            aec: None,
+            aec_logged: None,
             drill: DrillView::new(),
             autostart: opts.drill.clone(),
             sung_s: 0.0,
@@ -195,6 +200,19 @@ impl VocalCoachApp {
                     self.level_note = Some(level_note(&r));
                 }
                 Event::Input(db) => self.level_dbfs = db,
+                Event::Aec(a) => {
+                    self.aec = Some(a);
+                    // Logged when it changes enough to matter (converged, 1 dB, 1 ms).
+                    let rec = vc_log::EchoCancellerRecord {
+                        converged: a.converged,
+                        echo_reduction_db: a.erle_db.map(|v| round(f64::from(v), 0)),
+                        delay_ms: a.delay_ms.map(|v| round(f64::from(v), 0)),
+                    };
+                    if self.aec_logged.as_ref() != Some(&rec) {
+                        self.aec_logged = Some(rec.clone());
+                        self.log_update(move |s| s.setup.echo_canceller = Some(rec));
+                    }
+                }
                 Event::Frames { frames, now, now_ns, clipped } => {
                     self.now = now;
                     self.now_ns = now_ns;
@@ -520,6 +538,17 @@ impl VocalCoachApp {
                     .font(theme::mono(14.0))
                     .color(theme::MUTED),
             );
+            if self.engine.sing_along() {
+                let text = match self.aec {
+                    Some(a) if a.converged => {
+                        format!("Echo canceller: removes {:.0} dB of the speakers", a.erle_db.unwrap_or(0.0))
+                    }
+                    Some(a) if a.far_active => "Echo canceller: learning the room…".to_string(),
+                    _ => "Echo canceller: on, waiting for sound from the speakers".to_string(),
+                };
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new(text).font(theme::font(12.0)).color(theme::MUTED));
+            }
         });
     }
 

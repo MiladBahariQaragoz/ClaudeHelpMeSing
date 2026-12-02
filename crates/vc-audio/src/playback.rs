@@ -93,11 +93,13 @@ struct Mixer {
     done: rtrb::Producer<Sound>,
     /// Output frame of the next sample rendered.
     frame: u64,
+    /// Every rendered (mono) sample, for the echo canceller; dropped when the reader falls behind.
+    tap: Option<rtrb::Producer<f32>>,
 }
 
 impl Mixer {
     fn new(commands: rtrb::Consumer<Command>, done: rtrb::Producer<Sound>) -> Self {
-        Self { voices: Vec::with_capacity(MAX_VOICES), commands, done, frame: 0 }
+        Self { voices: Vec::with_capacity(MAX_VOICES), commands, done, frame: 0, tap: None }
     }
 
     /// Fills `out` (interleaved, `channels` per frame) with the mix of all playing sounds.
@@ -131,7 +133,11 @@ impl Mixer {
                 acc += s;
                 v.pos += 1;
             }
-            frame.fill(acc.clamp(-1.0, 1.0));
+            let v = acc.clamp(-1.0, 1.0);
+            frame.fill(v);
+            if let Some(t) = &mut self.tap {
+                let _ = t.push(v);
+            }
             self.frame += 1;
         }
         let mut i = 0;
@@ -164,6 +170,66 @@ pub struct Player {
     times: rtrb::Consumer<(u64, u128)>,
     timeline: Timeline,
     counters: Arc<Counters>,
+    tap: Option<PlaybackTap>,
+}
+
+/// Samples played, oldest kept, for lining up with the mic: 4 s at 48 kHz.
+const TAP_SAMPLES: usize = 4 * 48_000;
+
+/// What the player sent to the speakers, with when each sample leaves them (P4-10), for the echo
+/// canceller on the capture side. Take it once with [`Player::take_tap`].
+pub struct PlaybackTap {
+    samples: rtrb::Consumer<f32>,
+    times: rtrb::Consumer<(u64, u128)>,
+    timeline: Timeline,
+    /// Played samples, the first at output frame `start`.
+    kept: std::collections::VecDeque<f32>,
+    start: u64,
+}
+
+impl std::fmt::Debug for PlaybackTap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PlaybackTap").field("start", &self.start).field("kept", &self.kept.len()).finish()
+    }
+}
+
+impl PlaybackTap {
+    fn new(samples: rtrb::Consumer<f32>, times: rtrb::Consumer<(u64, u128)>, sample_rate: u32) -> Self {
+        Self { samples, times, timeline: Timeline::new(sample_rate), kept: Default::default(), start: 0 }
+    }
+
+    /// Takes in what was played since the last call.
+    fn pull(&mut self) {
+        while let Ok((f, ns)) = self.times.pop() {
+            self.timeline.push(f, ns);
+        }
+        let n = self.samples.slots();
+        if n > 0
+            && let Ok(chunk) = self.samples.read_chunk(n)
+        {
+            self.kept.extend(chunk);
+        }
+        let excess = self.kept.len().saturating_sub(TAP_SAMPLES);
+        self.kept.drain(..excess);
+        self.start += excess as u64;
+    }
+
+    /// Fills `out` with what left the speakers while the mic captured its samples `first..`:
+    /// `capture` is the mic's timeline. Silence where nothing was played (or it is not known yet).
+    pub fn played_during(&mut self, capture: &Timeline, first: u64, out: &mut [f32]) {
+        self.pull();
+        out.fill(0.0);
+        let Some(ns) = capture.ns_at(first) else { return };
+        let Some(frame) = self.timeline.position_at(ns) else { return };
+        for (i, o) in out.iter_mut().enumerate() {
+            let f = frame + i as u64;
+            if f >= self.start
+                && let Some(v) = self.kept.get((f - self.start) as usize)
+            {
+                *o = *v;
+            }
+        }
+    }
 }
 
 impl std::fmt::Debug for Player {
@@ -189,8 +255,12 @@ impl Player {
             let (cmd_tx, cmd_rx) = rtrb::RingBuffer::new(COMMAND_SLOTS);
             let (done_tx, done_rx) = rtrb::RingBuffer::new(COMMAND_SLOTS + MAX_VOICES);
             let (times_tx, times_rx) = rtrb::RingBuffer::new(8192);
-            let mixer = Mixer::new(cmd_rx, done_tx);
-            match open_stream(&device, &cfg, channels, buffer, mixer, times_tx, counters.clone()) {
+            let (tap_tx, tap_rx) = rtrb::RingBuffer::new(TAP_SAMPLES);
+            let (tap_times_tx, tap_times_rx) = rtrb::RingBuffer::new(8192);
+            let mut mixer = Mixer::new(cmd_rx, done_tx);
+            mixer.tap = Some(tap_tx);
+            let times = (times_tx, tap_times_tx);
+            match open_stream(&device, &cfg, channels, buffer, mixer, times, counters.clone()) {
                 Ok(stream) => {
                     stream.play().map_err(|e| AudioError::Stream(e.to_string()))?;
                     let buffer_frames = match buffer {
@@ -208,6 +278,7 @@ impl Player {
                         times: times_rx,
                         timeline: Timeline::new(cfg.sample_rate),
                         counters,
+                        tap: Some(PlaybackTap::new(tap_rx, tap_times_rx, cfg.sample_rate)),
                     });
                 }
                 Err(e) => last_err = e.to_string(),
@@ -243,6 +314,11 @@ impl Player {
             self.timeline.push(f, ns);
         }
         self.timeline.ns_at(frame)
+    }
+
+    /// What is played, for the echo canceller (once; `None` after).
+    pub fn take_tap(&mut self) -> Option<PlaybackTap> {
+        self.tap.take()
     }
 
     /// Fades out everything that is playing.
@@ -282,13 +358,16 @@ impl Player {
     }
 }
 
+/// Where the output callback reports (frame position, ns) pairs.
+type TimesOut = rtrb::Producer<(u64, u128)>;
+
 fn open_stream(
     device: &cpal::Device,
     cfg: &PlaybackConfig,
     channels: u16,
     buffer: cpal::BufferSize,
     mut mixer: Mixer,
-    mut times: rtrb::Producer<(u64, u128)>,
+    (mut times, mut tap_times): (TimesOut, TimesOut),
     counters: Arc<Counters>,
 ) -> Result<cpal::Stream, cpal::Error> {
     let stream_cfg = cpal::StreamConfig { channels, sample_rate: cfg.sample_rate, buffer_size: buffer };
@@ -309,6 +388,7 @@ fn open_stream(
             counters.latency_us_sum.fetch_add(lat_us as u64, Relaxed);
             counters.latency_us_last.store(lat_us as u64, Relaxed);
             let _ = times.push((mixer.frame, ts.playback.as_nanos()));
+            let _ = tap_times.push((mixer.frame, ts.playback.as_nanos()));
             mixer.render(data, ch);
             counters.frames.fetch_add((data.len() / ch) as u64, Relaxed);
         },
@@ -396,5 +476,56 @@ mod tests {
         assert!(out.windows(2).all(|w| (w[0] - w[1]).abs() <= step));
         assert!(out[STOP_FADE_FRAMES..].iter().all(|&v| v == 0.0));
         assert!(r.mixer.voices.is_empty());
+    }
+
+    /// P4-10: what the tap hands the capture side lines up with the mic on the shared clock, so the
+    /// only delay left is the room's.
+    #[test]
+    fn the_tap_lines_played_samples_up_with_the_mic() {
+        let sr = 48_000u64;
+        let ns = |frames: u64| u128::from(frames) * 1_000_000_000 / u128::from(sr);
+        let (mut tx, rx) = rtrb::RingBuffer::new(TAP_SAMPLES);
+        let (mut ttx, trx) = rtrb::RingBuffer::new(8192);
+        let mut tap = PlaybackTap::new(rx, trx, sr as u32);
+        // Played: noise from output frame 0; each 256-frame callback leaves the speaker 30 ms after
+        // a base time.
+        let mut seed = 5u32;
+        let played: Vec<f32> = (0..sr)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+            })
+            .collect();
+        let base = 2_000_000_000u128;
+        for (k, chunk) in played.chunks(256).enumerate() {
+            let f = k as u64 * 256;
+            ttx.push((f, base + 30_000_000 + ns(f))).unwrap();
+            for v in chunk {
+                tx.push(*v).unwrap();
+            }
+        }
+        // Capture started 7 ms after the base; the room adds 211 samples (4.4 ms) on the way.
+        let room = 211u64;
+        let mut capture = Timeline::new(sr as u32);
+        for k in 0..200u64 {
+            capture.push(k * 256, base + 7_000_000 + ns(k * 256));
+        }
+        let mic = |pos: u64| -> f32 {
+            // The mic sample at `pos` is what left the speaker `room` samples earlier.
+            let t = base + 7_000_000 + ns(pos) - ns(room);
+            let frame = ((t - base - 30_000_000) * u128::from(sr) / 1_000_000_000) as usize;
+            played.get(frame).copied().unwrap_or(0.0)
+        };
+        let first = 10_000u64;
+        let mut far = vec![0.0f32; 4096];
+        tap.played_during(&capture, first, &mut far);
+        let mic: Vec<f32> = (first..first + 4096).map(mic).collect();
+        let lag = (0..400usize)
+            .max_by(|&a, &b| {
+                let c = |l: usize| mic[l..].iter().zip(&far).map(|(x, y)| x * y).sum::<f32>();
+                c(a).total_cmp(&c(b))
+            })
+            .unwrap();
+        assert!(lag.abs_diff(room as usize) <= 1, "lag {lag}");
     }
 }

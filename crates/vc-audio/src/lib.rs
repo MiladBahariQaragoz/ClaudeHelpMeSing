@@ -25,5 +25,5 @@ pub use devices::{
     select_output, system_default_output,
 };
 pub use error::AudioError;
-pub use playback::{PlaybackConfig, PlaybackStats, Player, Sound};
+pub use playback::{PlaybackConfig, PlaybackStats, PlaybackTap, Player, Sound};
 pub use timeline::Timeline;

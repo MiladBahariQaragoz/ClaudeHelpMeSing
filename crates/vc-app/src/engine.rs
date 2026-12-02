@@ -16,6 +16,7 @@ use vc_audio::{
     Capture, CaptureConfig, CaptureReader, CaptureStats, InputInfo, PlaybackConfig, Player, list_inputs,
     list_outputs, select_input, select_output, system_default_output,
 };
+use vc_dsp::aec::{AecConfig, EchoCanceller};
 use vc_dsp::level::peak_dbfs;
 use vc_dsp::pitch::PitchTracker;
 use vc_dsp::pitch::mpm::{Mpm, MpmConfig};
@@ -107,6 +108,8 @@ pub enum Event {
     Level(LevelResult),
     /// Input peak level while no pitch is tracked (level check), dBFS.
     Input(f32),
+    /// The echo canceller's state (sing-along on), about twice a second.
+    Aec(vc_dsp::aec::AecState),
     Frames {
         frames: Vec<Frame>,
         now: f64,
@@ -150,6 +153,8 @@ pub struct Engine {
     commands: Sender<Command>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    /// The echo canceller runs on the mic (sing-along).
+    sing_along: bool,
 }
 
 impl Engine {
@@ -168,7 +173,15 @@ impl Engine {
             commands: cmd_tx,
             stop: stop.clone(),
             thread: None,
+            sing_along: false,
         };
+        // Sing-along: the player hands what it plays to the analysis thread's echo canceller.
+        let builtin = engine.player.as_ref().is_ok_and(|p| p.output().is_builtin_analog());
+        let tap = match Settings::load().sing_along.unwrap_or(builtin) {
+            true => engine.player.as_mut().ok().and_then(Player::take_tap),
+            false => None,
+        };
+        engine.sing_along = tap.is_some();
         let opened = list_inputs().and_then(|inputs| {
             let input = select_input(&inputs, wanted)?.clone();
             // Apply the remembered level before capture starts, so the warm-up already uses it.
@@ -192,8 +205,16 @@ impl Engine {
                 if let Some(v) = current {
                     let _ = tx.send(Event::MicVolume(v));
                 }
-                let worker =
-                    Worker { reader, tx, commands: cmd_rx, ctx, stop, node: input.node_name.clone(), audio };
+                let worker = Worker {
+                    reader,
+                    tx,
+                    commands: cmd_rx,
+                    ctx,
+                    stop,
+                    node: input.node_name.clone(),
+                    audio,
+                    tap,
+                };
                 // Only offer the level check when the volume can actually be changed.
                 let first = if current.is_none() {
                     Next::MeasureRoom
@@ -229,7 +250,13 @@ impl Engine {
             commands,
             stop: Arc::new(AtomicBool::new(false)),
             thread: None,
+            sing_along: false,
         }
+    }
+
+    /// The echo canceller runs on the mic: the speakers may play while the singer sings.
+    pub fn sing_along(&self) -> bool {
+        self.sing_along
     }
 
     /// All events received since the last call.
@@ -358,6 +385,8 @@ struct Worker {
     node: String,
     /// Raw mic audio for the session log.
     audio: Option<AudioSink>,
+    /// What the speakers play, for the echo canceller (sing-along on).
+    tap: Option<vc_audio::PlaybackTap>,
 }
 
 impl Worker {
@@ -514,8 +543,13 @@ impl Worker {
         let silence = self.record(MEASURE_S, |w, _, recent| w.send(Event::Input(peak_dbfs(recent))))?;
         let (room, mut cleaner) = analyze_silence(&silence, SAMPLE_RATE);
         let mut tracker = Mpm::new(MpmConfig { gate_dbfs: room.gate_dbfs(), ..MpmConfig::default() });
-        // The tracker counts samples from zero; offset to absolute capture time.
-        let offset = self.sample_index();
+        // The tracker counts samples from zero; offset to absolute capture time. The echo
+        // canceller's output runs one block behind the mic.
+        let mut aec = self.tap.as_ref().map(|_| EchoCanceller::new(AecConfig::default()));
+        let offset = self.sample_index() - aec.as_ref().map_or(0, |a| a.latency() as u64);
+        let mut far = Vec::new();
+        let mut cleaned = Vec::new();
+        let mut last_state = 0u64;
         self.send(Event::Room(room));
         self.send(Event::Phase(Phase::Listening));
         // Commands sent while measuring are stale.
@@ -542,6 +576,21 @@ impl Worker {
             }
             // Clipping is judged on the raw input, before filtering changes the waveform.
             clipped |= buf.iter().filter(|v| v.abs() >= CLIP_LEVEL).count() >= CLIP_SAMPLES;
+            if let (Some(a), Some(tap)) = (&mut aec, &mut self.tap) {
+                let first = self.reader.samples_read() - buf.len() as u64;
+                far.resize(buf.len(), 0.0);
+                tap.played_during(self.reader.timeline(), first, &mut far);
+                cleaned.clear();
+                a.process(&buf, &far, &mut cleaned);
+                std::mem::swap(&mut buf, &mut cleaned);
+                if self.reader.samples_read() - last_state >= u64::from(SAMPLE_RATE) / 2 {
+                    last_state = self.reader.samples_read();
+                    self.send(Event::Aec(a.state()));
+                }
+                if buf.is_empty() {
+                    continue;
+                }
+            }
             cleaner.process(&mut buf);
             out.clear();
             tracker.push(&buf, &mut out);

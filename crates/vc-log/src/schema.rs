@@ -99,6 +99,20 @@ pub struct Setup {
     /// "noise-suppression", "auto-gain"); absent when none was found or not checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_processing: Option<Vec<String>>,
+    /// The echo canceller (sing-along), when it ran: its latest state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub echo_canceller: Option<EchoCancellerRecord>,
+}
+
+/// The echo canceller's state as last seen in a session.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct EchoCancellerRecord {
+    /// It removes at least 6 dB of the playback.
+    pub converged: bool,
+    /// How much of the playback it removes while only the playback sounds, dB.
+    pub echo_reduction_db: Option<f64>,
+    /// Delay from the speakers to the mic, ms.
+    pub delay_ms: Option<f64>,
 }
 
 /// One take as listed in `session.json`; details are in its own file.
