@@ -269,6 +269,10 @@ pub struct TakeMetrics {
     pub notes_kept: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contour_ok: Option<bool>,
+    /// Interval and melody takes: the first sung note against the first asked one, cents. Beyond
+    /// the tolerance the take is a miss, whatever the steps (it began on another note).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_cents: Option<f64>,
     /// Drone takes: the mic heard the drone, so the tuning cannot be trusted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drone_leak: Option<bool>,
@@ -363,6 +367,9 @@ pub struct MelodyRecord {
     pub note_s: f64,
     /// Median offset of the sung notes from the asked ones, cents: where the singer started.
     pub offset_cents: Option<f64>,
+    /// The first sung note against the first asked one, cents (absent in takes before 2026-12-02).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_cents: Option<f64>,
     /// Median of the step errors, cents.
     pub interval_error_cents: Option<f64>,
     pub notes_kept: u32,

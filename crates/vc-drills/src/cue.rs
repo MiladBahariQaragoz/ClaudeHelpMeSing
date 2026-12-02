@@ -95,7 +95,8 @@ fn drone_cue(r: &TakeResult, d: &DroneScore) -> String {
     }
 }
 
-/// Interval and melody takes: about the steps between the notes, not where the singer started.
+/// Interval and melody takes: about the steps between the notes, and the first note when it was too
+/// far from the note heard.
 fn melody_cue(r: &TakeResult, m: &MelodyScore) -> String {
     let (kept, n) = (m.kept(), m.expected());
     match r.outcome {
@@ -113,20 +114,27 @@ fn melody_cue(r: &TakeResult, m: &MelodyScore) -> String {
     if !m.contour_ok() {
         return "A step went the wrong way. Picture the tune as a path up and down a hill, and follow its shape.".into();
     }
-    let start = m.offset_cents.filter(|o| o.abs() >= 100.0).map(|o| {
-        let semis = (o / 100.0).round().abs() as i32;
+    // The first note counts when it is too far from the note that was heard.
+    let start = m.start_cents().filter(|_| !m.started_on_note()).map(|o| {
         let dir = if o > 0.0 { "high" } else { "low" };
-        let unit = if semis == 1 { "semitone" } else { "semitones" };
-        format!("You started about {semis} {unit} {dir}, ")
+        if o.abs() < 100.0 {
+            format!("You started about {:.0} cents {dir}, ", o.abs())
+        } else {
+            let semis = (o / 100.0).round().abs() as i32;
+            let unit = if semis == 1 { "semitone" } else { "semitones" };
+            format!("You started about {semis} {unit} {dir}, ")
+        }
     });
     let e = m.interval_error_cents().unwrap_or(0.0);
     if m.passed() {
-        return match start {
-            Some(s) => {
-                format!("{s}but every step was the right size. Next time, start on the note you heard.")
-            }
-            None => "Every step landed. Remember the size of those jumps.".into(),
-        };
+        return "Every step landed. Remember the size of those jumps.".into();
+    }
+    if m.steps_passed()
+        && let Some(s) = &start
+    {
+        return format!(
+            "{s}so the tune began on another note, though every step was the right size. Hum the first note back exactly before you move on."
+        );
     }
     let text = if e < 0.0 {
         format!(
