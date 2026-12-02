@@ -61,6 +61,130 @@ pub enum DrillKind {
     Contrast,
 }
 
+/// One way to sing a take in a shake-up block (P4-08).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Variation {
+    Sad,
+    Happy,
+    Tender,
+    Angry,
+    Slow,
+    Fast,
+    Soft,
+    Loud,
+    Oo,
+    Ah,
+    Ee,
+}
+
+impl Variation {
+    pub const ALL: [Variation; 11] = [
+        Variation::Sad,
+        Variation::Happy,
+        Variation::Tender,
+        Variation::Angry,
+        Variation::Slow,
+        Variation::Fast,
+        Variation::Soft,
+        Variation::Loud,
+        Variation::Oo,
+        Variation::Ah,
+        Variation::Ee,
+    ];
+
+    /// As written in plans and logs.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Variation::Sad => "sad",
+            Variation::Happy => "happy",
+            Variation::Tender => "tender",
+            Variation::Angry => "angry",
+            Variation::Slow => "slow",
+            Variation::Fast => "fast",
+            Variation::Soft => "soft",
+            Variation::Loud => "loud",
+            Variation::Oo => "oo",
+            Variation::Ah => "ah",
+            Variation::Ee => "ee",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|v| v.as_str() == s)
+    }
+
+    /// The card's heading for the take.
+    pub fn label(self) -> &'static str {
+        match self {
+            Variation::Sad => "Sad",
+            Variation::Happy => "Happy",
+            Variation::Tender => "Tender",
+            Variation::Angry => "Angry",
+            Variation::Slow => "Slow",
+            Variation::Fast => "Fast",
+            Variation::Soft => "Soft",
+            Variation::Loud => "Loud",
+            Variation::Oo => "On \"oo\"",
+            Variation::Ah => "On \"ah\"",
+            Variation::Ee => "On \"ee\"",
+        }
+    }
+
+    /// How to sing it, for the card.
+    pub fn how(self) -> &'static str {
+        match self {
+            Variation::Sad => "Sing it sad, as if saying goodbye.",
+            Variation::Happy => "Sing it happy, with a smile you can hear.",
+            Variation::Tender => "Sing it tenderly, as to a sleeping child.",
+            Variation::Angry => "Sing it with an edge of anger, firm but never shouted.",
+            Variation::Slow => "Take your time: everything a little slower and longer.",
+            Variation::Fast => "Keep it light and quick; notes shorter.",
+            Variation::Soft => "Soft, but still a clear note.",
+            Variation::Loud => "Loud and free, never pushed.",
+            Variation::Oo => "Sing it all on \"oo\", lips rounded.",
+            Variation::Ah => "Sing it all on \"ah\", jaw easy.",
+            Variation::Ee => "Sing it all on \"ee\", tongue forward.",
+        }
+    }
+}
+
+/// The ways of a shake-up block, 2 to 6 of them, no repeats. Small enough to copy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Vary {
+    len: u8,
+    ways: [Variation; 6],
+}
+
+impl Vary {
+    pub fn new(ways: &[Variation]) -> Result<Self, String> {
+        if !(2..=6).contains(&ways.len()) {
+            return Err("needs 2 to 6 ways".into());
+        }
+        if ways.iter().enumerate().any(|(i, w)| ways[..i].contains(w)) {
+            return Err("lists a way twice".into());
+        }
+        let mut a = [Variation::Sad; 6];
+        a[..ways.len()].copy_from_slice(ways);
+        Ok(Vary { len: ways.len() as u8, ways: a })
+    }
+
+    pub fn ways(&self) -> &[Variation] {
+        &self.ways[..self.len as usize]
+    }
+}
+
+impl<'de> Deserialize<'de> for Vary {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let names = Vec::<String>::deserialize(d)?;
+        let ways = names
+            .iter()
+            .map(|n| Variation::parse(n).ok_or_else(|| format!("unknown way \"{n}\"")))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(serde::de::Error::custom)?;
+        Vary::new(&ways).map_err(serde::de::Error::custom)
+    }
+}
+
 /// A physical condition a block is sung under (P4-07).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -346,6 +470,9 @@ pub struct Params {
     /// logged, so its effect can be compared with plain takes.
     #[serde(default)]
     pub condition: Option<Condition>,
+    /// Shake-up: 2–6 ways to sing, one per take in shuffled order (every way before a repeat).
+    #[serde(default)]
+    pub vary: Option<Vary>,
     /// Drone drill: the major-scale degrees to sing, in order (1–8; default 1-3-5-3-1).
     #[serde(default)]
     pub degrees: Option<Degrees>,
@@ -524,6 +651,9 @@ impl DrillDef {
             || (def.kind != DrillKind::Phrase && p.max_s.is_some())
         {
             return Err(err("max_s must be 3 to 30 seconds, and only on the phrase drill".into()));
+        }
+        if matches!(def.kind, DrillKind::Contrast | DrillKind::Hiss) && p.vary.is_some() {
+            return Err(err("vary is not for the contrast drill or s-z (they set the way already)".into()));
         }
         if def.kind != DrillKind::Contrast && p.contrast.is_some() {
             return Err(err("contrast is only for the contrast drill".into()));

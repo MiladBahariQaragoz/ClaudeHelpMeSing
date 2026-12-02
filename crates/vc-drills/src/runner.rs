@@ -45,6 +45,9 @@ pub struct Drill {
     text: Option<String>,
     /// Imitate drill: the reference.
     reference: Option<std::sync::Arc<crate::imitate::ImitateRef>>,
+    /// Shake-up: ways still to come before any repeats, and the current take's way.
+    vary_bag: Vec<crate::def::Variation>,
+    variation: Option<crate::def::Variation>,
 }
 
 impl Drill {
@@ -66,6 +69,8 @@ impl Drill {
             last_interval: None,
             text: None,
             reference: None,
+            vary_bag: Vec::new(),
+            variation: None,
         }
     }
 
@@ -102,6 +107,11 @@ impl Drill {
         self.tolerance.cents()
     }
 
+    /// Shake-up blocks: the way to sing the current take.
+    pub fn variation(&self) -> Option<crate::def::Variation> {
+        self.variation
+    }
+
     pub fn results(&self) -> &[TakeResult] {
         &self.results
     }
@@ -121,6 +131,9 @@ impl Drill {
             return Vec::new();
         }
         let task = self.pick_task();
+        if let Some(v) = self.params.vary {
+            self.pick_way(v);
+        }
         // "Imagine first" lengthens the silence before the turn.
         let mut timing = self.def.timing;
         timing.gap_s += self.params.imagine_s.unwrap_or(0.0);
@@ -317,6 +330,27 @@ impl Drill {
         Task::Melody { notes: vec![first as f32, (first + semis) as f32], note_s, heard }
     }
 
+    /// The next way of a shake-up block: every way once, in shuffled order, before any repeats;
+    /// a new round never starts with the way just sung.
+    fn pick_way(&mut self, vary: crate::def::Vary) -> crate::def::Variation {
+        if self.vary_bag.is_empty() {
+            let mut bag = vary.ways().to_vec();
+            for k in (1..bag.len()).rev() {
+                let j = (self.next_random() % (k as u64 + 1)) as usize;
+                bag.swap(k, j);
+            }
+            // Popped from the end: the first of the round is the last element.
+            if bag.len() > 1 && bag.last().copied() == self.variation {
+                let last = bag.len() - 1;
+                bag.swap(0, last);
+            }
+            self.vary_bag = bag;
+        }
+        let way = self.vary_bag.pop().expect("the bag was just filled");
+        self.variation = Some(way);
+        way
+    }
+
     /// A random whole note in `lo..=hi`, never the previous one (when the range allows).
     fn pick(&mut self, lo: i32, hi: i32) -> i32 {
         let span = (hi - lo + 1).max(1) as u64;
@@ -369,6 +403,24 @@ mod tests {
                 assert_eq!(seen, [-9, -7, -4, -2, 2, 4, 7, 9], "seed {seed}: {steps:?}");
             }
             assert!(steps.windows(2).all(|w| w[0] != w[1]), "seed {seed}: {steps:?}");
+        }
+    }
+
+    #[test]
+    fn a_shake_up_sings_every_way_before_repeating() {
+        use crate::def::{Variation, Vary};
+        let ways = [Variation::Sad, Variation::Happy, Variation::Oo, Variation::Fast];
+        let vary = Vary::new(&ways).unwrap();
+        for seed in 1..100 {
+            let def = crate::def::find("sustain").unwrap();
+            let mut d = Drill::new(def, crate::def::find("sustain").unwrap().defaults, 0.0, seed);
+            let drawn: Vec<Variation> = (0..12).map(|_| d.pick_way(vary)).collect();
+            for round in drawn.chunks(4) {
+                let mut seen: Vec<&str> = round.iter().map(|w| w.as_str()).collect();
+                seen.sort_unstable();
+                assert_eq!(seen, ["fast", "happy", "oo", "sad"], "seed {seed}: {drawn:?}");
+            }
+            assert!(drawn.windows(2).all(|w| w[0] != w[1]), "seed {seed}: {drawn:?}");
         }
     }
 

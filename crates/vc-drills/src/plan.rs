@@ -185,7 +185,7 @@ pub const PROBE_PROBLEMS: [&str; 16] = [
     "interval-size",
 ];
 const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
-pub const PARAM_KEYS: [&str; 17] = [
+pub const PARAM_KEYS: [&str; 18] = [
     "low",
     "high",
     "tolerance_cents",
@@ -203,6 +203,7 @@ pub const PARAM_KEYS: [&str; 17] = [
     "section",
     "contrast",
     "condition",
+    "vary",
 ];
 pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
 /// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
@@ -531,6 +532,27 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                     }
                 },
             };
+            only(
+                c,
+                "vary",
+                !matches!(kind_of, Some(DrillKind::Contrast | DrillKind::Hiss)),
+                "sung drills other than contrast and s-z",
+            );
+            let vary = match p.get("vary") {
+                None | Some(Value::Null) => None,
+                Some(v) => match serde_json::from_value::<crate::def::Vary>(v.clone()) {
+                    Ok(x) => Some(x),
+                    Err(e) => {
+                        c.err(
+                            &format!("{pp}.vary"),
+                            format!(
+                                "must list 2 to 6 different ways from sad, happy, tender, angry, slow, fast, soft, loud, oo, ah, ee: {e}"
+                            ),
+                        );
+                        None
+                    }
+                },
+            };
             only(c, "contrast", kind_of == Some(DrillKind::Contrast), "the contrast drill");
             let contrast = match p.get("contrast") {
                 None | Some(Value::Null) => None,
@@ -602,6 +624,9 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                 }
                 if condition.is_some() {
                     params.condition = condition;
+                }
+                if vary.is_some() {
+                    params.vary = vary;
                 }
                 params.low = low.unwrap_or(params.low);
                 params.high = high.unwrap_or(params.high);
@@ -978,6 +1003,10 @@ impl Block {
                 }
             }
         }
+        if let Some(v) = self.params.vary {
+            let names: Vec<&str> = v.ways().iter().map(|w| w.as_str()).collect();
+            s.push_str(&format!(", shake-up: {}", names.join(" / ")));
+        }
         if let Some(c) = self.params.condition.filter(|c| *c != def::Condition::None) {
             s.push_str(&format!(", {}", c.label().to_lowercase()));
         }
@@ -1062,6 +1091,15 @@ mod tests {
                 .contains("direction")
         );
         assert!(errs(r#"{"drill_id": "melody-echo", "params": {"length": 9}}"#)[0].contains("2 to 8"));
+        let p = one_block(
+            r#"{"drill_id": "five-note-scale", "reps": 6, "params": {"vary": ["sad", "happy", "oo"]}}"#,
+        )
+        .unwrap();
+        assert_eq!(p.blocks[0].params.vary.unwrap().ways().len(), 3);
+        assert!(p.blocks[0].describe().contains("shake-up: sad / happy / oo"), "{}", p.blocks[0].describe());
+        assert!(errs(r#"{"drill_id": "sustain", "params": {"vary": ["sad"]}}"#)[0].contains("2 to 6"));
+        assert!(errs(r#"{"drill_id": "sustain", "params": {"vary": ["sad", "sad"]}}"#)[0].contains("twice"));
+        assert!(errs(r#"{"drill_id": "s-z", "params": {"vary": ["sad", "oo"]}}"#)[0].contains("only for"));
         let p = one_block(r#"{"drill_id": "sustain", "reps": 4, "params": {"condition": "straw"}}"#).unwrap();
         assert_eq!(p.blocks[0].params.condition, Some(def::Condition::Straw));
         assert!(p.blocks[0].describe().ends_with(", with a straw"), "{}", p.blocks[0].describe());
