@@ -200,6 +200,10 @@ pub struct Digest {
     /// Ear training over the period, with the items due now (see `with_ear`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ear: Option<crate::ear::EarDigest>,
+    /// Personal experiments that have started: each condition and the verdict so far (see
+    /// `with_experiments`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub experiments: Vec<crate::experiment::ExperimentResult>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -478,6 +482,7 @@ pub fn build(
         voice_map: None,
         voice_type: None,
         ear: None,
+        experiments: Vec::new(),
         gain_drift: None,
     }
 }
@@ -830,6 +835,13 @@ pub fn with_ear(
     d
 }
 
+/// Adds every started experiment's result (all sessions count, not only the period's: an
+/// experiment's days are its own span).
+pub fn with_experiments(mut d: Digest, root: &Path, all: &[Loaded], today: jiff::civil::Date) -> Digest {
+    d.experiments = crate::experiment::analyze_all(root, all, today);
+    d
+}
+
 /// What `vcoach problems` reports.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ProblemReport {
@@ -907,6 +919,12 @@ pub fn render(d: &Digest) -> String {
     }
     if let Some(e) = &d.ear {
         let _ = write!(o, "\n{}", crate::ear::render_digest(e));
+    }
+    if !d.experiments.is_empty() {
+        let _ = writeln!(o, "\nExperiments:");
+        for x in &d.experiments {
+            let _ = write!(o, "{}", crate::experiment::render(x));
+        }
     }
     if !d.trends.is_empty() {
         let _ = writeln!(o, "\nBy session, oldest first:");

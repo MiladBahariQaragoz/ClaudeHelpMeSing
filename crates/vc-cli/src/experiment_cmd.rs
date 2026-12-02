@@ -96,63 +96,44 @@ pub fn check(e: &Experiment) -> Vec<String> {
     out
 }
 
-/// `vcoach experiment status [id]`: each experiment, where it stands and the takes so far.
-pub fn status(id: Option<&str>) -> ExitCode {
+/// `vcoach experiment status [id] [--json]`: each started experiment's result so far.
+pub fn status(id: Option<&str>, json: bool) -> ExitCode {
     let Some(root) = crate::data_dir() else { return ExitCode::FAILURE };
     let (all, bad) = experiment::load_all(&root);
     for b in bad {
         eprintln!("vcoach: cannot read {b}");
     }
-    let chosen: Vec<&Experiment> = all.iter().filter(|e| id.is_none_or(|i| e.id == i)).collect();
-    if chosen.is_empty() {
-        match id {
-            Some(i) => eprintln!("vcoach: no experiment {i}"),
-            None => out!("No experiments. Start one with vcoach experiment start <file>."),
-        }
-        return if id.is_some() { ExitCode::FAILURE } else { ExitCode::SUCCESS };
+    if let Some(i) = id
+        && !all.iter().any(|e| e.id == i)
+    {
+        eprintln!("vcoach: no experiment {i}");
+        return ExitCode::FAILURE;
     }
     let (sessions, _) = vc_log::digest::load_sessions(&root);
-    let today = experiment::today();
-    for (n, e) in chosen.iter().enumerate() {
+    let results: Vec<_> = experiment::analyze_all(&root, &sessions, experiment::today())
+        .into_iter()
+        .filter(|r| id.is_none_or(|i| r.id == i))
+        .collect();
+    if json {
+        match serde_json::to_string_pretty(&results) {
+            Ok(text) => out!("{text}"),
+            Err(e) => {
+                eprintln!("vcoach: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+        return ExitCode::SUCCESS;
+    }
+    if results.is_empty() {
+        out!("No experiments. Start one with vcoach experiment start <file>.");
+    }
+    for (n, r) in results.iter().enumerate() {
         if n > 0 {
             out!("");
         }
-        out!("{}", render(e, &sessions, today).trim_end());
+        out!("{}", experiment::render(r).trim_end());
     }
     ExitCode::SUCCESS
-}
-
-/// One experiment in words.
-pub fn render(e: &Experiment, sessions: &[vc_log::digest::Loaded], today: jiff::civil::Date) -> String {
-    use std::fmt::Write as _;
-    let mut o = String::new();
-    let _ = writeln!(o, "{}: {}", e.id, e.question);
-    let what = experiment::measure(&e.measure).map_or("", |m| m.2);
-    let _ = writeln!(o, "  measure: {} ({what}) on {}", e.measure, e.drill_id);
-    let state = match e.day(today) {
-        Day::NotStarted => "not started".to_string(),
-        Day::Running { index, condition } => {
-            format!("day {} of {}; today: {}", index + 1, e.days, e.conditions[condition].id)
-        }
-        Day::Finished => format!("finished ({} days)", e.days),
-        Day::Stopped => format!("stopped on {}", e.stopped_on.as_deref().unwrap_or("?")),
-    };
-    let _ = writeln!(o, "  {state}");
-    let blind = if e.blindable() { "blind (only the feedback level differs)" } else { "not blind" };
-    let _ = writeln!(o, "  {blind}");
-    for c in &e.conditions {
-        let takes = sessions
-            .iter()
-            .flat_map(|l| &l.session.takes)
-            .filter(|t| {
-                t.drill_id == e.drill_id
-                    && t.experiment.as_ref().is_some_and(|x| x.id == e.id && x.condition == c.id)
-            })
-            .count();
-        let days = e.schedule().iter().filter(|&&k| e.conditions[k].id == c.id).count();
-        let _ = writeln!(o, "  {}: {days} days planned, {takes} takes logged", c.id);
-    }
-    o
 }
 
 /// `vcoach experiment stop <id>`: no condition is applied from today on.
