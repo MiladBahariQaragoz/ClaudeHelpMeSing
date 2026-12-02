@@ -16,7 +16,7 @@ use serde::Serialize;
 use std::path::Path;
 
 /// Every problem id the rules can report (plan blocks' `probe.problem` takes these).
-pub const IDS: [&str; 16] = [
+pub const IDS: [&str; 18] = [
     "inaccurate-pitch",
     "scooping",
     "flat-endings",
@@ -33,6 +33,8 @@ pub const IDS: [&str; 16] = [
     "pitch-mapping",
     "melody-memory",
     "interval-size",
+    "flat-dynamics",
+    "late-vibrato",
 ];
 
 /// Default look-back of `vcoach problems`.
@@ -178,6 +180,9 @@ struct Period<'a> {
     checks: Vec<(f64, usize)>,
     /// Quiz questions: family, answers offered, answered right, session, take number.
     quiz: Vec<(String, usize, bool, usize, usize)>,
+    /// Long notes (0.8 s+) of phrase and imitate takes: when their vibrato set in (`None`:
+    /// never), with their session.
+    long_notes: Vec<(Option<f64>, usize)>,
 }
 
 impl<'a> Period<'a> {
@@ -188,6 +193,7 @@ impl<'a> Period<'a> {
         let mut probes = Vec::new();
         let mut checks = Vec::new();
         let mut quiz = Vec::new();
+        let mut long_notes = Vec::new();
         for (si, l) in input.sessions.iter().enumerate() {
             let dir = input.root.join("sessions").join(&l.folder);
             for t in &l.session.takes {
@@ -219,9 +225,12 @@ impl<'a> Period<'a> {
                 if let Some(v) = &d.voice {
                     a_f1.extend(v.vowels.iter().filter(|w| w.vowel == "a").filter_map(|w| w.f1_hz));
                 }
+                if let Some(e) = &d.expression {
+                    long_notes.extend(e.notes.iter().filter(|n| n.long).map(|n| (n.vibrato.map(|v| v.onset_s), si)));
+                }
             }
         }
-        Self { takes, sessions: input.sessions.len(), drifts, a_f1, probes, checks, quiz }
+        Self { takes, sessions: input.sessions.len(), drifts, a_f1, probes, checks, quiz, long_notes }
     }
 
     /// The two arms of the probes sung for `problem`, compared (at least two takes each).
@@ -924,6 +933,86 @@ fn interval_size(p: &Period) -> Option<Draft> {
     })
 }
 
+/// Expressive phrases move in loudness; under this median range (5th to 95th percentile), dB,
+/// the phrases sound flat.
+const FLAT_RANGE_DB: f64 = 6.0;
+const EXPRESSIVE: &[&str] = &["phrase", "imitate"];
+
+fn flat_dynamics(p: &Period) -> Option<Draft> {
+    let (ranges, sessions) = p.values(EXPRESSIVE, |m| m.dynamic_range_db);
+    if ranges.len() < 4 {
+        return None;
+    }
+    let med = median(ranges.clone())?;
+    (med < FLAT_RANGE_DB).then(|| Draft {
+        id: "flat-dynamics",
+        name: "Flat dynamics",
+        takes: ranges.len(),
+        sessions,
+        strength: ((FLAT_RANGE_DB - med) / 4.0).min(1.0),
+        evidence: vec![format!(
+            "phrases: loudness moves only {med:.1} dB (median of {} takes; expressive phrases usually move {FLAT_RANGE_DB:.0} dB or more)",
+            ranges.len()
+        )],
+        probe: None,
+        drills: &["messa-di-voce", "contrast", "phrase"],
+        measures: &[],
+    })
+}
+
+/// Vibrato that sets in later than this into a long note, seconds, sounds tacked on.
+const LATE_VIBRATO_S: f64 = 0.6;
+const VERY_LATE_VIBRATO_S: f64 = 1.0;
+
+fn late_vibrato(p: &Period, style: &Style) -> Option<Draft> {
+    let expected = style.vibrato == "expected";
+    if !expected && style.vibrato != "optional" {
+        return None;
+    }
+    if p.long_notes.len() < 5 {
+        return None;
+    }
+    let onsets: Vec<f64> = p.long_notes.iter().filter_map(|n| n.0).collect();
+    let share = onsets.len() as f64 / p.long_notes.len() as f64;
+    let mut sessions: Vec<usize> = p.long_notes.iter().map(|n| n.1).collect();
+    sessions.dedup();
+    let mut evidence = Vec::new();
+    let mut strength: f64 = 0.0;
+    if expected && share < 0.3 {
+        evidence.push(format!(
+            "vibrato on {:.0}% of {} long phrase notes; {} expects it",
+            share * 100.0,
+            p.long_notes.len(),
+            style.name
+        ));
+        strength = strength.max((0.3 - share) / 0.3);
+    }
+    let late = if expected { LATE_VIBRATO_S } else { VERY_LATE_VIBRATO_S };
+    if onsets.len() >= 3
+        && let Some(m) = median(onsets.clone()).filter(|m| *m > late)
+    {
+        evidence.push(format!(
+            "vibrato sets in {m:.1} s into long notes (median of {}; under {late:.1} s sounds part of the note)",
+            onsets.len()
+        ));
+        strength = strength.max(((m - late) / late).min(1.0));
+    }
+    if evidence.is_empty() {
+        return None;
+    }
+    Some(Draft {
+        id: "late-vibrato",
+        name: "Late or missing vibrato in phrases",
+        takes: p.long_notes.len(),
+        sessions: sessions.len(),
+        strength,
+        evidence,
+        probe: None,
+        drills: &["sustain", "messa-di-voce", "phrase"],
+        measures: &[],
+    })
+}
+
 /// Every problem that passes its threshold, most likely first.
 pub fn find(input: &Input) -> Vec<Problem> {
     let p = Period::read(input);
@@ -942,6 +1031,8 @@ pub fn find(input: &Input) -> Vec<Problem> {
         pitch_mapping(&p, style),
         melody_memory(&p, style),
         interval_size(&p),
+        flat_dynamics(&p),
+        late_vibrato(&p, style),
     ]
     .into_iter()
     .flatten()

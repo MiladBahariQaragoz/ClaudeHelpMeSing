@@ -87,25 +87,23 @@ impl ContrastSet {
 /// One sentence on whether the measure that separates the pair's extremes did, and where the
 /// middle way landed between them.
 pub fn reading(pair: ContrastPair, takes: &[TakeSummary]) -> String {
-    let (what, get): (&str, fn(&TakeSummary) -> Option<f64>) = match pair {
-        ContrastPair::PressedBreathy => ("H1–H2", |t| t.summary.h1_h2_db),
-        ContrastPair::Mouth => ("the mouth opening", |t| t.summary.mouth_open_median.or(t.summary.f1_hz)),
-        ContrastPair::DarkBright => ("F2", |t| t.summary.f2_hz),
-        ContrastPair::SoftLoud => ("the level", |t| t.summary.loudness_dbfs),
+    let what = vc_log::art::contrast_measure(pair.as_str()).map_or("the measure", |m| m.0);
+    let share = match takes {
+        [a, b, mid, ..] => vc_log::art::contrast_share(pair.as_str(), [a, b, mid]),
+        _ => None,
     };
-    let [Some(a), Some(b), Some(mid)] = [0, 1, 2].map(|i| takes.get(i).and_then(get)) else {
+    let Some(share) = share else {
         return format!("{what} could not be measured on all three takes; listen back instead.");
     };
     let ways = pair.ways();
     // The first extreme should read lower on each measure (pressed: lower H1–H2; closed mouth:
     // less open; dark: lower F2; soft: lower level).
-    if a >= b {
+    let Some(share) = share else {
         return format!(
             "{what} did not separate {} from {}: make the two extremes more different next time.",
             ways[0], ways[1]
         );
-    }
-    let share = (mid - a) / (b - a);
+    };
     if (0.2..=0.8).contains(&share) {
         format!("{} landed between the two on {what}: that is the middle you want.", capital(ways[2]))
     } else {

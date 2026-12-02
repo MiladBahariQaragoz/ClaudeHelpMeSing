@@ -176,7 +176,7 @@ pub const TOP_KEYS: [&str; 8] =
 pub const BLOCK_KEYS: [&str; 9] =
     ["drill_id", "reps", "params", "cue", "feedback_level", "note", "probe", "items", "experiment"];
 /// Problems a probe block may test (the ids of `vcoach problems`).
-pub const PROBE_PROBLEMS: [&str; 16] = [
+pub const PROBE_PROBLEMS: [&str; 18] = [
     "inaccurate-pitch",
     "scooping",
     "flat-endings",
@@ -193,6 +193,8 @@ pub const PROBE_PROBLEMS: [&str; 16] = [
     "pitch-mapping",
     "melody-memory",
     "interval-size",
+    "flat-dynamics",
+    "late-vibrato",
 ];
 const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
 pub const PARAM_KEYS: [&str; 19] = [
