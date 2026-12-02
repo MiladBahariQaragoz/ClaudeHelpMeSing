@@ -248,7 +248,7 @@ fn backfill_expression(
         .expression
         .as_ref()
         .is_some_and(|e| e.analysis_version == crate::expression::EXPRESSION_ANALYSIS_VERSION);
-    if detail.phrase.is_none() || (current && !force) {
+    if (detail.phrase.is_none() && detail.imitation.is_none()) || (current && !force) {
         return Ok(None);
     }
     let frames = read_frames_csv(&std::fs::read_to_string(dir.join(csv))?);
@@ -278,7 +278,7 @@ pub fn analyze_session(root: &Path, folder: &str, force: bool) -> io::Result<Bac
     let mut report = Backfill::default();
     let mut changed = false;
     for t in &mut session.takes {
-        // Phrase takes: the expression needs only the frames.
+        // Phrase and imitate takes: the expression needs only the frames.
         if let Some(csv) = &t.frames_csv {
             match backfill_expression(&dir, &t.file, csv, force) {
                 Ok(Some((detail, e))) => {
