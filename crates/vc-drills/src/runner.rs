@@ -5,7 +5,7 @@ use crate::call_response::{Outcome, Take, TakeEvent, TakeResult};
 use crate::def::{DrillDef, DrillKind, Params};
 use crate::hold::LevelPoint;
 use crate::task::Task;
-use crate::theory::{Interval, MelodyRules, Mode, melody};
+use crate::theory::{Direction, Interval, MelodyRules, Mode, melody};
 use crate::tolerance::Tolerance;
 use vc_dsp::notes::PitchPoint;
 
@@ -38,7 +38,9 @@ pub struct Drill {
     /// Pitches of the singer's model takes to match instead of tones (pitch matching only).
     models: Vec<f32>,
     last_model: Option<u32>,
-    last_interval: Option<Interval>,
+    /// Interval and direction pairs still to come before any repeats (interval drills).
+    interval_bag: Vec<(Interval, Direction)>,
+    last_interval: Option<(Interval, Direction)>,
 }
 
 impl Drill {
@@ -56,6 +58,7 @@ impl Drill {
             last_target: None,
             models: Vec::new(),
             last_model: None,
+            interval_bag: Vec::new(),
             last_interval: None,
         }
     }
@@ -235,21 +238,33 @@ impl Drill {
         }
     }
 
-    /// An interval take: an interval from the set (never the previous one when there are more) and
-    /// a direction, on a first note that keeps both notes in range. Intervals wider than the range
-    /// are skipped; when none fits, the smallest is used from the bottom of the range.
+    /// An interval take: an interval from the set and a direction, on a first note that keeps both
+    /// notes in range. Every interval and direction comes once, in random order, before any comes
+    /// again (and never the same twice in a row when there are more), so a short block still covers
+    /// the whole set evenly. Intervals wider than the range are skipped; when none fits, the
+    /// smallest is used from the bottom of the range.
     fn pick_interval(&mut self, lo: i32, hi: i32) -> Task {
         let set = self.params.interval_set();
         let dirs = self.params.directions().list();
         let fits: Vec<Interval> = set.list().into_iter().filter(|i| i.semitones() <= hi - lo).collect();
         let pool = if fits.is_empty() { set.list().into_iter().take(1).collect() } else { fits };
-        let mut i = pool[(self.next_random() % pool.len() as u64) as usize];
-        if pool.len() > 1 && Some(i) == self.last_interval {
-            let k = pool.iter().position(|x| *x == i).unwrap_or(0);
-            i = pool[(k + 1 + (self.next_random() % (pool.len() as u64 - 1)) as usize) % pool.len()];
+        self.interval_bag.retain(|(i, d)| pool.contains(i) && dirs.contains(d));
+        if self.interval_bag.is_empty() {
+            let mut bag: Vec<(Interval, Direction)> =
+                pool.iter().flat_map(|&i| dirs.iter().map(move |&d| (i, d))).collect();
+            // Fisher-Yates; the bag is drawn from the back.
+            for k in (1..bag.len()).rev() {
+                let j = (self.next_random() % (k as u64 + 1)) as usize;
+                bag.swap(k, j);
+            }
+            if bag.len() > 1 && bag.last().copied() == self.last_interval {
+                let last = bag.len() - 1;
+                bag.swap(0, last);
+            }
+            self.interval_bag = bag;
         }
-        self.last_interval = Some(i);
-        let dir = dirs[(self.next_random() % dirs.len() as u64) as usize];
+        let (i, dir) = self.interval_bag.pop().expect("the bag was just filled");
+        self.last_interval = Some((i, dir));
         let semis = i.semitones() * dir.sign();
         // First notes that keep the second in range.
         let (from, to) = if semis > 0 { (lo, hi - semis) } else { (lo - semis, hi) };
@@ -277,5 +292,50 @@ impl Drill {
         self.rng ^= self.rng << 25;
         self.rng ^= self.rng >> 27;
         self.rng.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 33
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theory::{Directions, IntervalSet};
+    use std::collections::HashMap;
+
+    fn interval_drill(intervals: &[Interval], seed: u64) -> Drill {
+        let def = crate::def::find("interval-echo").unwrap();
+        let mut params = def.defaults;
+        params.intervals = Some(IntervalSet::of(intervals));
+        params.direction = Some(Directions::Both);
+        Drill::new(def, params, 0.0, seed)
+    }
+
+    fn drawn(task: &Task) -> i32 {
+        let Task::Melody { notes, .. } = task else { panic!("{task:?}") };
+        (notes[1] - notes[0]) as i32
+    }
+
+    #[test]
+    fn interval_takes_cover_every_interval_and_direction_before_repeating() {
+        let set = [Interval::MajorSecond, Interval::MajorThird, Interval::PerfectFifth, Interval::MajorSixth];
+        for seed in 1..200 {
+            let mut d = interval_drill(&set, seed);
+            let steps: Vec<i32> = (0..16).map(|_| drawn(&d.pick_interval(43, 54))).collect();
+            for round in steps.chunks(8) {
+                let mut seen: Vec<i32> = round.to_vec();
+                seen.sort_unstable();
+                assert_eq!(seen, [-9, -7, -4, -2, 2, 4, 7, 9], "seed {seed}: {steps:?}");
+            }
+            assert!(steps.windows(2).all(|w| w[0] != w[1]), "seed {seed}: {steps:?}");
+        }
+    }
+
+    #[test]
+    fn intervals_wider_than_the_range_stay_out_of_the_bag() {
+        let mut d = interval_drill(&[Interval::MajorSecond, Interval::Octave], 5);
+        let mut count: HashMap<i32, u32> = HashMap::new();
+        for _ in 0..10 {
+            *count.entry(drawn(&d.pick_interval(43, 50))).or_default() += 1;
+        }
+        assert_eq!(count, HashMap::from([(2, 5), (-2, 5)]));
     }
 }
