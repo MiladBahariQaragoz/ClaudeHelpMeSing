@@ -74,5 +74,8 @@ fn the_digest_shows_expression_imitation_and_contrast() {
     let text = digest::render(&d);
     assert!(text.contains("phrase: 6 takes, loudness range 6 dB (first session 4 dB, last 8 dB)"), "{text}");
     assert!(text.contains("My scale (r-scale): 4 takes, similarity 50 → 80 (best 80)"), "{text}");
-    assert!(text.contains("pressed-breathy: 2 sets; 2 separated on H1–H2, the middle between them in 1"), "{text}");
+    assert!(
+        text.contains("pressed-breathy: 2 sets; 2 separated on H1–H2, the middle between them in 1"),
+        "{text}"
+    );
 }
