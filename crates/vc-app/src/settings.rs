@@ -27,6 +27,10 @@ pub struct Settings {
     /// Unset or unknown: pop. Logged with each session; the coach judges problems by it.
     #[serde(default)]
     pub style: Option<String>,
+    /// Output (PipeWire node name) last picked with `--out`; used when `--out` is not given and
+    /// that output is present. `--out default` forgets it and follows the system default again.
+    #[serde(default)]
+    pub output: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -56,6 +60,7 @@ impl Default for Settings {
             backlight_ok: false,
             rate_takes: false,
             style: None,
+            output: None,
         }
     }
 }
@@ -101,6 +106,16 @@ impl Settings {
     pub fn store_backlight_ok() -> std::io::Result<()> {
         let mut s = Self::load();
         s.backlight_ok = true;
+        s.save()
+    }
+
+    /// Remembers the output picked with `--out` (`None`: follow the system default) and saves.
+    pub fn store_output(node: Option<&str>) -> std::io::Result<()> {
+        let mut s = Self::load();
+        if s.output.as_deref() == node {
+            return Ok(());
+        }
+        s.output = node.map(str::to_string);
         s.save()
     }
 
