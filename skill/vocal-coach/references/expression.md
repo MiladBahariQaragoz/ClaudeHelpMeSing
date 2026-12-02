@@ -65,7 +65,8 @@ landing on one side, name that side ("your balanced tone sits close to pressed")
 
 ## Problems
 
-- `flat-dynamics`: phrases stay at one loudness. Plan `messa-di-voce` (swells), a `contrast` block
+- `flat-dynamics`: phrases stay at one loudness (read on `phrase` takes only; an imitation should
+  follow its reference, which may be flat). Plan `messa-di-voce` (swells), a `contrast` block
   on `soft-loud`, then the same `phrase` with `params.vary` of `soft` and `loud`. Check that
   `dynamic_range_db` rises in the digest's Expression block.
 - `late-vibrato`: vibrato missing or setting in late on long phrase notes, where the style wants

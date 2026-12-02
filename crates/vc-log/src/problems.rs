@@ -226,7 +226,9 @@ impl<'a> Period<'a> {
                     a_f1.extend(v.vowels.iter().filter(|w| w.vowel == "a").filter_map(|w| w.f1_hz));
                 }
                 if let Some(e) = &d.expression {
-                    long_notes.extend(e.notes.iter().filter(|n| n.long).map(|n| (n.vibrato.map(|v| v.onset_s), si)));
+                    long_notes.extend(
+                        e.notes.iter().filter(|n| n.long).map(|n| (n.vibrato.map(|v| v.onset_s), si)),
+                    );
                 }
             }
         }
@@ -936,10 +938,10 @@ fn interval_size(p: &Period) -> Option<Draft> {
 /// Expressive phrases move in loudness; under this median range (5th to 95th percentile), dB,
 /// the phrases sound flat.
 const FLAT_RANGE_DB: f64 = 6.0;
-const EXPRESSIVE: &[&str] = &["phrase", "imitate"];
 
+/// Phrases only: an imitation should follow its reference's loudness, which may itself be flat.
 fn flat_dynamics(p: &Period) -> Option<Draft> {
-    let (ranges, sessions) = p.values(EXPRESSIVE, |m| m.dynamic_range_db);
+    let (ranges, sessions) = p.values(&["phrase"], |m| m.dynamic_range_db);
     if ranges.len() < 4 {
         return None;
     }
