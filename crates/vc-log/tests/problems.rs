@@ -161,3 +161,62 @@ fn the_style_sets_the_tolerances() {
     assert!(pitch.evidence[0].contains("±20"), "{pitch:#?}");
     assert_eq!(pitch.strength, 1.0);
 }
+
+/// Two sessions of six phrases each: loudness moving only 3 dB, and long notes whose vibrato comes
+/// 1.2 s in or not at all.
+fn phrases(root: &std::path::Path, style: &str) {
+    for day in 1..=2 {
+        let started = at(&format!("2026-12-{day:02}T19:05:12+01:00[+01:00]"));
+        let mut log = SessionLog::new(root.to_path_buf(), &format!("f{day:05}"), &started, "0.1.0", 48_000)
+            .with_style(style);
+        for i in 1..=6 {
+            let mut t = take(i);
+            t.summary.drill_id = "phrase".into();
+            t.detail.drill_id = "phrase".into();
+            let m = &mut t.summary.summary;
+            (m.cents_error, m.onset_cents) = (None, None);
+            m.dynamic_range_db = Some(3.0);
+            let note = |vibrato: Option<f64>| {
+                serde_json::json!({"start_s": 1.0, "dur_s": 1.6, "pitch": {"note": "A3", "hz": 220.0, "midi": 57.0},
+                    "onset_cents": null, "long": true,
+                    "vibrato": vibrato.map(|s| serde_json::json!({"onset_s": s, "rate_hz": 5.5, "extent_cents": 40.0}))})
+            };
+            t.detail.expression = Some(
+                serde_json::from_value(serde_json::json!({
+                    "analysis_version": 1, "span_s": 4.0,
+                    "notes": [note(Some(1.2)), note(None)],
+                    "slides": {"count": 0, "median_speed": null, "median_s": null, "scoops": 0},
+                    "loudness": {"range_db": 3.0, "peak_at": 0.5, "rise_db_per_s": 1.0, "fall_db_per_s": 1.0, "swells": 0},
+                    "timing": {"median_note_s": 1.6, "longest_note_s": 1.6, "gaps": 1, "median_gap_s": 0.3, "voiced_share": 0.8}
+                }))
+                .unwrap(),
+            );
+            log.write_take(t, None).unwrap();
+        }
+    }
+}
+
+#[test]
+fn flat_phrases_and_late_vibrato_are_found_for_styles_that_want_it() {
+    let found = |style: &str| {
+        let root = temp_root(&format!("problems-phrases-{style}"));
+        phrases(&root, style);
+        let (all, _) = digest::load_sessions(&root);
+        let r = digest::problems(&root, &all, &Since::parse("30d").unwrap(), 1_797_000_000);
+        std::fs::remove_dir_all(root).unwrap();
+        r
+    };
+    let classical = found("classical");
+    let get = |r: &digest::ProblemReport, id: &str| r.problems.iter().find(|p| p.id == id).cloned();
+    let flat = get(&classical, "flat-dynamics").expect("flat dynamics");
+    assert!(flat.evidence[0].contains("loudness moves only 3.0 dB (median of 12 takes"), "{flat:#?}");
+    let late = get(&classical, "late-vibrato").expect("late vibrato");
+    assert!(late.evidence.iter().any(|e| e.contains("vibrato sets in 1.2 s")), "{late:#?}");
+    assert!(!late.evidence.iter().any(|e| e.starts_with("vibrato on")), "half the notes have vibrato");
+    // Optional vibrato (pop): only "very late" counts, and 1.2 s is; rare (belt): never.
+    assert!(get(&found("pop"), "late-vibrato").is_some());
+    let belt_style =
+        vc_log::styles::all().iter().find(|s| s.vibrato == "rare").map(|s| s.id.clone()).unwrap();
+    assert!(get(&found(&belt_style), "late-vibrato").is_none());
+    assert!(get(&found(&belt_style), "flat-dynamics").is_some());
+}

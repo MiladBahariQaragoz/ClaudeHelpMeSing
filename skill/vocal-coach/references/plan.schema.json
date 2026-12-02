@@ -76,7 +76,7 @@
       "additionalProperties": false,
       "required": ["problem", "arm"],
       "properties": {
-        "problem": { "enum": ["inaccurate-pitch", "scooping", "flat-endings", "sharp-endings", "weak-breath", "mouth-closed", "face-tension", "breathy-tone", "pressed-tone", "register-break", "little-ring", "vibrato", "pitch-hearing", "pitch-mapping", "melody-memory", "interval-size"] },
+        "problem": { "enum": ["inaccurate-pitch", "scooping", "flat-endings", "sharp-endings", "weak-breath", "mouth-closed", "face-tension", "breathy-tone", "pressed-tone", "register-break", "little-ring", "vibrato", "pitch-hearing", "pitch-mapping", "melody-memory", "interval-size", "flat-dynamics", "late-vibrato"] },
         "arm": { "enum": ["plain", "helped"] }
       }
     },

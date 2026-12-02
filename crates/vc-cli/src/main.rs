@@ -242,6 +242,7 @@ fn digest_cmd(args: &[&str]) -> ExitCode {
     let d = digest::build(&sessions, &since, now_s, &now, &skipped);
     let d = digest::with_map(d, &root, &sessions, &since, now_s);
     let d = digest::with_ear(d, &root, &sessions, &since, now_s, vc_log::ear::today());
+    let d = digest::with_art(d, &root, &sessions, &since, now_s);
     let d = digest::with_experiments(d, &root, &sessions, vc_log::experiment::today());
     if json {
         match serde_json::to_string_pretty(&d) {

@@ -29,13 +29,16 @@ Everything goes through files and the `vcoach` command. You need no other tools.
    `references/problems.md` before you act on one.
 3. If the digest has an **Ear** section or a problem is one of `pitch-hearing`, `pitch-mapping`,
    `melody-memory` or `interval-size`, run `vcoach ear` too and read `references/ear.md`.
-4. Run `vcoach plan show` to see the plan the singer last had. Sessions that ran it carry its id
+4. If the digest has an **Expression**, **Imitation** or **Contrast sets** block, or a problem is
+   `flat-dynamics` or `late-vibrato`, read `references/expression.md`. If it has an
+   **Experiments** block, run `vcoach experiment status` and read `references/experiments.md`.
+5. Run `vcoach plan show` to see the plan the singer last had. Sessions that ran it carry its id
    ("plan <id>" in the digest). Takes outside the plan are free practice.
-5. Only if a question needs more detail, run `vcoach session show <id>`. It lists every take: target,
+6. Only if a question needs more detail, run `vcoach session show <id>`. It lists every take: target,
    outcome, error, cue in effect and ratings. The raw files are under
    `~/.local/share/vocal-coach/sessions/<folder>/` (or `$XDG_DATA_HOME/vocal-coach/`) (`session.json`, `takes/NNN_<drill>.json`, and
    10 ms frame CSVs). Open the frame CSVs only when a question really needs them.
-6. Read `references/metrics.md` before you interpret any number. Read `references/drills.md` and
+7. Read `references/metrics.md` before you interpret any number. Read `references/drills.md` and
    `references/cues.md` before you write a plan.
 
 If `vcoach` says there are no sessions, say so. Then offer a first plan that maps the singer's range
@@ -63,6 +66,17 @@ If `vcoach` says there are no sessions, say so. Then offer a first plan that map
   what is heard into the voice, or from losing the tune. `references/ear.md` says how to tell them
   apart and what to plan for each. Without an ear check in the logs, put a `pitch-discrimination`
   block (about 3 minutes, nothing to sing) at the start of the next plan before you decide.
+- **From exercises to music.** Once a problem's drill goes well, carry it into lines: a `phrase`
+  block with the singer's own line, or `imitate` on a short section of a reference they like (add
+  `"along": true` the first time). For tone problems (pressed, breathy, dark), a `contrast` set lets
+  the singer feel both extremes and find the middle. `references/expression.md` says how to read
+  the results.
+- **Questions a session cannot settle.** When the singer asks whether something works for them over
+  days (a straw warm-up, practising blind, imagining first), or a probe stays unclear twice, propose
+  a personal experiment (`references/experiments.md`): write the file, start it with
+  `vcoach experiment start`, and tag the drill's blocks with `"experiment": "<id>"` in every plan
+  while it runs. Report its verdict when `vcoach experiment status` gives one, with the days it
+  rests on.
 - **Rest days.** When the voice needs rest (see section 7), offer `vcoach plan quiet`: listening
   only, about 10 minutes.
 - **Style.** The singer's style (the digest's "style", default pop; `vcoach styles` lists them)
@@ -126,6 +140,8 @@ If `vcoach` says there are no sessions, say so. Then offer a first plan that map
    - To test a problem, add a probe pair: two blocks with
      `"probe": {"problem": "<id>", "arm": "plain"}` and `"arm": "helped"` (see
      `references/problems.md` for an example).
+   - While an experiment runs, keep its drill's blocks tagged `"experiment": "<id>"` and otherwise
+     the same from plan to plan.
    - Set `safety_note` when there is a reason to (see section 7), else `null`.
 2. Save it to a temporary file and run `vcoach plan validate <file>`. Fix every problem it lists,
    then validate again.

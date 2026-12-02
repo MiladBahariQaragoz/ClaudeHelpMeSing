@@ -204,6 +204,9 @@ pub struct Digest {
     /// `with_experiments`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub experiments: Vec<crate::experiment::ExperimentResult>,
+    /// Expression, imitation and contrast sets over the period (see `with_art`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub art: Option<crate::art::ArtDigest>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -483,6 +486,7 @@ pub fn build(
         voice_type: None,
         ear: None,
         experiments: Vec::new(),
+        art: None,
         gain_drift: None,
     }
 }
@@ -835,6 +839,13 @@ pub fn with_ear(
     d
 }
 
+/// Adds the expression, imitation and contrast section for the period (reads imitation take files).
+pub fn with_art(mut d: Digest, root: &Path, all: &[Loaded], since: &Since, now_s: i64) -> Digest {
+    let period: Vec<&Loaded> = all.iter().filter(|s| since.includes(s, now_s)).collect();
+    d.art = crate::art::digest(root, &period);
+    d
+}
+
 /// Adds every started experiment's result (all sessions count, not only the period's: an
 /// experiment's days are its own span).
 pub fn with_experiments(mut d: Digest, root: &Path, all: &[Loaded], today: jiff::civil::Date) -> Digest {
@@ -919,6 +930,9 @@ pub fn render(d: &Digest) -> String {
     }
     if let Some(e) = &d.ear {
         let _ = write!(o, "\n{}", crate::ear::render_digest(e));
+    }
+    if let Some(a) = &d.art {
+        let _ = write!(o, "\n{}", crate::art::render(a));
     }
     if !d.experiments.is_empty() {
         let _ = writeln!(o, "\nExperiments:");

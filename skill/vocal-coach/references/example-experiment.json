@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "straw-warm-up",
+  "question": "Does a straw warm-up make my tone clearer?",
+  "drill_id": "sustain",
+  "measure": "cpps_db",
+  "days": 10,
+  "seed": 4127,
+  "conditions": [
+    { "id": "plain", "change": {} },
+    {
+      "id": "straw",
+      "label": "Straw warm-up today",
+      "change": { "warm_up": { "drill_id": "siren", "reps": 2, "params": { "condition": "straw" } } }
+    }
+  ]
+}

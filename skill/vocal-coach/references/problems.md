@@ -41,6 +41,8 @@ one, with a probe. Ignore the rest for now and say so.
 | `pitch-mapping` | Hears well but the voice does not land where the ear says (research 14.1) | Ear check 25 cents or finer, and sung interval/melody steps (median, 4+ takes), the first notes of the echoes (median, 4+ takes) or pitch matching (3+ takes) off by more than the style's tolerance | `live-line` | pitch-match, interval-echo, drone |
 | `melody-memory` | Longer tunes lose notes, though the kept notes are in tune | Melody echo: at least 20 points fewer notes kept in tunes of 5+ notes than in tunes of up to 4 (3+ takes each), with the long tunes' steps within tolerance | `imagine-first` | melody-echo |
 | `interval-size` | Wide intervals come out consistently too narrow or too wide | Fifths and wider in interval drills: median size error 30 cents or more, 70% of 4+ takes the same way | none yet | interval-echo, interval-sing, drone |
+| `flat-dynamics` | Phrases stay at one loudness | Phrase and imitate takes: the loudness range (5th to 95th percentile) has a median under 6 dB over 4+ takes | none yet | messa-di-voce, contrast (soft-loud), phrase |
+| `late-vibrato` | Vibrato missing or tacked on late in phrases | Long phrase notes (0.8 s+, 5+ of them): where the style expects vibrato (classical), under 30% with it or a median onset later than 0.6 s; where it is optional, a median onset later than 1 s. Never for styles where it is rare | none yet | sustain, messa-di-voce, phrase |
 
 Things the app cannot see yet: posture, shoulder breathing, jaw vibrato, phrase-level breath marks,
 and anything about songs. Ask the singer about those; do not guess from the numbers.
