@@ -72,7 +72,11 @@ fn the_phase_4_references_are_linked_and_name_what_exists() {
     }
     let expression = read("references/expression.md");
     for pair in vc_drills::def::ContrastPair::ALL {
-        assert!(expression.contains(&format!("`{}`", pair.as_str())), "expression.md misses {}", pair.as_str());
+        assert!(
+            expression.contains(&format!("`{}`", pair.as_str())),
+            "expression.md misses {}",
+            pair.as_str()
+        );
     }
     for id in ["flat-dynamics", "late-vibrato"] {
         assert!(expression.contains(&format!("`{id}`")), "expression.md misses {id}");

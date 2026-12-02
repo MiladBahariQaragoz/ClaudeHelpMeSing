@@ -215,7 +215,8 @@ fn flat_phrases_and_late_vibrato_are_found_for_styles_that_want_it() {
     assert!(!late.evidence.iter().any(|e| e.starts_with("vibrato on")), "half the notes have vibrato");
     // Optional vibrato (pop): only "very late" counts, and 1.2 s is; rare (belt): never.
     assert!(get(&found("pop"), "late-vibrato").is_some());
-    let belt_style = vc_log::styles::all().iter().find(|s| s.vibrato == "rare").map(|s| s.id.clone()).unwrap();
+    let belt_style =
+        vc_log::styles::all().iter().find(|s| s.vibrato == "rare").map(|s| s.id.clone()).unwrap();
     assert!(get(&found(&belt_style), "late-vibrato").is_none());
     assert!(get(&found(&belt_style), "flat-dynamics").is_some());
 }

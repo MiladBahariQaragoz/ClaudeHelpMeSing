@@ -226,7 +226,9 @@ impl<'a> Period<'a> {
                     a_f1.extend(v.vowels.iter().filter(|w| w.vowel == "a").filter_map(|w| w.f1_hz));
                 }
                 if let Some(e) = &d.expression {
-                    long_notes.extend(e.notes.iter().filter(|n| n.long).map(|n| (n.vibrato.map(|v| v.onset_s), si)));
+                    long_notes.extend(
+                        e.notes.iter().filter(|n| n.long).map(|n| (n.vibrato.map(|v| v.onset_s), si)),
+                    );
                 }
             }
         }

@@ -64,10 +64,16 @@ pub struct ContrastStats {
     pub measure: String,
 }
 
+/// Reads a measure off a take.
+pub type TakeMeasure = fn(&TakeSummary) -> Option<f64>;
+
+/// The takes of one imitated reference: (similarity, session, take).
+type RefTakes<'a> = Vec<(f64, &'a Loaded, &'a TakeSummary)>;
+
 /// The measure a contrast pair is read on, and its value on a take. The first extreme of each
 /// pair should read lower (pressed: lower H1–H2; nearly closed mouth: less open; dark: lower F2;
 /// soft: lower level).
-pub fn contrast_measure(pair: &str) -> Option<(&'static str, fn(&TakeSummary) -> Option<f64>)> {
+pub fn contrast_measure(pair: &str) -> Option<(&'static str, TakeMeasure)> {
     Some(match pair {
         "pressed-breathy" => ("H1–H2", |t| t.summary.h1_h2_db),
         "mouth" => ("the mouth opening", |t| t.summary.mouth_open_median.or(t.summary.f1_hz)),
@@ -101,11 +107,18 @@ pub fn digest(root: &Path, period: &[&Loaded]) -> Option<ArtDigest> {
     for drill in EXPRESSIVE {
         let per_session: Vec<Vec<&TakeSummary>> = period
             .iter()
-            .map(|l| l.session.takes.iter().filter(|t| t.drill_id == drill && t.summary.outcome != "silent").collect())
+            .map(|l| {
+                l.session
+                    .takes
+                    .iter()
+                    .filter(|t| t.drill_id == drill && t.summary.outcome != "silent")
+                    .collect()
+            })
             .filter(|v: &Vec<&TakeSummary>| !v.is_empty())
             .collect();
         let all: Vec<&TakeSummary> = per_session.iter().flatten().copied().collect();
-        let ranges = |v: &[&TakeSummary]| median(v.iter().filter_map(|t| t.summary.dynamic_range_db).collect());
+        let ranges =
+            |v: &[&TakeSummary]| median(v.iter().filter_map(|t| t.summary.dynamic_range_db).collect());
         let r1 = |x: Option<f64>| x.map(|v| round(v, 1));
         if all.iter().any(|t| t.summary.dynamic_range_db.is_some()) {
             out.expression.push(ExpressionStats {
@@ -120,7 +133,7 @@ pub fn digest(root: &Path, period: &[&Loaded]) -> Option<ArtDigest> {
         }
     }
     // Imitation: per reference, in the order first imitated.
-    let mut refs: Vec<(String, String, Vec<(f64, &Loaded, &TakeSummary)>)> = Vec::new();
+    let mut refs: Vec<(String, String, RefTakes)> = Vec::new();
     for l in period {
         for t in l.session.takes.iter().filter(|t| t.drill_id == "imitate") {
             let Some(sim) = t.summary.similarity else { continue };
