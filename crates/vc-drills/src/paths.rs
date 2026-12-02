@@ -67,7 +67,8 @@ pub fn builtin(songs: &[Song]) -> Vec<LearningPath> {
         .collect()
 }
 
-/// Paths for the singer's own song packs that no shipped path covers (`my` → "My songs").
+/// Paths for the singer's own song packs that no shipped path covers (`my` → "My songs", `hits` →
+/// "World hits").
 pub fn for_user_packs(songs: &[Song], covered: &[LearningPath]) -> Vec<LearningPath> {
     let mut packs: Vec<&str> = songs.iter().filter_map(|s| s.id.split_once('/').map(|(p, _)| p)).collect();
     packs.dedup();
@@ -77,7 +78,11 @@ pub fn for_user_packs(songs: &[Song], covered: &[LearningPath]) -> Vec<LearningP
         .into_iter()
         .filter(|p| !covered.iter().any(|c| c.id == format!("songs-{p}")))
         .map(|p| {
-            let title = if p == "my" { "My songs".to_string() } else { format!("Songs: {p}") };
+            let title = match p {
+                "my" => "My songs".to_string(),
+                "hits" => "World hits".to_string(),
+                _ => format!("Songs: {p}"),
+            };
             LearningPath {
                 id: format!("songs-{p}"),
                 title,
