@@ -276,6 +276,12 @@ pub struct TakeMetrics {
     /// Drone takes: the mic heard the drone, so the tuning cannot be trusted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drone_leak: Option<bool>,
+    /// Phrase takes (expression): loudness range of the phrase (5th to 95th percentile), dB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dynamic_range_db: Option<f64>,
+    /// Phrase takes: median delay from the start of a long note to its vibrato, seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vibrato_onset_s: Option<f64>,
 }
 
 /// Per-take ratings by the singer, each 0–10 or `null` when skipped.
@@ -356,6 +362,82 @@ pub struct TakeDetail {
     /// Free phrase takes (phase 4): what was asked and how long and wide the line was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<PhraseRecord>,
+    /// How the phrase was shaped (phase 4; [`crate::expression`]): notes with their vibrato,
+    /// slides, loudness shape and timing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<ExpressionRecord>,
+}
+
+/// The expression of a sung phrase.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExpressionRecord {
+    /// Bumped when the analysis changes, so `vcoach analyze` redoes older takes.
+    pub analysis_version: u32,
+    /// From the first voiced frame to the last, seconds.
+    pub span_s: f64,
+    pub notes: Vec<ExpressionNoteRecord>,
+    pub slides: SlidesRecord,
+    /// Absent with under a second of voice.
+    pub loudness: Option<LoudnessCurveRecord>,
+    pub timing: PhraseTimingRecord,
+}
+
+/// One held note of a phrase.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ExpressionNoteRecord {
+    /// Session clock, seconds.
+    pub start_s: f64,
+    pub dur_s: f64,
+    pub pitch: Pitch,
+    /// First note after a break: where the voice started against the note, cents.
+    pub onset_cents: Option<f64>,
+    /// Long enough (0.8 s) to judge vibrato.
+    pub long: bool,
+    /// Long notes with vibrato: when it reached most of its size, its rate and size.
+    pub vibrato: Option<NoteVibratoRecord>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NoteVibratoRecord {
+    /// Seconds from the start of the note.
+    pub onset_s: f64,
+    pub rate_hz: f64,
+    pub extent_cents: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SlidesRecord {
+    /// Transitions between notes without a break.
+    pub count: u32,
+    /// Their median speed (semitones per second) and length (seconds).
+    pub median_speed: Option<f64>,
+    pub median_s: Option<f64>,
+    /// Notes entered from more than 60 cents below.
+    pub scoops: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LoudnessCurveRecord {
+    /// 5th to 95th percentile of the smoothed level of voiced frames, dB.
+    pub range_db: f64,
+    /// Where the loudest moment falls, 0 (start) to 1 (end).
+    pub peak_at: f64,
+    /// Rise from the start to the peak and fall from the peak to the end, dB per second.
+    pub rise_db_per_s: f64,
+    pub fall_db_per_s: f64,
+    /// Rises and falls of at least 3 dB.
+    pub swells: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhraseTimingRecord {
+    pub median_note_s: Option<f64>,
+    pub longest_note_s: Option<f64>,
+    /// Unvoiced stretches of 0.15 s or more inside the phrase (breaths, rests).
+    pub gaps: u32,
+    pub median_gap_s: Option<f64>,
+    /// Share of the phrase that is voiced, 0–1.
+    pub voiced_share: f64,
 }
 
 /// A free phrase take.

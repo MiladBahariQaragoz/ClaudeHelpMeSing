@@ -234,6 +234,29 @@ pub fn read_flac(path: &Path) -> io::Result<(Vec<f32>, u32)> {
     Ok((raw.chunks(ch).map(|f| f.iter().sum::<f32>() / ch as f32).collect(), info.sample_rate))
 }
 
+/// A phrase take whose expression is missing or from an older analysis gets it from its frames:
+/// the updated detail and the new record, or `None` when there is nothing to do.
+fn backfill_expression(
+    dir: &Path,
+    file: &str,
+    csv: &str,
+    force: bool,
+) -> io::Result<Option<(TakeDetail, crate::schema::ExpressionRecord)>> {
+    let mut detail: TakeDetail =
+        serde_json::from_slice(&std::fs::read(dir.join(file))?).map_err(io::Error::other)?;
+    let current = detail
+        .expression
+        .as_ref()
+        .is_some_and(|e| e.analysis_version == crate::expression::EXPRESSION_ANALYSIS_VERSION);
+    if detail.phrase.is_none() || (current && !force) {
+        return Ok(None);
+    }
+    let frames = read_frames_csv(&std::fs::read_to_string(dir.join(csv))?);
+    let Some(e) = crate::expression::from_frames(&frames) else { return Ok(None) };
+    detail.expression = Some(e.clone());
+    Ok(Some((detail, e)))
+}
+
 /// What analyzing the takes of one session did.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Backfill {
@@ -255,6 +278,18 @@ pub fn analyze_session(root: &Path, folder: &str, force: bool) -> io::Result<Bac
     let mut report = Backfill::default();
     let mut changed = false;
     for t in &mut session.takes {
+        // Phrase takes: the expression needs only the frames.
+        if let Some(csv) = &t.frames_csv {
+            match backfill_expression(&dir, &t.file, csv, force) {
+                Ok(Some((detail, e))) => {
+                    crate::expression::fill_summary(&mut t.summary, &e);
+                    crate::writer::write_atomic(&dir.join(&t.file), &crate::writer::to_json(&detail)?)?;
+                    changed = true;
+                }
+                Ok(None) => {}
+                Err(e) => report.failed.push((t.file.clone(), e.to_string())),
+            }
+        }
         let (Some(flac), Some(csv)) = (&t.audio_flac, &t.frames_csv) else {
             report.without_audio += 1;
             continue;

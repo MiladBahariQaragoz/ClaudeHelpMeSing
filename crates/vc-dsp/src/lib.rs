@@ -3,6 +3,7 @@
 //! No audio, camera or GUI dependencies: everything here works on plain `f32` sample slices so it can
 //! be tested with synthetic signals.
 
+pub mod expression;
 pub mod filter;
 pub mod level;
 pub mod notes;

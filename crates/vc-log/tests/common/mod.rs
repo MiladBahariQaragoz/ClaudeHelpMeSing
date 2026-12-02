@@ -121,6 +121,7 @@ pub fn take(index: u32) -> TakeRecord {
         quiz: None,
         voice: None,
         phrase: None,
+        expression: None,
     };
     let frames = vec![
         FrameRow {

@@ -107,6 +107,20 @@ Battery measures (see `drills.md`):
 | `vowel_space_hz2` (`vowel-ladder`) | Area of the five vowels in the F1–F2 plane. Bigger = clearer vowels, usually a more open mouth. Under 0.25 kHz² counts as small |
 | `discrimination_cents` (ear check) | The smallest pitch difference the singer hears the right way round about 7 times in 10. Untrained listeners land around 10–50 cents. Hearing and singing are separate skills: someone can hear 10 cents and still sing 40 off, which points at production, not the ear |
 
+## Expression numbers (phase 4)
+
+Phrase takes (`phrase`) carry an `expression` block in the take file, worked out from the pitch
+and loudness frames of the turn (so it needs no audio, and `vcoach analyze` fills it for phrase
+takes that lack it). The app shows the same reading as a few sentences on the result card.
+
+| Value | What it is | How to read it |
+|---|---|---|
+| `dynamic_range_db` (summary; `expression.loudness.range_db`) | Loudness range of the phrase: the 5th to the 95th percentile of the lightly smoothed level of voiced frames, dB | Under 4 dB is a level, flat line; 6–15 dB is a shaped phrase. Mic distance changes it, so compare within a session or the same setup |
+| `expression.loudness.peak_at`, `rise_db_per_s`, `fall_db_per_s`, `swells` | Where the loudest moment falls (0 start, 1 end), how fast the level grows to it and falls after it, and how many rises and falls of 4 dB or more (on a ±250 ms smoothed curve) | One swell peaking around the middle is the classic phrase arch; several swells can be deliberate or a level that wanders |
+| `vibrato_onset_s` (summary; `expression.notes[].vibrato.onset_s`) | Median delay from the start of a long note's stable part to where its vibrato reaches 70% of its size, s | Notes of 0.8 s or more are judged (`long: true`). Only swings of 4–8 Hz and ±15 cents or more count as vibrato; slower or smaller ones are a straight tone. A late, blooming vibrato (0.3–1 s) is a style choice in many styles; none at all on long notes in a style that wants it can mean holding |
+| `expression.slides` (`count`, `median_speed`, `median_s`, `scoops`) | Transitions between notes without a break, their median speed (semitones per second) and length, and notes entered from more than 60 cents below | 12 st/s or more reads as quick (legato); slower is a slide (portamento). Scoops into many notes are a habit to check against the style |
+| `expression.timing` (`median_note_s`, `longest_note_s`, `gaps`, `median_gap_s`, `voiced_share`) | Note lengths, breaths or rests of 0.15 s or more inside the line, and the share of the line that is voiced | Compare takes of the same line: a breath that moves from take to take is worth asking about |
+
 ## Ear numbers (phase 5)
 
 How to read them for coaching: `references/ear.md`.

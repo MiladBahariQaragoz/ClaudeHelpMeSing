@@ -194,6 +194,8 @@ struct Running {
     plan_block: Option<u32>,
     /// The block's probe, if it is one.
     probe: Option<vc_drills::plan::Probe>,
+    /// Phrase takes: the expression of the last take, in sentences, for the result card.
+    expression: Vec<String>,
 }
 
 /// Today's plan, as far as it has been run in this session.
@@ -512,6 +514,7 @@ impl DrillView {
             fixed_cue,
             plan_block,
             probe,
+            expression: Vec::new(),
         }));
         self.next(now, engine);
     }
@@ -579,6 +582,10 @@ impl DrillView {
             && let (Some(take), Some((result, cue))) = (r.drill.take(), &r.result)
         {
             let (sing_from_s, sing_to_s) = take.sing_window();
+            r.expression = match &result.detail {
+                Detail::Phrase(_) => phrase_expression(&r.frames, sing_from_s, sing_to_s),
+                _ => Vec::new(),
+            };
             self.output.push(DrillOutput::Take(Box::new(FinishedTake {
                 drill_id: self.def.id.clone(),
                 params: *r.drill.params(),
@@ -917,6 +924,9 @@ impl DrillView {
             (Stage::Done, Some((res, cue))) => {
                 if fb.shows_each_result() {
                     result_ui(ui, res, cue, r.tolerance_change);
+                    for line in &r.expression {
+                        ui.label(egui::RichText::new(line).font(theme::font(15.0)).color(theme::TEXT));
+                    }
                 } else {
                     held_back_ui(
                         ui,
@@ -1426,6 +1436,20 @@ fn vowel_word(v: &str) -> &str {
         "u" => "oo",
         other => other,
     }
+}
+
+/// The expression of a phrase take's turn, in sentences ([`vc_drills::phrase::describe`]).
+fn phrase_expression(frames: &[Frame], from_s: f64, to_s: f64) -> Vec<String> {
+    let f: Vec<vc_dsp::expression::ExprFrame> = frames
+        .iter()
+        .filter(|f| f.t >= from_s && f.t < to_s)
+        .map(|f| vc_dsp::expression::ExprFrame {
+            t: f.t,
+            midi: f.f0_hz.filter(|hz| *hz > 0.0).map(|hz| 69.0 + 12.0 * (hz / 440.0).log2()),
+            db: f.level_dbfs,
+        })
+        .collect();
+    vc_dsp::expression::analyze(&f, 0.01).map(|e| vc_drills::phrase::describe(&e)).unwrap_or_default()
 }
 
 /// Result card of the battery drills: what was measured, large.
