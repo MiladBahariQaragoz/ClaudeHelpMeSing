@@ -27,6 +27,10 @@ pub struct Settings {
     /// Unset or unknown: pop. Logged with each session; the coach judges problems by it.
     #[serde(default)]
     pub style: Option<String>,
+    /// Kind of tip last picked for drills ("result", "literal", "external", "imagery", "analogy").
+    /// A drill without tips of that kind uses result tips.
+    #[serde(default)]
+    pub cue_type: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -56,6 +60,7 @@ impl Default for Settings {
             backlight_ok: false,
             rate_takes: false,
             style: None,
+            cue_type: None,
         }
     }
 }
@@ -101,6 +106,13 @@ impl Settings {
     pub fn store_backlight_ok() -> std::io::Result<()> {
         let mut s = Self::load();
         s.backlight_ok = true;
+        s.save()
+    }
+
+    /// Remembers the kind of tip picked and saves.
+    pub fn store_cue_type(kind: &str) -> std::io::Result<()> {
+        let mut s = Self::load();
+        s.cue_type = Some(kind.to_string());
         s.save()
     }
 
