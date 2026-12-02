@@ -45,6 +45,14 @@ fn sung(task: &Task, t: f32) -> Option<f32> {
             return (t < 3.0).then(|| low + (top - low) * if t < 1.5 { t / 1.5 } else { 2.0 - t / 1.5 });
         }
         Task::Hiss { .. } | Task::Phrase { .. } => return None,
+        // Sings the line in time, starting flat like every take.
+        Task::Song { section } => {
+            return section
+                .notes
+                .iter()
+                .find(|n| t >= n.start_s && t < n.start_s + n.dur_s - 0.06)
+                .map(|n| n.midi + START_OFFSET);
+        }
         // Copies the reference note for note, starting flat like every take.
         Task::Imitate { reference } => {
             let k = ((t * 100.0) as usize).min(reference.frames.len().saturating_sub(1));
@@ -414,4 +422,37 @@ fn the_phase_4_drills_run_in_the_app_and_their_logs_read_back() {
     if keep.is_none() {
         let _ = std::fs::remove_dir_all(&root);
     }
+}
+
+#[test]
+fn a_song_block_runs_in_the_app_and_logs_each_take_against_its_song() {
+    let text = r#"{
+      "schema_version": 1, "plan_id": "plan-song", "written_by": "coach-skill",
+      "written_at": "2026-12-02T21:00:00+01:00", "focus": "First song",
+      "blocks": [{"drill_id": "song", "reps": 2, "params": {"song": "german/haenschen-klein", "phrase": 2}},
+                 {"drill_id": "song", "reps": 1,
+                  "params": {"song": "german/haenschen-klein", "phrase": 1, "along": true}}]
+    }"#;
+    let plan = vc_drills::plan::parse(text).unwrap();
+    // A singer who sings every line exactly (the shared singer starts each take flat).
+    let (_, records) = run_plan_with(plan, None, |r, _, t| {
+        let midi = t.and_then(|t| match &r.task {
+            Task::Song { section } => section
+                .notes
+                .iter()
+                .find(|n| t >= n.start_s && t < n.start_s + n.dur_s - 0.06)
+                .map(|n| n.midi),
+            _ => None,
+        });
+        (midi, -18.0)
+    });
+    assert_eq!(records.len(), 3);
+    for r in &records {
+        assert_eq!(r.summary.drill_id, "song");
+        assert_eq!(r.summary.summary.outcome, "hit", "{:?}", r.detail.imitation);
+        let im = r.detail.imitation.as_ref().expect("an imitation record");
+        assert!(im.reference_id.starts_with("song:german/haenschen-klein:"), "{}", im.reference_id);
+        assert!(im.reference_name.starts_with("Hänschen klein, a, phrase"), "{}", im.reference_name);
+    }
+    assert_eq!(records[0].detail.imitation.as_ref().unwrap().reference_id, "song:german/haenschen-klein:2");
 }

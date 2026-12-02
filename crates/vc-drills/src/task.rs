@@ -75,6 +75,8 @@ pub enum Task {
     Imitate { reference: std::sync::Arc<crate::imitate::ImitateRef> },
     /// One take of a contrast set (P4-06): hold `target` in `way` (one of `pair`'s three).
     Contrast { target: f32, pair: crate::def::ContrastPair, way: &'static str },
+    /// Phrases of a song, with their words, in the singer's range.
+    Song { section: std::sync::Arc<crate::song::SongSection> },
 }
 
 impl Task {
@@ -92,6 +94,7 @@ impl Task {
                 notes.first().copied().unwrap_or(0.0)
             }
             Task::Siren { top, .. } => *top,
+            Task::Song { section } => section.notes.first().map_or(0.0, |n| n.midi),
             Task::Hiss { .. } | Task::Phrase { .. } => 0.0,
             Task::Imitate { reference } => median_pitch(&reference.frames).unwrap_or(0.0),
         }
@@ -114,6 +117,7 @@ impl Task {
             Task::Hiss { .. } | Task::Phrase { .. } | Task::Imitate { .. } => Vec::new(),
             Task::Scale { notes } | Task::Melody { notes, .. } | Task::Drone { notes, .. } => notes.clone(),
             Task::Siren { low, top } => vec![*low, *top],
+            Task::Song { section } => section.scored_notes(),
         }
     }
 
@@ -150,6 +154,11 @@ impl Task {
                 .take(*heard as usize)
                 .enumerate()
                 .map(|(i, &m)| Tone { start_s: i as f32 * note_s, dur_s: *note_s, shape: Shape::Steady(m) })
+                .collect(),
+            Task::Song { section } => section
+                .notes
+                .iter()
+                .map(|n| Tone { start_s: n.start_s, dur_s: n.dur_s, shape: Shape::Steady(n.midi) })
                 .collect(),
             // The drone needs the whole take's timing: see [`Task::tones`].
             Task::Drone { notes, note_s, .. } => notes
@@ -189,6 +198,7 @@ impl Task {
                 }
             }
             Task::Melody { notes, .. } => format!("melody of {} notes", notes.len()),
+            Task::Song { section } => format!("{}: {}", section.title, section.label.to_lowercase()),
             Task::Drone { tonic, notes, .. } => {
                 let degrees: Vec<String> = notes
                     .iter()
@@ -222,6 +232,11 @@ impl Task {
                 sing_s: drill.sing_s.max(notes.len() as f32 * note_s * 1.6 + 2.0),
             },
             Task::Phrase { max_s, .. } => Timing { sing_s: *max_s, ..drill },
+            Task::Song { section } => Timing {
+                listen_s: section.dur_s(),
+                gap_s: drill.gap_s,
+                sing_s: drill.sing_s.max(section.dur_s() * 1.4 + 2.0),
+            },
             Task::Imitate { reference } => Timing {
                 listen_s: reference.dur_s,
                 gap_s: drill.gap_s,

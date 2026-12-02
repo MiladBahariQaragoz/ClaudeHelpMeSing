@@ -8,6 +8,7 @@
 //! programs. See `docs/song-format.md` for the format and the conventions of the song files.
 
 pub mod abc;
+pub mod builtin;
 
 use serde::Serialize;
 

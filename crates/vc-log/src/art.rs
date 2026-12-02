@@ -135,7 +135,8 @@ pub fn digest(root: &Path, period: &[&Loaded]) -> Option<ArtDigest> {
     // Imitation: per reference, in the order first imitated.
     let mut refs: Vec<(String, String, RefTakes)> = Vec::new();
     for l in period {
-        for t in l.session.takes.iter().filter(|t| t.drill_id == "imitate") {
+        // Song takes are compared with their song the same way, per section.
+        for t in l.session.takes.iter().filter(|t| t.drill_id == "imitate" || t.drill_id == "song") {
             let Some(sim) = t.summary.similarity else { continue };
             let Some(detail) = read_detail(root, l, t) else { continue };
             let Some(im) = detail.imitation else { continue };

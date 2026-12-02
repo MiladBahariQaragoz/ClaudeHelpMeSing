@@ -204,7 +204,7 @@ impl Take {
                 .enumerate()
                 .map(|(i, &m)| Tone { start_s: i as f32 * note_s, dur_s: *note_s, shape: Shape::Steady(m) })
                 .collect(),
-            Task::Scale { .. } | Task::Imitate { .. } => self.task.reference(t.listen_s),
+            Task::Scale { .. } | Task::Imitate { .. } | Task::Song { .. } => self.task.reference(t.listen_s),
             _ => Vec::new(),
         };
         tones.into_iter().map(|x| Tone { start_s: x.start_s + at, ..x }).collect()
@@ -362,6 +362,12 @@ impl Take {
             Task::Scale { notes } | Task::Melody { notes, .. } => {
                 silent >= EARLY_END_SILENCE_S && segment(&self.points, HOP_S).notes.len() >= notes.len()
             }
+            // A song line has breaths between its words: wait for a longer silence, and most of
+            // the line sung.
+            Task::Song { section } => {
+                let voiced = self.points.iter().filter(|p| p.midi.is_some()).count() as f64 * HOP_S;
+                silent >= quiet_for.max(1.2) && voiced >= 0.6 * f64::from(section.voiced_s())
+            }
             Task::Siren { .. } => {
                 let voiced = self.points.iter().filter(|p| p.midi.is_some()).count() as f64 * HOP_S;
                 silent >= SIREN_EARLY_SILENCE_S && voiced >= SIREN_EARLY_VOICED_S
@@ -507,8 +513,23 @@ impl Take {
                 };
                 (outcome, None, errs.get(errs.len() / 2).copied(), Detail::Drone(Box::new(d)))
             }
-            Task::Melody { notes, .. } => {
-                let m = score_melody(notes, &segmentation.notes, tol);
+            // A song line is compared with the song as an imitation is: lined up in time, so short
+            // and legato notes count, then note by note. Loudness is not compared.
+            Task::Song { section } => {
+                let reference = section.reference();
+                let s = crate::imitate::score_imitation(&reference, &self.points, &[], tol);
+                let outcome = match &s {
+                    Some(s) if s.passed(tol) => Outcome::Hit,
+                    Some(_) => Outcome::Miss,
+                    None if sang => Outcome::NoSteadyNote,
+                    None => Outcome::Silent,
+                };
+                let err = s.as_ref().map(|s| s.key_offset_cents);
+                (outcome, None, err, Detail::Imitate(s.map(Box::new)))
+            }
+            Task::Melody { .. } => {
+                let notes = self.task.notes();
+                let m = score_melody(&notes, &segmentation.notes, tol);
                 let mut errs: Vec<f32> = m.scale.notes.iter().filter_map(|n| n.cents_error).collect();
                 errs.sort_by(f32::total_cmp);
                 let outcome = if m.passed() {

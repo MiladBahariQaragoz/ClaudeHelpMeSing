@@ -45,6 +45,8 @@ pub struct Drill {
     text: Option<String>,
     /// Imitate drill: the reference.
     reference: Option<std::sync::Arc<crate::imitate::ImitateRef>>,
+    /// Song drill: what every take sings.
+    song: Option<std::sync::Arc<crate::song::SongSection>>,
     /// Shake-up: ways still to come before any repeats, and the current take's way.
     vary_bag: Vec<crate::def::Variation>,
     variation: Option<crate::def::Variation>,
@@ -69,6 +71,7 @@ impl Drill {
             last_interval: None,
             text: None,
             reference: None,
+            song: None,
             vary_bag: Vec::new(),
             variation: None,
         }
@@ -77,6 +80,12 @@ impl Drill {
     /// Imitate drill: the reference every take copies.
     pub fn with_reference(mut self, reference: crate::imitate::ImitateRef) -> Self {
         self.reference = Some(std::sync::Arc::new(reference));
+        self
+    }
+
+    /// Song drill: the phrases every take sings.
+    pub fn with_song(mut self, section: crate::song::SongSection) -> Self {
+        self.song = Some(std::sync::Arc::new(section));
         self
     }
 
@@ -288,6 +297,20 @@ impl Drill {
                 let pair = self.params.contrast.unwrap_or_default();
                 Task::Contrast { target, pair, way: pair.ways()[k % 3] }
             }
+            // Without a song (the app refuses to start one) the take is an empty one.
+            DrillKind::Song => Task::Song {
+                section: self.song.clone().unwrap_or_else(|| {
+                    std::sync::Arc::new(crate::song::SongSection {
+                        song_id: String::new(),
+                        title: String::new(),
+                        label: String::new(),
+                        notes: Vec::new(),
+                        transpose: 0,
+                        verse: 1,
+                        phrases: (1, 1),
+                    })
+                }),
+            },
             DrillKind::Phrase => Task::Phrase {
                 max_s: self.params.max_s.unwrap_or(self.def.timing.sing_s),
                 text: self.text.clone(),

@@ -1,0 +1,21 @@
+# Song: hear a phrase of a song (params.song, params.phrase, params.phrases, params.verse), then
+# sing it back with its words. The song is moved into the singer's range (whole octaves when they
+# are enough, so it keeps its key) and scored like a melody echo: each note, then each step
+# between notes. "along": true plays the phrase again under the turn to sing with it.
+id = "song"
+kind = "song"
+name = "Song phrase"
+summary = "Hear a line of a song, then sing it back with its words."
+prompt = "Sing the line back with its words."
+
+[timing]
+# The phrase's own length replaces listen_s; the turn is 1.4 times it plus 2 s.
+listen_s = 4.0
+gap_s = 0.8
+sing_s = 6.0
+
+[defaults]
+low = "A2"
+high = "E4"
+reps = 3
+feedback = "after-take"

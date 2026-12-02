@@ -54,6 +54,7 @@ commands:
                   measure, the difference with a 90% interval and effect size, and a verdict
   experiment stop <id>
                   stop an experiment (its blocks run as written from today on)
+  song list       the songs to learn: shipped ones and your own (songs/ in the data folder)
   song check <file.abc>
                   read a song file (ABC notation) and list its problems
   song show <file.abc> [--json]
@@ -93,6 +94,7 @@ fn main() -> ExitCode {
         ["experiment", "status", id] => experiment_cmd::status(Some(id), false),
         ["experiment", "status", id, "--json"] => experiment_cmd::status(Some(id), true),
         ["experiment", "stop", id] => experiment_cmd::stop(id),
+        ["song", "list"] => song_cmd::list(),
         ["song", "check", file] => song_cmd::check(file),
         ["song", "show", file] => song_cmd::show(file, false),
         ["song", "show", file, "--json"] => song_cmd::show(file, true),

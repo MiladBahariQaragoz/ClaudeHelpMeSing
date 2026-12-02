@@ -40,6 +40,10 @@ fn sung(task: &Task, t: f64) -> Option<f32> {
             let k = (t / 0.5) as usize;
             [48.0, 50.0, 52.0, 50.0, 48.0].get(k).map(|m| m - if k == 2 { 0.4 } else { 0.0 })
         }
+        // Sings the line in time, with a short break for the consonant before each syllable.
+        Task::Song { section } => {
+            section.notes.iter().find(|n| t >= n.start_s && t < n.start_s + n.dur_s - 0.06).map(|n| n.midi)
+        }
         // A free line: four notes, a breath, two more.
         Task::Phrase { .. } => match t {
             t if t < 2.0 => Some(48.0 + 2.0 * (t / 0.5).floor()),
@@ -53,6 +57,13 @@ fn sung(task: &Task, t: f64) -> Option<f32> {
 fn run_block(b: &plan::Block) -> Vec<TakeResult> {
     let def = vc_drills::def::find(&b.drill_id).unwrap();
     let mut d = Drill::new(def, b.params, 0.0, 7).with_text(b.text.clone());
+    if let Some(s) = &b.song {
+        let song = vc_songs::builtin::find(&s.id).unwrap();
+        let (lo, hi) = (b.params.low.midi(), b.params.high.midi());
+        let section =
+            vc_drills::song::section(&song, s.phrase as usize, s.phrases as usize, s.verse as usize, lo, hi);
+        d = d.with_song(section.unwrap());
+    }
     let mut now = 0.0;
     let mut pending = d.next_take(now);
     let (mut task, mut sing_from) = (None, None);
@@ -230,4 +241,53 @@ fn an_imitation_names_the_note_sung_flat() {
         // The take ended soon after the singer stopped, not at the end of the turn.
         assert!(r.voiced_s > 2.3);
     }
+}
+
+#[test]
+fn a_song_block_sings_its_phrases_with_their_words() {
+    let text = r#"{
+      "schema_version": 1, "plan_id": "plan-2026-12-05", "written_by": "coach-skill",
+      "written_at": "2026-12-02T21:00:00+01:00", "focus": "First song",
+      "blocks": [{"drill_id": "song", "reps": 2,
+                  "params": {"song": "german/haenschen-klein", "phrase": 3, "phrases": 2}}]
+    }"#;
+    let p = plan::parse(text).unwrap();
+    let b = &p.blocks[0];
+    assert!(b.describe().contains("Hänschen klein phrases 3–4"), "{}", b.describe());
+    let results = run_block(b);
+    assert_eq!(results.len(), 2);
+    for r in &results {
+        assert_eq!(r.outcome, Outcome::Hit, "{r:#?}");
+        let Task::Song { section } = &r.task else { panic!("{:?}", r.task) };
+        assert!(section.text().starts_with("Aber Mutter weinet sehr"), "{}", section.text());
+    }
+}
+
+#[test]
+fn song_blocks_need_a_song_that_has_the_phrases() {
+    let block = |params: &str| {
+        format!(
+            r#"{{"schema_version": 1, "plan_id": "p", "written_by": "coach-skill",
+                "written_at": "2026-12-02T21:00:00+01:00", "focus": "f",
+                "blocks": [{{"drill_id": "song", "params": {params}}}]}}"#
+        )
+    };
+    let errs = |params: &str| {
+        plan::parse(&block(params)).unwrap_err().iter().map(|e| e.to_string()).collect::<Vec<_>>().join("; ")
+    };
+    assert!(errs("{}").contains("needs a song"), "{}", errs("{}"));
+    let e = errs(r#"{"song": "german/haenschen-klein", "phrase": 9}"#);
+    assert!(e.contains("has 4 phrases"), "{e}");
+    let e = errs(r#"{"song": "Hänschen klein"}"#);
+    assert!(e.contains("not a song id"), "{e}");
+    let e = errs(r#"{"song": "german/haenschen-klein", "phrases": 9}"#);
+    assert!(e.contains("phrases"), "{e}");
+    // A song in the data folder is checked when the block starts.
+    assert!(plan::parse(&block(r#"{"song": "my/own-song", "verse": 2}"#)).is_ok());
+    let e = plan::parse(
+        &block(r#"{"song": "german/haenschen-klein"}"#)
+            .replace(r#""drill_id": "song""#, r#""drill_id": "pitch-match""#),
+    )
+    .unwrap_err();
+    assert!(e.iter().any(|e| e.to_string().contains("only for the song drill")), "{e:?}");
 }
