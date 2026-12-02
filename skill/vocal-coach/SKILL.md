@@ -46,6 +46,11 @@ If `vcoach` says there are no sessions, say so. Then offer a first plan that map
 - Start from `vcoach problems`, not from raw numbers. Pick **one** problem: the first `high` one,
   or the first `medium` one together with its probe. Say which other problems you are leaving for
   later.
+- If every problem is `low` (common after one or two sessions), still pick the first one as a
+  **working focus**, say plainly that it is a first impression, and plan to gather evidence for it:
+  more takes of the drill that showed it, with its probe if it has one (two arms of 3–4 takes are
+  enough to start). Low problems never get a fix plan of their own until a probe or more sessions
+  back them up. With no problems at all, follow the singer's goal or the battery.
 - A `medium` problem gets a probe: a `plain` and a `helped` block on the same drill (recipes in
   `references/drills.md`, Probes). After the singer has sung it, `vcoach problems` shows whether
   the help helped, and adjusts the confidence.

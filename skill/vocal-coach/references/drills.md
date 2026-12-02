@@ -31,7 +31,9 @@ results compare across sessions. Never push for longer times: the numbers are me
 straining to beat them teaches the wrong thing.
 
 The defaults (A2–A3) suit a low voice. Set ranges from the digest (the siren `range` and the
-targets that were hit), not from voice-type charts.
+targets that were hit), not from voice-type charts. Without sirens in the period, reuse the range of
+the last battery or plan the singer ran (its blocks' `low`/`high`, shown by `vcoach session show`):
+the ear battery sits on the bottom octave of the siren range (A2–A3 before any siren).
 
 ### Ear drills (phase 5): intervals and melodies
 
