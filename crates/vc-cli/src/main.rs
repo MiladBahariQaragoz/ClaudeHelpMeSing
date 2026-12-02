@@ -48,8 +48,9 @@ commands:
   experiment start <file> [--on <date>]
                   start a personal experiment: two or three conditions given to the days in a
                   balanced, shuffled order; plan blocks join it with \"experiment\": \"<id>\"
-  experiment status [id]
-                  where each experiment stands, and the takes logged per condition
+  experiment status [id] [--json]
+                  where each experiment stands: per condition the median and spread of the
+                  measure, the difference with a 90% interval and effect size, and a verdict
   experiment stop <id>
                   stop an experiment (its blocks run as written from today on)
   reference list  the references to imitate: kept takes, imported recordings, old model takes
@@ -82,8 +83,10 @@ fn main() -> ExitCode {
         ["plan", "quiet", "--print"] => plan_cmd::generated(plan_cmd::Generated::Quiet, true),
         ["experiment", "start", file] => experiment_cmd::start(file, None),
         ["experiment", "start", file, "--on", on] => experiment_cmd::start(file, Some(on)),
-        ["experiment", "status"] => experiment_cmd::status(None),
-        ["experiment", "status", id] => experiment_cmd::status(Some(id)),
+        ["experiment", "status"] => experiment_cmd::status(None, false),
+        ["experiment", "status", "--json"] => experiment_cmd::status(None, true),
+        ["experiment", "status", id] => experiment_cmd::status(Some(id), false),
+        ["experiment", "status", id, "--json"] => experiment_cmd::status(Some(id), true),
         ["experiment", "stop", id] => experiment_cmd::stop(id),
         ["reference", "list"] => reference_list(),
         ["reference", "add", file, "--name", name] | ["reference", "add", "--name", name, file] => {
@@ -239,6 +242,7 @@ fn digest_cmd(args: &[&str]) -> ExitCode {
     let d = digest::build(&sessions, &since, now_s, &now, &skipped);
     let d = digest::with_map(d, &root, &sessions, &since, now_s);
     let d = digest::with_ear(d, &root, &sessions, &since, now_s, vc_log::ear::today());
+    let d = digest::with_experiments(d, &root, &sessions, vc_log::experiment::today());
     if json {
         match serde_json::to_string_pretty(&d) {
             Ok(text) => out!("{text}"),
