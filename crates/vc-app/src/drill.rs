@@ -171,6 +171,8 @@ pub struct FinishedTake {
     pub output_delay_s: f64,
     /// Every frame from the start of the tone to the result, as measured (reference leak included).
     pub frames: Vec<Frame>,
+    /// Shake-up blocks: the way this take was sung.
+    pub variation: Option<vc_drills::def::Variation>,
 }
 
 struct Running {
@@ -650,6 +652,7 @@ impl DrillView {
                 scored_at_s: now,
                 output_delay_s: take.output_delay_s(),
                 frames: std::mem::take(&mut r.frames),
+                variation: r.drill.variation(),
             })));
         }
     }
@@ -1260,6 +1263,11 @@ impl DrillView {
                 ui.label(egui::RichText::new(title).font(theme::bold(40.0)).color(theme::TEXT));
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new(body).font(theme::font(16.0)).color(theme::MUTED));
+                if let Some(v) = r.drill.variation() {
+                    ui.add_space(12.0);
+                    caption(ui, &format!("THIS TIME: {}", v.label().to_uppercase()));
+                    ui.label(egui::RichText::new(v.how()).font(theme::font(18.0)).color(theme::TEXT));
+                }
                 if let Some(c) = r.drill.params().condition
                     && let Some(how) = c.how()
                 {

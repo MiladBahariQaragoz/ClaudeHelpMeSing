@@ -342,7 +342,7 @@ pub fn take_record(
         },
         way: match &r.task {
             vc_drills::Task::Contrast { way, .. } => Some((*way).into()),
-            _ => None,
+            _ => t.variation.map(|v| v.as_str().into()),
         },
         condition: t.params.condition.map(|c| c.as_str().into()),
         items: Vec::new(),
@@ -720,6 +720,7 @@ mod tests {
             scored_at_s: scored_at,
             output_delay_s: take.output_delay_s(),
             frames,
+            variation: None,
         }
     }
 
@@ -794,6 +795,10 @@ mod tests {
         assert_eq!(take_record(1, "a1b2c3", &t, &[], None).summary.items, [item("length 3", true)]);
         // Other takes list none.
         assert!(take_record(1, "a1b2c3", &drive(10.0, |t| t < 1.6), &[], None).summary.items.is_empty());
+        // A shake-up take logs its way.
+        let mut t = drive(10.0, |t| t < 1.6);
+        t.variation = Some(vc_drills::def::Variation::Tender);
+        assert_eq!(take_record(1, "a1b2c3", &t, &[], None).summary.way.as_deref(), Some("tender"));
     }
 
     #[test]
@@ -918,6 +923,7 @@ mod tests {
             scored_at_s: now,
             output_delay_s: 0.0,
             frames,
+            variation: None,
         }
     }
 
