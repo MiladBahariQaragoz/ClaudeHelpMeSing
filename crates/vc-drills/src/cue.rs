@@ -26,6 +26,7 @@ pub fn after_take(r: &TakeResult) -> String {
         Detail::Drone(d) => return drone_cue(r, d),
         Detail::Siren(s) => return siren_cue(r, s),
         Detail::Sustain(_) | Detail::Hiss(_) | Detail::Vowels(_) | Detail::Messa(_) => return battery_cue(r),
+        Detail::Phrase(p) => return phrase_cue(r, p),
         Detail::Single => {}
     }
     match r.outcome {
@@ -149,6 +150,26 @@ fn melody_cue(r: &TakeResult, m: &MelodyScore) -> String {
     match start {
         Some(s) => format!("{s}and {}{}", text[..1].to_lowercase(), &text[1..]),
         None => text,
+    }
+}
+
+/// A phrase is the singer's own: the sentence says what was heard, not what was wrong.
+fn phrase_cue(r: &TakeResult, p: &crate::phrase::PhraseScore) -> String {
+    match r.outcome {
+        Outcome::Silent => SILENT.into(),
+        Outcome::Miss => "That was very short. Sing the whole line, as if telling someone a story.".into(),
+        _ => {
+            let range = match (p.low_midi, p.high_midi) {
+                (Some(lo), Some(hi)) if hi - lo >= 1.0 => {
+                    format!(", from {} up to {}", note_name(lo), note_name(hi))
+                }
+                _ => String::new(),
+            };
+            format!(
+                "{:.1} s of singing{range}. Listen back to how it rose and fell; next time shape one moment on purpose.",
+                p.span_s
+            )
+        }
     }
 }
 

@@ -11,6 +11,7 @@ use crate::hold::{
     HissScore, LevelPoint, MessaScore, SustainScore, VowelScore, longest_note, score_hiss, score_messa,
     score_sustain, score_vowels,
 };
+use crate::phrase::{PhraseScore, score_phrase};
 use crate::score::{
     DroneScore, MelodyScore, ScaleScore, SirenScore, score_drone, score_melody, score_scale, score_siren,
 };
@@ -71,6 +72,8 @@ pub enum Detail {
     Vowels(Option<VowelScore>),
     /// `None` with under a second of voice.
     Messa(Option<MessaScore>),
+    /// A free phrase: no notes to score against.
+    Phrase(PhraseScore),
 }
 
 impl Detail {
@@ -306,6 +309,9 @@ impl Take {
                 silent >= quiet_for && self.voiced_s() >= (vowels.len() as f64 - 0.5) * f64::from(*each_s)
             }
             Task::Messa { .. } => silent >= quiet_for && self.voiced_s() >= 4.0,
+            Task::Phrase { .. } => {
+                silent >= quiet_for && self.voiced_s() >= f64::from(crate::phrase::MIN_VOICED_S)
+            }
             // The drone was rendered for the whole turn: the take runs to its end.
             Task::Hiss { .. } | Task::Drone { .. } => false,
         }
@@ -435,6 +441,15 @@ impl Take {
                     Outcome::Silent
                 };
                 (outcome, None, errs.get(errs.len() / 2).copied(), Detail::Melody(m))
+            }
+            Task::Phrase { text, .. } => {
+                let p = score_phrase(&self.points, &segmentation, HOP_S, text.as_deref());
+                let outcome = match (p.sung(), sang) {
+                    (true, _) => Outcome::Hit,
+                    (false, true) => Outcome::Miss,
+                    (false, false) => Outcome::Silent,
+                };
+                (outcome, None, None, Detail::Phrase(p))
             }
             Task::Siren { top, .. } => {
                 let s = score_siren(&self.points, *top, tol, HOP_S);

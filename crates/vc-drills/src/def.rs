@@ -20,6 +20,7 @@ const BUILTIN: &[(&str, &str)] = &[
     ("interval-sing.toml", include_str!("../../../data/drills/interval-sing.toml")),
     ("melody-echo.toml", include_str!("../../../data/drills/melody-echo.toml")),
     ("drone.toml", include_str!("../../../data/drills/drone.toml")),
+    ("phrase.toml", include_str!("../../../data/drills/phrase.toml")),
 ];
 
 /// How a drill's takes work.
@@ -48,6 +49,9 @@ pub enum DrillKind {
     MelodyEcho,
     /// Sing scale degrees (`params.degrees`) against a drone on the tonic. Needs headphones.
     Drone,
+    /// No reference: sing a free line (the plan's `text`, or one of the singer's choice) for up to
+    /// `params.max_s` seconds; measured for expression, not scored against notes.
+    Phrase,
 }
 
 impl DrillKind {
@@ -197,6 +201,9 @@ pub struct Params {
     /// Drone drill: the major-scale degrees to sing, in order (1–8; default 1-3-5-3-1).
     #[serde(default)]
     pub degrees: Option<Degrees>,
+    /// Phrase drill: the longest turn, seconds (3–30; default the drill's `sing_s`).
+    #[serde(default)]
+    pub max_s: Option<f32>,
 }
 
 /// Default drone pattern: 1-3-5-3-1.
@@ -264,6 +271,9 @@ impl DrillDef {
     /// whose reference and turn follow the notes (see [`crate::Task::timing`]).
     pub fn take_timing(&self, params: &Params) -> Timing {
         let mut t = self.melody_timing(params);
+        if let Some(m) = params.max_s.filter(|_| self.kind == DrillKind::Phrase) {
+            t.sing_s = m;
+        }
         t.gap_s += params.imagine_s.unwrap_or(0.0);
         t
     }
@@ -348,12 +358,17 @@ impl DrillDef {
             return Err(err("intervals and direction are only for interval drills".into()));
         }
         if p.imagine_s.is_some_and(|s| !(1.0..=5.0).contains(&s))
-            || (def.kind == DrillKind::Hiss && p.imagine_s.is_some())
+            || (matches!(def.kind, DrillKind::Hiss | DrillKind::Phrase) && p.imagine_s.is_some())
         {
-            return Err(err("imagine_s must be 1 to 5 seconds, and not on a hiss".into()));
+            return Err(err("imagine_s must be 1 to 5 seconds, and not on a hiss or a phrase".into()));
         }
         if def.kind != DrillKind::Drone && p.degrees.is_some() {
             return Err(err("degrees are only for the drone drill".into()));
+        }
+        if p.max_s.is_some_and(|s| !(3.0..=30.0).contains(&s))
+            || (def.kind != DrillKind::Phrase && p.max_s.is_some())
+        {
+            return Err(err("max_s must be 3 to 30 seconds, and only on the phrase drill".into()));
         }
         if def.kind != DrillKind::MelodyEcho && (p.length.is_some() || p.max_leap.is_some()) {
             return Err(err("length and max_leap are only for the melody echo".into()));

@@ -48,6 +48,12 @@ every note sung, every step going the right way, and at least 7 of 9 steps withi
 | `drone` | Drone | A drone on the tonic plays under the whole take; the degrees (`params.degrees`, default 1-3-5-3-1, 0.6 s each) play once over it, then the singer sings them against it. Each note is judged against equal temperament (the hit) and against the pure interval over the drone. **Needs headphones**: the app refuses it on the laptop speakers, and a take where the mic hears the drone in the gap is marked `drone_leak` and should be ignored. | A2–A3 | 3 | about 18 s |
 | `melody-echo` | Melody echo | Hear a short tune in a major key (`params.length` notes, default 4, 0.55 s each; mostly steps, at most one leap up to `params.max_leap` semitones), then sing it back. The result says how many notes were kept and whether the shape was right. | A2–A3 | 6 | about 14 s |
 
+### Expression drills (phase 4)
+
+| `drill_id` | Name | What one take is | Default range | Default takes | Time per take |
+|---|---|---|---|---|---|
+| `phrase` | Phrase | No reference: a short countdown, then the singer sings a line of a song their own way (`params.text` says which line, shown on the card; without it, one of their choice) for up to `params.max_s` seconds (default 20). The turn ends 1.5 s after the voice stops, so a breath inside the line does not end it. Not scored against notes: the take records how long and how wide the line was (`phrase` in the take file), and the audio is kept for the expression analysis. A take with under a second of voice is a miss ("too short"). | any (not used) | 3 | the line plus about 3 s |
+
 ### Listening drills (phase 5): nothing is sung
 
 The app plays a stimulus and the singer answers with the keyboard or buttons. The pitch line is
@@ -152,7 +158,9 @@ result with care, and repeat the probe in another session before acting on it.
 | `params.max_leap` | 2–12 | 7 | `melody-echo` only: largest jump, semitones (never a tritone) |
 | `params.degrees` | list of 1–8 scale degrees (8 = octave), up to 8 | `[1, 3, 5, 3, 1]` | `drone` only |
 | `params.answers` | 2–12 answers of the quiz's family: intervals `m2` … `P8`; `major` `minor` `diminished` `augmented`; degrees `"1"` … `"7"` | grows with the singer | Quiz drills only: a fixed answer set |
-| `params.imagine_s` | 1–5 seconds | none | "Imagine first": after the reference, a silent pause with "Hear it again in your head", then the turn. Any drill with a reference (not `s-z`). Logged on each take as `imagine_s` |
+| `params.imagine_s` | 1–5 seconds | none | "Imagine first": after the reference, a silent pause with "Hear it again in your head", then the turn. Any drill with a reference (not `s-z` or `phrase`). Logged on each take as `imagine_s` |
+| `params.max_s` | 3–30 seconds | 20 | `phrase` only: the longest turn |
+| `params.text` | text, up to 200 characters | none | `phrase` only: the line to sing (a lyric, or "the chorus of your song"), shown on the card and logged on each take |
 | `feedback_level` | `live`, `after-take`, `summary`, `none` | `live` | See below |
 | `cue` | See `cues.md`, or `null` | `null` | The cue tried in every take of the block |
 | `note` | text, up to 300 characters | none | Why this block, shown to the singer |

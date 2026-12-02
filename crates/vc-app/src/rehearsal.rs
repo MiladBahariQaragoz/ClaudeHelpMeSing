@@ -42,7 +42,7 @@ fn sung(task: &Task, t: f32) -> Option<f32> {
         Task::Siren { low, top } => {
             return (t < 3.0).then(|| low + (top - low) * if t < 1.5 { t / 1.5 } else { 2.0 - t / 1.5 });
         }
-        Task::Hiss { .. } => return None,
+        Task::Hiss { .. } | Task::Phrase { .. } => return None,
     };
     let kept = if matches!(task, Task::Melody { .. }) { notes.len().min(NOTES_KEPT) } else { notes.len() };
     let i = (t / note_s) as usize;

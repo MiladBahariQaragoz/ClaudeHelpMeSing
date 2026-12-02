@@ -33,12 +33,19 @@ fn sung(task: &Task, t: f64) -> Option<f32> {
         Task::Sustain { target } | Task::Messa { target } => (t < 3.5).then_some(*target),
         Task::Vowels { target, vowels, each_s } => (t < vowels.len() as f32 * each_s).then_some(*target),
         Task::Hiss { .. } => None,
+        // A free line: four notes, a breath, two more.
+        Task::Phrase { .. } => match t {
+            t if t < 2.0 => Some(48.0 + 2.0 * (t / 0.5).floor()),
+            t if t < 2.3 => None,
+            t if t < 3.5 => Some(if t < 2.9 { 55.0 } else { 52.0 }),
+            _ => None,
+        },
     }
 }
 
 fn run_block(b: &plan::Block) -> Vec<TakeResult> {
     let def = vc_drills::def::find(&b.drill_id).unwrap();
-    let mut d = Drill::new(def, b.params, 0.0, 7);
+    let mut d = Drill::new(def, b.params, 0.0, 7).with_text(b.text.clone());
     let mut now = 0.0;
     let mut pending = d.next_take(now);
     let (mut task, mut sing_from) = (None, None);
@@ -102,4 +109,51 @@ fn the_battery_runs_every_block_to_the_end() {
         let results = run_block(b);
         assert_eq!(results.len() as u32, b.params.reps, "{}", b.drill_id);
     }
+}
+
+#[test]
+fn a_phrase_block_shows_its_line_and_ends_when_the_singer_stops() {
+    use vc_drills::Detail;
+    let text = r#"{
+      "schema_version": 1, "plan_id": "plan-2026-12-04", "written_by": "coach-skill",
+      "written_at": "2026-12-02T21:00:00+01:00", "focus": "Shape a phrase",
+      "blocks": [{"drill_id": "phrase", "reps": 2,
+                  "params": {"text": "Somewhere over the rainbow", "max_s": 12}}]
+    }"#;
+    let p = plan::parse(text).unwrap();
+    let b = &p.blocks[0];
+    assert_eq!(b.text.as_deref(), Some("Somewhere over the rainbow"));
+    assert!(b.describe().contains("\"Somewhere over the rainbow\""), "{}", b.describe());
+    assert!(b.describe().contains("up to 12 s"), "{}", b.describe());
+    let results = run_block(b);
+    assert_eq!(results.len(), 2);
+    for r in &results {
+        assert_eq!(r.outcome, Outcome::Hit);
+        assert!(matches!(&r.task, Task::Phrase { max_s, .. } if *max_s == 12.0));
+        let Detail::Phrase(s) = &r.detail else { panic!("{:?}", r.detail) };
+        assert_eq!(s.text.as_deref(), Some("Somewhere over the rainbow"));
+        // The breath in the middle does not end the turn: the whole line is there.
+        assert!((s.span_s - 3.5).abs() < 0.05, "{s:?}");
+        assert_eq!(s.notes, 6, "{s:?}");
+    }
+}
+
+#[test]
+fn phrase_params_belong_to_the_phrase_drill() {
+    let block = |b: &str| {
+        let text = format!(
+            r#"{{"schema_version": 1, "plan_id": "p", "written_by": "x", "written_at": "2026-12-02T21:00:00+01:00",
+                "focus": "f", "blocks": [{b}]}}"#
+        );
+        plan::parse(&text)
+            .map(|_| ())
+            .map_err(|e| e.iter().map(|e| e.to_string()).collect::<Vec<_>>().join("; "))
+    };
+    let e = block(r#"{"drill_id": "sustain", "params": {"text": "la"}}"#).unwrap_err();
+    assert!(e.contains("params.text") && e.contains("only for the phrase drill"), "{e}");
+    let e = block(r#"{"drill_id": "phrase", "params": {"max_s": 60}}"#).unwrap_err();
+    assert!(e.contains("params.max_s"), "{e}");
+    let e = block(r#"{"drill_id": "phrase", "params": {"imagine_s": 2}}"#).unwrap_err();
+    assert!(e.contains("params.imagine_s"), "{e}");
+    block(r#"{"drill_id": "phrase"}"#).unwrap();
 }

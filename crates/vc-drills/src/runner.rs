@@ -41,6 +41,8 @@ pub struct Drill {
     /// Interval and direction pairs still to come before any repeats (interval drills).
     interval_bag: Vec<(Interval, Direction)>,
     last_interval: Option<(Interval, Direction)>,
+    /// Phrase drill: what to sing, from the plan block.
+    text: Option<String>,
 }
 
 impl Drill {
@@ -60,7 +62,14 @@ impl Drill {
             last_model: None,
             interval_bag: Vec::new(),
             last_interval: None,
+            text: None,
         }
+    }
+
+    /// Phrase drill: the line to sing, shown on the card and logged (a plan block's `text`).
+    pub fn with_text(mut self, text: Option<String>) -> Self {
+        self.text = text;
+        self
     }
 
     /// Pitch matching against the singer's own model takes (their sung pitches, MIDI) instead of
@@ -227,6 +236,10 @@ impl Drill {
                     },
                 }
             }
+            DrillKind::Phrase => Task::Phrase {
+                max_s: self.params.max_s.unwrap_or(self.def.timing.sing_s),
+                text: self.text.clone(),
+            },
             DrillKind::Hiss => {
                 let sounds = &self.def.hold.sounds;
                 let sound = sounds
