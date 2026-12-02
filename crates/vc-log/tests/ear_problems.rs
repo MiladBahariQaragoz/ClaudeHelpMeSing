@@ -163,3 +163,34 @@ fn a_coarse_ear_check_and_a_failed_easy_quiz_are_a_hearing_problem() {
     assert_eq!((q.family.as_str(), q.questions, q.accuracy_pct), ("chord-quality", 24, 50.0));
     assert_eq!(q.current_set, ["major", "minor"]);
 }
+
+/// The mapping singer, then an `imagine-first` probe on six-note tunes: half the notes lost when
+/// singing straight back, none after hearing the tune again in the head.
+fn memory_probe_sessions(root: &std::path::Path) {
+    mapping_sessions(root);
+    let started = at("2026-12-04T09:05:12+01:00[+01:00]");
+    let mut log = SessionLog::new(root.to_path_buf(), "p00004", &started, "0.1.0", 48_000).with_style("pop");
+    for (i, (arm, kept)) in [("plain", 3), ("plain", 3), ("helped", 6), ("helped", 6)].into_iter().enumerate()
+    {
+        let mut t = ear_take("melody-echo", |t| {
+            let m = &mut t.summary.summary;
+            (m.notes_expected, m.notes_kept) = (Some(6), Some(kept));
+            m.interval_error_cents = Some(10.0);
+            m.outcome = if kept == 6 { "hit" } else { "miss" }.into();
+            t.summary.probe = Some(ProbeRecord { problem: "melody-memory".into(), arm: arm.into() });
+        });
+        t.summary.index = i as u32 + 1;
+        t.detail.index = i as u32 + 1;
+        log.write_take(t, None).unwrap();
+    }
+}
+
+#[test]
+fn imagining_the_tune_first_is_the_probe_for_melody_memory() {
+    let (r, _) = report("ear-memory-probe", memory_probe_sessions);
+    let memory = r.problems.iter().find(|p| p.id == "melody-memory").expect("melody memory");
+    assert_eq!(memory.probe.as_deref(), Some("imagine-first"));
+    let p = memory.probe_result.as_ref().expect("the probe is compared");
+    assert_eq!((p.measure.as_str(), p.plain, p.helped), ("% of the tune's notes lost", 50.0, 0.0));
+    assert_eq!(p.verdict, "helped");
+}

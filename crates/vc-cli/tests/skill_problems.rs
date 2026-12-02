@@ -29,6 +29,7 @@ fn the_probes_named_are_the_probes_that_exist() {
         vc_log::problems::PROBE_SPLIT_PHRASE,
         vc_log::problems::PROBE_RELAXED_FACE,
         vc_log::problems::PROBE_STRAW_SIREN,
+        vc_log::problems::PROBE_IMAGINE_FIRST,
     ]
     .into();
     let table = read("references/problems.md");
