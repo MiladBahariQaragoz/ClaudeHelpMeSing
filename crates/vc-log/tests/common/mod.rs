@@ -78,6 +78,7 @@ pub fn take(index: u32) -> TakeRecord {
         imagine_s: None,
         contrast: None,
         way: None,
+        condition: None,
         items: Vec::new(),
         ratings: None,
     };

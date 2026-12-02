@@ -16,6 +16,7 @@
 //! [`digest`] turns the files into the plain-language summary `vcoach digest` prints.
 
 pub mod bands;
+pub mod conditions;
 pub mod digest;
 pub mod ear;
 pub mod expression;

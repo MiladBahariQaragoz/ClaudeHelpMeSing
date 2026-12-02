@@ -238,6 +238,10 @@ pub struct DrillView {
     saved_take: Option<u32>,
     /// Contrast drill: the measured takes of the current set of three.
     contrast_set: crate::contrast::ContrastSet,
+    /// Contrast drill: the three ways, chosen in the setup.
+    contrast_pair: vc_drills::def::ContrastPair,
+    /// The physical condition for the next run (straw, cork, ...), chosen in the setup.
+    condition: vc_drills::def::Condition,
     catalog: Catalog,
     /// Cue type for the next run.
     cue_type: CueType,
@@ -286,6 +290,8 @@ impl DrillView {
             imitate_audio: None,
             saved_take: None,
             contrast_set: Default::default(),
+            contrast_pair: Default::default(),
+            condition: vc_drills::def::Condition::None,
             catalog: Catalog::builtin(),
             cue_type,
             tones: HashMap::new(),
@@ -465,6 +471,10 @@ impl DrillView {
         params.low = self.low;
         params.high = self.high;
         params.feedback = self.feedback;
+        params.condition = Some(self.condition).filter(|c| *c != vc_drills::def::Condition::None);
+        if self.def.kind == DrillKind::Contrast {
+            params.contrast = Some(self.contrast_pair);
+        }
         let _ = Settings::store_pitch_match(PitchMatchSettings {
             low: self.low.to_string(),
             high: self.high.to_string(),
@@ -888,6 +898,31 @@ impl DrillView {
         };
         ui.label(egui::RichText::new(explain).color(theme::MUTED));
         ui.add_space(14.0);
+        if self.def.kind == DrillKind::Contrast {
+            caption(ui, "THREE WAYS");
+            egui::ComboBox::from_id_salt("contrast-pair")
+                .selected_text(self.contrast_pair.ways().join(" / "))
+                .width(320.0)
+                .show_ui(ui, |ui| {
+                    for p in vc_drills::def::ContrastPair::ALL {
+                        ui.selectable_value(&mut self.contrast_pair, p, p.ways().join(" / "));
+                    }
+                });
+            ui.add_space(14.0);
+        }
+        caption(ui, "CONDITION");
+        egui::ComboBox::from_id_salt("condition").selected_text(self.condition.label()).width(200.0).show_ui(
+            ui,
+            |ui| {
+                for c in vc_drills::def::Condition::ALL {
+                    ui.selectable_value(&mut self.condition, c, c.label());
+                }
+            },
+        );
+        if let Some(how) = self.condition.how() {
+            ui.label(egui::RichText::new(how).color(theme::MUTED));
+        }
+        ui.add_space(14.0);
         if self.def.kind == DrillKind::Imitate {
             caption(ui, "REFERENCE");
             let refs = vc_log::paths::data_dir().map(|d| reference::list(&d)).unwrap_or_default();
@@ -1225,6 +1260,13 @@ impl DrillView {
                 ui.label(egui::RichText::new(title).font(theme::bold(40.0)).color(theme::TEXT));
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new(body).font(theme::font(16.0)).color(theme::MUTED));
+                if let Some(c) = r.drill.params().condition
+                    && let Some(how) = c.how()
+                {
+                    ui.add_space(12.0);
+                    caption(ui, &c.label().to_uppercase());
+                    ui.label(egui::RichText::new(how).font(theme::font(16.0)).color(theme::TEXT));
+                }
                 if let Some(c) = &r.cue_in_effect {
                     ui.add_space(12.0);
                     caption(ui, "THIS TAKE");

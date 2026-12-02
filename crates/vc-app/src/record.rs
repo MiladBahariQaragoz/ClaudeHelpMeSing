@@ -344,6 +344,7 @@ pub fn take_record(
             vc_drills::Task::Contrast { way, .. } => Some((*way).into()),
             _ => None,
         },
+        condition: t.params.condition.map(|c| c.as_str().into()),
         items: Vec::new(),
         ratings: None,
     };

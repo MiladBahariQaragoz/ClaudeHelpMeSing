@@ -194,6 +194,9 @@ pub struct Digest {
     /// Voice type estimate from the voice map (a spread, never a verdict).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_type: Option<crate::voicetype::VoiceTypeEstimate>,
+    /// Takes sung under a condition (straw, cork, ...) against the same drill's plain takes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<crate::conditions::ConditionCompare>,
     /// Ear training over the period, with the items due now (see `with_ear`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ear: Option<crate::ear::EarDigest>,
@@ -463,6 +466,7 @@ pub fn build(
         latest,
         trends: trends(&in_period),
         cues: cue_stats(&takes),
+        conditions: crate::conditions::compare(&takes),
         best_cue: best_cue(&takes),
         days,
         notes,
@@ -913,6 +917,9 @@ pub fn render(d: &Digest) -> String {
                 b.clicked_ratings
             );
         }
+    }
+    if let Some(c) = crate::conditions::render(&d.conditions) {
+        let _ = writeln!(o, "\n{c}");
     }
     if !d.days.is_empty() {
         let days: Vec<String> =

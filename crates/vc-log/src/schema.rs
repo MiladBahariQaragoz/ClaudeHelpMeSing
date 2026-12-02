@@ -140,6 +140,10 @@ pub struct TakeSummary {
     pub contrast: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub way: Option<String>,
+    /// The physical condition the take was sung under (`straw`, `cork`, `lying-down`,
+    /// `hand-on-belly`, `candle`, or `none` when a plan said so); absent for plain takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
     /// Ear takes (phase 5): every item practised and whether it was right, for spaced repetition
     /// (`vcoach ear`). One entry per attempt, so an item can appear more than once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
