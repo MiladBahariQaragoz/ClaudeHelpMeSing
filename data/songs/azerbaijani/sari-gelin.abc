@@ -1,0 +1,29 @@
+X:1
+T:Sarı gəlin
+C:Traditional
+O:Azerbaijan
+B:Behruz Dibazer, Bir şirin dilə bəndəm: Azərbaycanın mahnı və təsnifləri (Tabriz, 1385/2006), p. 83
+Z:Transcribed from a scan of the book for Vocal Coach: the sung sections of the first stanza, repeats written out (the instrumental interlude before the D.C. is left out). The words are transliterated from Arabic script into the Azerbaijani Latin alphabet and set to the notes by the transcriber, since the book prints them apart from the music. Check by ear.
+N:Mode: Bayatı-Şiraz. Andante. The book has four stanzas; "Sarı gəlin, aman, sarı gəlin" is the refrain after each line.
+%%vc-language az
+%%vc-license public-domain
+M:3/4
+L:1/8
+Q:1/4=76
+K:Gm
+P:A
+z2 G2 G2 | G2 d4 | d3 e dc | cB d4 | c3 d B2 |
+w:O-ba-la-rı oy-maq _ _ oy-maq _ a-man _
+BA c4 | B3 c A2 | AG B2 B2 | A3 B G2 | G6 |
+w:Sa-rı _ gə-lin _ a-man _ _ sa-rı gə-lin
+z2 G2 G2 | G2 f2 d2 | d3 e dc | cB d4 | c3 d B2 |
+w:Ya-lan söz-dür _ yar-dan _ _ doy-maq _ a-man _
+BA c4 | B3 c A2 | AG B2 B2 | A3 B G2 | G6 |
+w:Sa-rı _ gə-lin _ a-man _ _ sa-rı gə-lin
+P:B
+z2 A2 B2 | c2 c4 | c3 d c2 | c2 B4 |
+w:Ü-zün gül ləb-lə-rin _ qay-maq
+B3 c d2 | d2 f2 d2 | d3 e dc | cB d4 | c3 d B2 |
+w:Heç _ ol-ma-mış _ yar-dan _ _ doy-maq _ a-man _
+BA c4 | B3 c A2 | AG B2 B2 | A3 B G2 | G6 |
+w:Sa-rı _ gə-lin _ a-man _ _ sa-rı gə-lin

@@ -1,0 +1,27 @@
+X:1
+T:Sarı bülbül
+C:Traditional
+O:Azerbaijan
+B:Behruz Dibazer, Bir şirin dilə bəndəm: Azərbaycanın mahnı və təsnifləri (Tabriz, 1385/2006), p. 66
+Z:Transcribed from a scan of the book for Vocal Coach: the sung lines of the first stanza, from the "oxumaq" mark on. The instrumental opening, the two one-bar sixteenth-note runs between lines and the closing bars are left out, and so are the mordents. The words are transliterated from Arabic script into the Azerbaijani Latin alphabet and set to the notes by the transcriber, since the book prints them apart from the music. Check by ear.
+N:Mode: Segah. Andante. The book has four stanzas of six lines; the fourth line is sung twice.
+%%vc-language az
+%%vc-license public-domain
+M:3/4
+L:1/8
+Q:1/4=80
+K:F
+P:A
+GG G2 G2 | GG G2 F2 |
+w:Ba-ha-rın gül-şən ça-ğın-da
+GG G2 F2 | F3/2G/ FE FE |
+w:Nə gə-zir-sən ba-ğı bül-bül _ _
+AA AG G2 | GG G2 F2 |
+w:O-xu-dun _ ağ-lım a-par-dın
+P:B
+AA AG G2 | GG G2 F2 |
+w:Ol-dun mən-dən _ ya-ğı bül-bül
+GG G2 F2 | F3/2G/ FE FE |
+w:Ol-dun mən-dən ya-ğı bül-bül _ _
+FG G2 F2 | FG G2 F2 |
+w:Ya-ğı bül-bül ya-ğı bül-bül
