@@ -68,7 +68,9 @@ picks the answer. Nothing is sung, so a quiz is fine on a rest day.
 ## Spaced repetition: due items
 
 Every ear take records the items it practised and whether each was right: an interval in its
-direction (`P5 up`), a melody length (`length 5`), a drone degree (`degree 3`), a quiz answer (`m3`).
+direction (`P5 up`; right when the step was within tolerance and the first note was near the note
+heard), a melody length (`length 5`; right on a hit), a drone degree (`degree 3`), a quiz answer
+(`m3`).
 `vcoach ear` rebuilds each item's Leitner box (1–5) from the logs: a day where at least 80% of an
 item's attempts were right moves it up one box, any other day sends it back to box 1. An item is due
 again 0, 1, 2, 4 or 8 days after its last review, by box.
