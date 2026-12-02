@@ -1556,7 +1556,7 @@ fn melody_result_ui(ui: &mut egui::Ui, res: &TakeResult, m: &vc_drills::MelodySc
     let (kept, n) = (m.kept(), m.expected());
     let colors = match res.outcome {
         Outcome::Hit => theme::GOOD,
-        Outcome::Miss if kept == n && m.contour_ok() => theme::NEAR,
+        Outcome::Miss if m.steps_passed() || (kept == n && m.contour_ok()) => theme::NEAR,
         Outcome::Miss => theme::OFF,
         _ => theme::NEAR,
     };
@@ -1566,6 +1566,7 @@ fn melody_result_ui(ui: &mut egui::Ui, res: &TakeResult, m: &vc_drills::MelodySc
         Outcome::NoSteadyNote => "NO CLEAR NOTES".to_string(),
         Outcome::Miss if kept < n => format!("KEPT {kept} OF {n}"),
         Outcome::Miss if !m.contour_ok() => "SHAPE OFF".to_string(),
+        Outcome::Miss if m.steps_passed() => "STARTED OFF THE NOTE".to_string(),
         Outcome::Miss => "STEPS OFF".to_string(),
     };
     theme::pill(ui, &headline, colors);
@@ -1587,7 +1588,7 @@ fn melody_result_ui(ui: &mut egui::Ui, res: &TakeResult, m: &vc_drills::MelodySc
             ui.label(egui::RichText::new(text).font(theme::mono(13.0)).color(color));
         }
     });
-    let start = m.offset_cents.map_or(String::new(), |o| format!("  ·  started {o:+.0} cents off"));
+    let start = m.start_cents().map_or(String::new(), |o| format!("  ·  first note {o:+.0} cents"));
     ui.label(
         egui::RichText::new(format!("{kept} of {n} notes sung  ·  {} in tune{start}", m.scale.hits()))
             .font(theme::mono(13.0))
@@ -1872,11 +1873,20 @@ mod battery_tests {
         assert!(t.iter().any(|s| s == "STEPS OFF"), "{t:?}");
         assert!(t.iter().any(|s| s == "-40 cents"), "{t:?}");
         assert!(t.iter().any(|s| s == "perfect fifth up"), "{t:?}");
-        assert!(
-            t.iter().any(|s| s.contains("started -100 cents off") || s.contains("started -120 cents off")),
-            "{t:?}"
+        assert!(t.iter().any(|s| s.contains("first note -100 cents")), "{t:?}");
+        let tip = cue::after_take(&r);
+        assert!(tip.starts_with("You started about 1 semitone low") && tip.contains("too narrow"), "{tip}");
+
+        // Every step right, but a semitone low from the start: the card says so.
+        let m = vc_drills::score::score_melody(&[48.0, 55.0], &[sung(47.0, 0.0), sung(54.0, 0.6)], 30.0);
+        let r = res(
+            Task::Melody { notes: vec![48.0, 55.0], note_s: 0.8, heard: 2 },
+            Outcome::Miss,
+            Detail::Melody(m),
         );
-        assert!(cue::after_take(&r).contains("too narrow"), "{}", cue::after_take(&r));
+        let t = texts_of(|ui| result_ui(ui, &r, &cue::after_take(&r), None));
+        assert!(t.iter().any(|s| s == "STARTED OFF THE NOTE"), "{t:?}");
+        assert!(cue::after_take(&r).contains("every step was the right size"), "{}", cue::after_take(&r));
     }
 
     #[test]

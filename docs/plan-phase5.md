@@ -12,6 +12,8 @@ At the end of phase 5:
 
 1. I can practise intervals and short melodies by **singing them back**, and the app scores each
    note, the size of each interval (independent of where I started), and how many notes I kept.
+   The first note must still be near the note I heard (within tolerance), or the take is a miss
+   (decided 2026-12-02).
 2. I can sing an interval **from its name** ("a fifth up from this note"), and against a **drone**
    (with headphones), and the app scores the tuning of each scale degree.
 3. Listening checks I answer by key or click: interval names, chord quality (major, minor,

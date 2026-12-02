@@ -23,9 +23,12 @@ before you plan ear work.
 | `melody-echo` | Memory and mapping: hear a short tune, sing it back | yes | `notes_kept`, `contour_ok`, `interval_error_cents` |
 | `drone` | Tuning against a fixed sound, degree by degree (headphones) | yes | per degree: cents vs equal temperament and vs pure intervals; `drone_leak` |
 
-Every sung ear take is scored by the **steps** between the notes, not by the starting note. A singer
-who starts a tune a semitone low but sings every step right gets a hit, and the result says where
-they started. Do not count a low start as a pitch problem on these drills.
+Every sung ear take is scored by the **steps** between the notes, plus the **first note**. The first
+note may sit a little off (within the drill's tolerance, ±50 cents by default: it is still the note
+that was heard); further off, the take is a miss whatever the steps, because the tune began on
+another note. Later notes are judged only through the steps, so a small drift inside the tune is not
+counted twice. The digest says how far the first notes were and how many were too far; echoes that
+keep starting too far from the note just heard count as evidence for `pitch-mapping`.
 
 **Imagine first** (`params.imagine_s`, 1–5 s, any drill with a reference): after the reference, a
 silent pause with "Hear it again in your head" before the turn. It trains audiation (hearing music

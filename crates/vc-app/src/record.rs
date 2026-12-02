@@ -168,6 +168,7 @@ fn melody_into(
     sm.notes_kept = Some(m.kept() as u32);
     sm.interval_error_cents = m.interval_error_cents().map(|c| round(f64::from(c), 1));
     sm.contour_ok = Some(m.contour_ok());
+    sm.start_cents = m.start_cents().map(|c| round(f64::from(c), 1));
     detail.pattern_notes = pattern_records(&m.scale);
     let (heard, note_s) = match task {
         vc_drills::Task::Melody { heard, note_s, .. } => (*heard, f64::from(*note_s)),
@@ -179,6 +180,7 @@ fn melody_into(
         heard,
         note_s: round(note_s, 3),
         offset_cents: m.offset_cents.map(|c| round(f64::from(c), 1)),
+        start_cents: m.start_cents().map(|c| round(f64::from(c), 1)),
         interval_error_cents: m.interval_error_cents().map(|c| round(f64::from(c), 1)),
         notes_kept: m.kept() as u32,
         notes_expected: m.expected() as u32,
