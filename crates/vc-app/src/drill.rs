@@ -2003,3 +2003,7 @@ mod battery_tests {
         assert_eq!(records[0].detail.params["answers"], serde_json::json!(["m3", "M3"]));
     }
 }
+
+#[cfg(test)]
+#[path = "rehearsal.rs"]
+mod rehearsal;
