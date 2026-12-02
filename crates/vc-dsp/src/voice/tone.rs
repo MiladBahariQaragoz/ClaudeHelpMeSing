@@ -254,6 +254,47 @@ mod tests {
         assert!(v[0] > 15.0 && v[4] < 10.0, "{v:?}");
     }
 
+    /// The contrast drill (P4-06) reads pressed / breathy / balanced from these measures: a pressed
+    /// voice has strong upper harmonics (H1–H2 low), a breathy one a strong fundamental and air
+    /// noise (H1–H2 high, CPPS low), a balanced one sits between.
+    #[test]
+    fn pressed_breathy_and_balanced_order_on_h1_h2_and_cpps() {
+        let sr = 48_000u32;
+        let f0 = 196.0f32;
+        let way = |tilt_db: f32, noise: f32| -> (f32, f32) {
+            let mut seed = 7u32;
+            let x: Vec<f32> = (0..sr as usize)
+                .map(|i| {
+                    let t = i as f32 / sr as f32;
+                    let h: f32 = (1..=20)
+                        .map(|n| {
+                            10f32.powf(-tilt_db * (n as f32).log2() / 20.0)
+                                * (2.0 * PI * f0 * n as f32 * t).sin()
+                        })
+                        .sum();
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    0.1 * h + noise * ((seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5)
+                })
+                .collect();
+            let pts: Vec<PitchPoint> =
+                (20..80).map(|k| PitchPoint { t: k as f64 * 0.01, midi: Some(55.0) }).collect();
+            let tr = tone_track(&x, sr, &pts);
+            let med = |mut v: Vec<f32>| {
+                v.sort_by(f32::total_cmp);
+                v[v.len() / 2]
+            };
+            (
+                med(tr.iter().filter_map(|f| f.h1_h2_db).collect()),
+                med(tr.iter().filter_map(|f| f.cpps_db).collect()),
+            )
+        };
+        let pressed = way(2.0, 0.002);
+        let breathy = way(14.0, 0.05);
+        let balanced = way(7.0, 0.005);
+        assert!(pressed.0 < balanced.0 && balanced.0 < breathy.0, "{pressed:?} {balanced:?} {breathy:?}");
+        assert!(breathy.1 < balanced.1 && breathy.1 < pressed.1, "{pressed:?} {balanced:?} {breathy:?}");
+    }
+
     #[test]
     fn spr_and_h1_h2_read_a_known_spectrum() {
         // Harmonics of 200 Hz: H1 −6 dB, H2 −12 dB, a peak at 2.8 kHz −30 dB (others far below).

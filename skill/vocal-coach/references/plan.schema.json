@@ -40,7 +40,7 @@
       "properties": {
         "drill_id": {
           "description": "A sung drill, or a listening drill (pitch-discrimination, interval-names, chord-quality, scale-degrees): nothing is sung in those, so they take only reps (quizzes), params low/high/answers and note.",
-          "enum": ["pitch-match", "siren", "five-note-scale", "sustain", "max-sustain", "s-z", "vowel-ladder", "messa-di-voce", "interval-echo", "interval-sing", "melody-echo", "drone", "phrase", "imitate", "pitch-discrimination", "interval-names", "chord-quality", "scale-degrees"]
+          "enum": ["pitch-match", "siren", "five-note-scale", "sustain", "max-sustain", "s-z", "vowel-ladder", "messa-di-voce", "interval-echo", "interval-sing", "melody-echo", "drone", "phrase", "imitate", "contrast", "pitch-discrimination", "interval-names", "chord-quality", "scale-degrees"]
         },
         "reps": { "description": "Takes in the block; for a quiz, questions (default 30). Not for pitch-discrimination, which ends by itself.", "type": "integer", "minimum": 1, "maximum": 50 },
         "params": { "$ref": "#/$defs/params" },
@@ -109,6 +109,7 @@
           "uniqueItems": true,
           "items": { "enum": ["m2", "M2", "m3", "M3", "P4", "TT", "P5", "m6", "M6", "m7", "M7", "P8", "major", "minor", "diminished", "augmented", "1", "2", "3", "4", "5", "6", "7"] }
         },
+        "contrast": { "description": "contrast: the three ways to sing each note, two extremes then the middle. pressed-breathy: pressed / breathy / balanced; mouth: nearly closed / wide / in between; dark-bright: dark / bright / middle; soft-loud: soft / loud / medium. Default pressed-breathy.", "enum": ["pressed-breathy", "mouth", "dark-bright", "soft-loud"] },
         "max_s": { "description": "phrase: the longest turn, seconds (the turn ends 1.5 s after the voice stops).", "type": "number", "minimum": 3, "maximum": 30 },
         "reference": { "description": "imitate: which reference to copy: its id (vcoach reference list), \"latest\", or \"latest:<drill id>\" (the newest kept from that drill). Default latest.", "type": "string", "minLength": 1, "maxLength": 120 },
         "section": { "description": "imitate: the part of the reference to play, [from, to] in seconds from its start, at most 15 s long. Default its first 15 s.", "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": 0 } },

@@ -333,6 +333,9 @@ impl VocalCoachApp {
             log.takes += 1;
             log.writer.take(crate::quiz::take_record(log.takes, &log.session_id, &f));
         }
+        for s in log.writer.measured() {
+            self.drill.measured(s);
+        }
         if let Some(rx) = &log.model_save
             && let Ok(r) = rx.try_recv()
         {

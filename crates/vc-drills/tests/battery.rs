@@ -126,3 +126,54 @@ fn every_battery_drill_has_a_sentence_after_the_take() {
         assert!(def::find(id).unwrap().kind.is_battery());
     }
 }
+
+#[test]
+fn contrast_takes_come_in_sets_of_three_ways_on_one_note() {
+    let def = def::find("contrast").unwrap();
+    let mut params = def.defaults;
+    params.contrast = Some(def::ContrastPair::SoftLoud);
+    params.reps = 6;
+    let mut d = Drill::new(def, params, 0.0, 3);
+    let mut tasks = Vec::new();
+    let mut t = 0.0;
+    let mut events = d.next_take(t);
+    while tasks.len() < 6 {
+        for e in events.drain(..) {
+            if let DrillEvent::TakeStarted { task, .. } = e {
+                tasks.push(task);
+            }
+        }
+        let take = d.take().unwrap();
+        let (sing_from, _) = take.sing_window();
+        let Task::Contrast { target, .. } = take.task().clone() else { panic!() };
+        loop {
+            t += 0.01;
+            let rel = t - sing_from;
+            let midi = (0.3..2.6).contains(&rel).then_some(target);
+            d.push(&[PitchPoint { t, midi }]);
+            d.push_levels(&[LevelPoint { t, dbfs: if midi.is_some() { -25.0 } else { -55.0 } }]);
+            let scored = d.tick(t).into_iter().find_map(|e| match e {
+                DrillEvent::Take(TakeEvent::Scored(r)) => Some(r),
+                _ => None,
+            });
+            if let Some(r) = scored {
+                assert_eq!(r.outcome, Outcome::Hit, "{r:?}");
+                break;
+            }
+            assert!(t < 200.0, "the take never ended");
+        }
+        if tasks.len() < 6 {
+            events = d.next_take(t);
+        }
+    }
+    let ways: Vec<&str> =
+        tasks.iter().map(|t| if let Task::Contrast { way, .. } = t { *way } else { "" }).collect();
+    assert_eq!(ways, ["soft", "loud", "medium", "soft", "loud", "medium"]);
+    let notes: Vec<f32> =
+        tasks.iter().map(|t| if let Task::Contrast { target, .. } = t { *target } else { 0.0 }).collect();
+    assert!(
+        notes[0] == notes[1] && notes[1] == notes[2] && notes[3] == notes[4] && notes[4] == notes[5],
+        "{notes:?}"
+    );
+    assert_ne!(notes[0], notes[3], "{notes:?}");
+}

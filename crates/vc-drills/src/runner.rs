@@ -256,6 +256,16 @@ impl Drill {
                     })
                 }),
             },
+            DrillKind::Contrast => {
+                // A set is three takes on one note: a new note starts each set.
+                let k = self.results.len();
+                let target = match (k % 3, self.last_target) {
+                    (0, _) | (_, None) => self.pick(lo, hi) as f32,
+                    (_, Some(t)) => t as f32,
+                };
+                let pair = self.params.contrast.unwrap_or_default();
+                Task::Contrast { target, pair, way: pair.ways()[k % 3] }
+            }
             DrillKind::Phrase => Task::Phrase {
                 max_s: self.params.max_s.unwrap_or(self.def.timing.sing_s),
                 text: self.text.clone(),

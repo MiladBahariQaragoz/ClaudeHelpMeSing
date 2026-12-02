@@ -1,0 +1,21 @@
+# Contrast: one note sung three ways in a row (pressed / breathy / balanced, a nearly closed mouth /
+# a wide one / in between, dark / bright / middle, soft / loud / medium), then the three side by
+# side. Feeling the extremes makes the middle easier to find (research 15.5, contrast cues).
+id = "contrast"
+kind = "contrast"
+name = "Three ways"
+summary = "Hold one note three ways, then compare them side by side."
+
+[timing]
+listen_s = 1.5
+gap_s = 0.5
+sing_s = 6.0
+
+[hold]
+end_after_silence_s = 0.6
+
+[defaults]
+low = "A2"
+high = "A3"
+reps = 3
+feedback = "after-take"

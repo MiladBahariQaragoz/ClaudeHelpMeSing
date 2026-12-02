@@ -135,6 +135,11 @@ pub struct TakeSummary {
     /// "Imagine first": seconds of silent imagining between the reference and the turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imagine_s: Option<f64>,
+    /// Contrast takes (phase 4): the pair of ways sung (`pressed-breathy`, …) and this take's way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contrast: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub way: Option<String>,
     /// Ear takes (phase 5): every item practised and whether it was right, for spaced repetition
     /// (`vcoach ear`). One entry per attempt, so an item can appear more than once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -282,6 +287,9 @@ pub struct TakeMetrics {
     /// Phrase takes: median delay from the start of a long note to its vibrato, seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vibrato_onset_s: Option<f64>,
+    /// Median level of the voiced sung frames, dBFS (as the mic heard it: compare within a session).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loudness_dbfs: Option<f64>,
     /// Imitate takes: how closely the take follows the reference once lined up, 0–100.
     /// (`cents_error` is the key offset: the whole take against the reference.)
     #[serde(default, skip_serializing_if = "Option::is_none")]

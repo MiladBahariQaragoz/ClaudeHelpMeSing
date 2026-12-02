@@ -236,6 +236,8 @@ pub struct DrillView {
     imitate_audio: Option<(Vec<f32>, u32)>,
     /// Take index whose note was saved, so it is offered once.
     saved_take: Option<u32>,
+    /// Contrast drill: the measured takes of the current set of three.
+    contrast_set: crate::contrast::ContrastSet,
     catalog: Catalog,
     /// Cue type for the next run.
     cue_type: CueType,
@@ -283,6 +285,7 @@ impl DrillView {
             imitate_spec: "latest".into(),
             imitate_audio: None,
             saved_take: None,
+            contrast_set: Default::default(),
             catalog: Catalog::builtin(),
             cue_type,
             tones: HashMap::new(),
@@ -475,6 +478,11 @@ impl DrillView {
         self.start_with(params, self.use_models, None, None, now, engine);
     }
 
+    /// A take the log writer has measured (voice measures included): kept for the contrast card.
+    pub fn measured(&mut self, take: vc_log::TakeSummary) {
+        self.contrast_set.add(take);
+    }
+
     fn start_with(
         &mut self,
         params: Params,
@@ -486,6 +494,7 @@ impl DrillView {
     ) {
         let (plan_block, probe) = plan_block.map_or((None, None), |(b, p)| (Some(b), p));
         self.blocked = None;
+        self.contrast_set.clear();
         if self.def.kind == DrillKind::Drone
             && let Ok(player) = engine.player()
         {
@@ -1008,6 +1017,15 @@ impl DrillView {
                         r.drill.is_finished(),
                     );
                 }
+                // The third way of a contrast set: all three side by side (always shown: comparing
+                // them is the point of the drill).
+                if let vc_drills::Task::Contrast { pair, way, .. } = &res.task
+                    && *way == pair.ways()[2]
+                {
+                    ui.add_space(10.0);
+                    caption(ui, "THE THREE WAYS");
+                    self.contrast_set.ui(ui);
+                }
                 // Nothing to rate when nothing was sung.
                 let tip = r.cue_in_effect.as_ref().map(|c| c.text.as_str());
                 if self.rate_takes && res.outcome != Outcome::Silent && ratings_ui(ui, &mut r.ratings, tip) {
@@ -1147,6 +1165,15 @@ impl DrillView {
                             prompt.clone().unwrap_or_default()
                         ),
                     ),
+                    (_, DrillKind::Contrast, Task::Contrast { pair, way, .. }) => {
+                        let k = pair.ways().iter().position(|w| w == way).unwrap_or(0) + 1;
+                        let head = format!("{} ({k} of 3)", way.to_uppercase());
+                        let how = vc_drills::def::ContrastPair::prompt(way);
+                        match r.stage {
+                            Stage::Listen => (head, format!("Hear the note. Then: {how}")),
+                            _ => (head, format!("{how} Hold it about two seconds.")),
+                        }
+                    }
                     (Stage::Listen, _, _) => ("Listen".into(), "Hear the note. Don't sing yet.".into()),
                     (Stage::Gap, _, _) => ("Get ready".into(), "Your turn is next.".into()),
                     (_, DrillKind::PitchMatch, _) => {
@@ -1253,6 +1280,7 @@ impl DrillView {
             DrillKind::Drone => "in tune against the drone",
             DrillKind::Phrase => "sung through",
             DrillKind::Imitate => "copied within tolerance",
+            DrillKind::Contrast => "held",
         };
         ui.label(
             egui::RichText::new(format!("{hits} of {takes} {what}"))
@@ -1617,6 +1645,16 @@ fn battery_result_ui(ui: &mut egui::Ui, res: &TakeResult) {
             res.cents_error
                 .map_or(String::new(), |c| format!("{} {c:+.0} cents", note_name(res.target_midi))),
         ),
+        Detail::Contrast(s) => (
+            match (&res.task, res.outcome) {
+                (_, Outcome::Silent) => "NOT HEARD",
+                (vc_drills::Task::Contrast { way, .. }, _) => way,
+                _ => "HELD",
+            },
+            format!("{:.1} s", s.held_s),
+            res.cents_error
+                .map_or(String::new(), |c| format!("{} {c:+.0} cents", note_name(res.target_midi))),
+        ),
         Detail::Hiss(h) => (
             if res.outcome == Outcome::Silent { "NOT HEARD" } else { "TIMED" },
             format!("\"{}\" {:.1} s", h.sound, h.longest_s),
@@ -1664,9 +1702,12 @@ fn battery_result_ui(ui: &mut egui::Ui, res: &TakeResult) {
 fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: Option<f32>) {
     match &res.detail {
         Detail::Single => single_result_ui(ui, res),
-        Detail::Sustain(_) | Detail::Hiss(_) | Detail::Vowels(_) | Detail::Messa(_) | Detail::Phrase(_) => {
-            battery_result_ui(ui, res)
-        }
+        Detail::Sustain(_)
+        | Detail::Hiss(_)
+        | Detail::Vowels(_)
+        | Detail::Messa(_)
+        | Detail::Phrase(_)
+        | Detail::Contrast(_) => battery_result_ui(ui, res),
         Detail::Scale(s) => {
             let n = s.notes.len();
             let colors = match res.outcome {

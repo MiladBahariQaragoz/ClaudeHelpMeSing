@@ -35,7 +35,9 @@ fn sung(task: &Task, t: f32) -> Option<f32> {
         Task::Single { target } | Task::Model { target, .. } => {
             return (t < 1.2).then_some(target + START_OFFSET);
         }
-        Task::Sustain { target } | Task::Messa { target } => return (t < 3.5).then_some(*target),
+        Task::Sustain { target } | Task::Messa { target } | Task::Contrast { target, .. } => {
+            return (t < 3.5).then_some(*target);
+        }
         Task::Vowels { target, vowels, each_s } => {
             return (t < vowels.len() as f32 * each_s).then_some(*target);
         }

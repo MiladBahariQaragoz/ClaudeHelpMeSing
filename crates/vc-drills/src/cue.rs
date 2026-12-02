@@ -27,6 +27,24 @@ pub fn after_take(r: &TakeResult) -> String {
         Detail::Siren(s) => return siren_cue(r, s),
         Detail::Sustain(_) | Detail::Hiss(_) | Detail::Vowels(_) | Detail::Messa(_) => return battery_cue(r),
         Detail::Phrase(p) => return phrase_cue(r, p),
+        Detail::Contrast(s) => {
+            let (way, last) = match &r.task {
+                crate::Task::Contrast { way, pair, .. } => (*way, *way == pair.ways()[2]),
+                _ => ("", false),
+            };
+            let next = if last {
+                "Compare the three below."
+            } else {
+                "Notice how it felt; the next way is different."
+            };
+            return match r.outcome {
+                Outcome::Silent => SILENT.into(),
+                _ if s.held_s < 1.5 => {
+                    "Hold it a little longer, about two seconds, so it can be measured.".into()
+                }
+                _ => format!("Held {:.1} s {way}. {next}", s.held_s),
+            };
+        }
         Detail::Imitate(i) => return imitate_cue(r, i.as_deref()),
         Detail::Single => {}
     }

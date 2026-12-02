@@ -1,6 +1,7 @@
 //! Vocal Coach desktop app.
 
 mod app;
+mod contrast;
 mod drill;
 mod ear;
 mod engine;
