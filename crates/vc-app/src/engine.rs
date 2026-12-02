@@ -252,12 +252,57 @@ impl Engine {
     }
 }
 
-/// Opens the chosen output (system default unless named). The Bluetooth delay changes between
+/// What to do with the remembered output after choosing one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Remember {
+    /// Keep the setting as it is.
+    Keep,
+    /// Remember this node (an output picked with `--out`).
+    Node(String),
+    /// Forget it (`--out default`).
+    Forget,
+}
+
+/// Picks the output: `--out <text>` (remembered for next time), `--out default` (the system default,
+/// forgetting the remembered one), else the remembered output when it is present, else the system
+/// default. A remembered output that is missing (headphones unplugged) is kept for later.
+fn choose_output<'a>(
+    outputs: &'a [vc_audio::OutputInfo],
+    flag: Option<&str>,
+    saved: Option<&str>,
+    system_default: Option<&str>,
+) -> Result<(&'a vc_audio::OutputInfo, Remember), vc_audio::AudioError> {
+    match flag {
+        Some(f) if f.eq_ignore_ascii_case("default") => {
+            Ok((select_output(outputs, None, system_default)?, Remember::Forget))
+        }
+        Some(f) => {
+            let o = select_output(outputs, Some(f), system_default)?;
+            Ok((o, Remember::Node(o.node_name.clone())))
+        }
+        None => match saved.and_then(|n| outputs.iter().find(|o| o.node_name == n)) {
+            Some(o) => Ok((o, Remember::Keep)),
+            None => Ok((select_output(outputs, None, system_default)?, Remember::Keep)),
+        },
+    }
+}
+
+/// Opens the chosen output (see [`choose_output`]). The Bluetooth delay changes between
 /// connections and even between streams (spike S1, P1-09), so it is read from this session's stream.
-fn open_output(wanted: Option<&str>) -> Result<Player, String> {
+fn open_output(flag: Option<&str>) -> Result<Player, String> {
     let outputs = list_outputs().map_err(|e| e.to_string())?;
-    let output =
-        select_output(&outputs, wanted, system_default_output().as_deref()).map_err(|e| e.to_string())?;
+    let saved = Settings::load().output;
+    let (output, remember) =
+        choose_output(&outputs, flag, saved.as_deref(), system_default_output().as_deref())
+            .map_err(|e| e.to_string())?;
+    let stored = match remember {
+        Remember::Keep => Ok(()),
+        Remember::Node(n) => Settings::store_output(Some(&n)),
+        Remember::Forget => Settings::store_output(None),
+    };
+    if let Err(e) = stored {
+        eprintln!("vocal-coach: could not remember the output: {e}");
+    }
     Player::start(output, PlaybackConfig::default()).map_err(|e| e.to_string())
 }
 
@@ -499,5 +544,53 @@ impl Worker {
             let now_ns = self.reader.timeline().ns_at(self.sample_index());
             self.send(Event::Frames { frames, now, now_ns, clipped: std::mem::take(&mut clipped) });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vc_audio::OutputInfo;
+
+    fn outputs() -> Vec<OutputInfo> {
+        vec![
+            OutputInfo {
+                node_name: "alsa_output.pci-0000_00_1f.3.analog-stereo".into(),
+                description: "Built-in Audio Analog Stereo".into(),
+            },
+            OutputInfo { node_name: "bluez_output.11_22.1".into(), description: "Echo Dot".into() },
+        ]
+    }
+
+    #[test]
+    fn the_output_picked_once_is_used_until_default_is_asked_for() {
+        let outs = outputs();
+        let echo = Some("bluez_output.11_22.1");
+        let builtin = "alsa_output.pci-0000_00_1f.3.analog-stereo";
+        let name =
+            |r: Result<(&OutputInfo, Remember), _>| r.map(|(o, m)| (o.description.clone(), m)).unwrap();
+        // Nothing remembered: the system default (the Echo Dot).
+        assert_eq!(name(choose_output(&outs, None, None, echo)), ("Echo Dot".into(), Remember::Keep));
+        // `--out Built-in` once: used and remembered by node name.
+        assert_eq!(
+            name(choose_output(&outs, Some("Built-in"), None, echo)),
+            ("Built-in Audio Analog Stereo".into(), Remember::Node(builtin.into()))
+        );
+        // Next run without `--out`: the remembered one, not the system default.
+        assert_eq!(
+            name(choose_output(&outs, None, Some(builtin), echo)),
+            ("Built-in Audio Analog Stereo".into(), Remember::Keep)
+        );
+        // Remembered headphones unplugged: the system default for now, the setting kept.
+        assert_eq!(
+            name(choose_output(&outs, None, Some("bluez_output.AA_BB.1"), echo)),
+            ("Echo Dot".into(), Remember::Keep)
+        );
+        // `--out default`: back to the system default, forgetting the remembered output.
+        assert_eq!(
+            name(choose_output(&outs, Some("default"), Some(builtin), echo)),
+            ("Echo Dot".into(), Remember::Forget)
+        );
+        assert!(choose_output(&outs, Some("AirPods"), None, echo).is_err());
     }
 }
