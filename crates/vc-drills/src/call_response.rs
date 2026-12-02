@@ -15,7 +15,7 @@ use crate::phrase::{PhraseScore, score_phrase};
 use crate::score::{
     DroneScore, MelodyScore, ScaleScore, SirenScore, score_drone, score_melody, score_scale, score_siren,
 };
-use crate::task::{Task, Tone};
+use crate::task::{Shape, Task, Tone};
 use vc_dsp::notes::{PitchPoint, Segmentation, SungNote, segment};
 
 /// Pitch points are 10 ms apart (the live tracker's hop).
@@ -111,6 +111,9 @@ pub struct TakeResult {
     /// Everything found in the singing window, for logging and cues.
     pub segmentation: Segmentation,
     pub detail: Detail,
+    /// Sing-along takes: the mic heard the reference while it played alone, so the turn, sung
+    /// over it, cannot be trusted (the echo canceller has not learned the room, or it is off).
+    pub leak: bool,
 }
 
 /// Something the caller has to act on.
@@ -139,6 +142,10 @@ pub struct Take {
     levels: Vec<LevelPoint>,
     /// Drone takes: pitch points of the gap, where only the drone plays (the leak check).
     gap_points: Vec<PitchPoint>,
+    /// Sing along: the reference plays again during the turn.
+    along: bool,
+    /// Sing-along takes: pitch points while the reference plays alone (the leak check).
+    listen_points: Vec<PitchPoint>,
 }
 
 impl Take {
@@ -163,6 +170,8 @@ impl Take {
             hold: Hold::default(),
             levels: Vec::new(),
             gap_points: Vec::new(),
+            along: false,
+            listen_points: Vec::new(),
         };
         (take, events)
     }
@@ -171,6 +180,47 @@ impl Take {
     pub fn with_hold(mut self, hold: Hold) -> Self {
         self.hold = hold;
         self
+    }
+
+    /// Sing along: the reference plays again from the start of the turn ([`Take::unison_tones`]),
+    /// and the reference's first playing is checked for leaking into the mic.
+    pub fn with_along(mut self, on: bool) -> Self {
+        self.along = on && !self.unison_tones().is_empty();
+        self
+    }
+
+    pub fn along(&self) -> bool {
+        self.along
+    }
+
+    /// The reference again, placed at the start of the turn (times relative to the take's start):
+    /// a melody plays all of its notes. Empty for takes without a pitched reference.
+    pub fn unison_tones(&self) -> Vec<Tone> {
+        let t = self.timing;
+        let at = t.listen_s + t.gap_s;
+        let tones = match &self.task {
+            Task::Melody { notes, note_s, .. } => notes
+                .iter()
+                .enumerate()
+                .map(|(i, &m)| Tone { start_s: i as f32 * note_s, dur_s: *note_s, shape: Shape::Steady(m) })
+                .collect(),
+            Task::Scale { .. } | Task::Imitate { .. } => self.task.reference(t.listen_s),
+            _ => Vec::new(),
+        };
+        tones.into_iter().map(|x| Tone { start_s: x.start_s + at, ..x }).collect()
+    }
+
+    /// The note the reference plays `rel_s` seconds after it started leaving the speaker.
+    fn playing_at(&self, rel_s: f64) -> Option<f32> {
+        if let Task::Imitate { reference } = &self.task {
+            let i = (rel_s / HOP_S).round();
+            return (i >= 0.0).then(|| reference.frames.get(i as usize).and_then(|f| f.midi)).flatten();
+        }
+        let rel = rel_s as f32;
+        self.task.reference(self.timing.listen_s).iter().find_map(|x| match x.shape {
+            Shape::Steady(m) if rel >= x.start_s && rel < x.start_s + x.dur_s => Some(m),
+            _ => None,
+        })
     }
 
     /// Feeds loudness frames (needed by hisses and swells). Frames from the start of the take to
@@ -253,6 +303,12 @@ impl Take {
             // The gap after the first 0.2 s (the last reference note dying away).
             let gap_from = from - f64::from(self.timing.gap_s) + 0.2;
             self.gap_points.extend(points.iter().filter(|p| p.t >= gap_from && p.t < from));
+        }
+        if self.along {
+            // While the reference plays alone, after its first 0.3 s (the canceller settling).
+            let listen_from = self.started + self.output_delay_s + 0.3;
+            let listen_to = from - f64::from(self.timing.gap_s);
+            self.listen_points.extend(points.iter().filter(|p| p.t >= listen_from && p.t < listen_to));
         }
     }
 
@@ -509,6 +565,10 @@ impl Take {
             voiced_s,
             segmentation,
             detail,
+            leak: self.along
+                && crate::score::heard_reference(&self.listen_points, |t| {
+                    self.playing_at(t - self.started - self.output_delay_s)
+                }),
         }
     }
 }

@@ -426,6 +426,10 @@ pub fn take_record(
         expression: None,
         imitation: None,
     };
+    // Sing-along takes say whether the mic heard the speakers (such takes are left out).
+    if t.params.along && r.task.has_target() {
+        summary.summary.echo_leak = Some(r.leak);
+    }
     match &r.detail {
         Detail::Single => {}
         Detail::Imitate(i) => {

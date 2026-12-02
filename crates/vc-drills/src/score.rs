@@ -306,17 +306,26 @@ pub fn score_drone(
 /// The mic hears the drone: in the gap (where only the drone plays) at least 40% of the frames
 /// have a pitch, and at least 60% of those sit within 50 cents of the drone or an octave of it.
 pub fn drone_leak(gap: &[PitchPoint], tonic: f32) -> bool {
-    if gap.is_empty() {
+    heard_reference(gap, |_| Some(tonic))
+}
+
+/// The mic hears what the speakers play: of the frames where `playing` (time → MIDI) has a note
+/// sounding and the singer is silent, at least 40% have a pitch, and at least 60% of those sit
+/// within 50 cents of the note sounding or an octave of it.
+pub fn heard_reference(points: &[PitchPoint], playing: impl Fn(f64) -> Option<f32>) -> bool {
+    let sounding: Vec<(Option<f32>, f32)> =
+        points.iter().filter_map(|p| playing(p.t).map(|m| (p.midi, m))).collect();
+    if sounding.is_empty() {
         return false;
     }
-    let voiced: Vec<f32> = gap.iter().filter_map(|p| p.midi).collect();
-    if (voiced.len() as f32) < 0.4 * gap.len() as f32 {
+    let voiced: Vec<(f32, f32)> = sounding.iter().filter_map(|&(p, m)| p.map(|p| (p, m))).collect();
+    if (voiced.len() as f32) < 0.4 * sounding.len() as f32 {
         return false;
     }
     let near = voiced
         .iter()
-        .filter(|&&m| {
-            let d = (m - tonic).rem_euclid(12.0);
+        .filter(|&&(p, m)| {
+            let d = (p - m).rem_euclid(12.0);
             d.min(12.0 - d) <= 0.5
         })
         .count();

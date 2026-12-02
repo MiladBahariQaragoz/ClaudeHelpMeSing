@@ -329,6 +329,18 @@ impl DrillKind {
     }
 
     /// The interval kinds take `params.intervals` and `params.direction`.
+    /// The kinds whose reference can play again during the turn for unison singing (`along`).
+    pub fn has_unison(self) -> bool {
+        matches!(
+            self,
+            DrillKind::Scale
+                | DrillKind::IntervalEcho
+                | DrillKind::IntervalSing
+                | DrillKind::MelodyEcho
+                | DrillKind::Imitate
+        )
+    }
+
     pub fn is_interval(self) -> bool {
         matches!(self, DrillKind::IntervalEcho | DrillKind::IntervalSing)
     }
@@ -486,6 +498,10 @@ pub struct Params {
     /// Contrast drill: the three ways to sing (default pressed / breathy / balanced).
     #[serde(default)]
     pub contrast: Option<ContrastPair>,
+    /// Sing along: the reference plays again during the turn, in unison with the singer (scales,
+    /// melodies, intervals, imitation). Needs headphones or the echo canceller.
+    #[serde(default)]
+    pub along: bool,
 }
 
 /// Default drone pattern: 1-3-5-3-1.

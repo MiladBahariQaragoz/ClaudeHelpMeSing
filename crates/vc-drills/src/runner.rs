@@ -137,9 +137,18 @@ impl Drill {
         // "Imagine first" lengthens the silence before the turn.
         let mut timing = self.def.timing;
         timing.gap_s += self.params.imagine_s.unwrap_or(0.0);
-        let (take, events) =
+        let (take, mut events) =
             Take::start(timing, self.output_delay_s, task.clone(), self.tolerance.cents(), now);
-        self.take = Some(take.with_hold(self.def.hold.clone()));
+        let take =
+            take.with_hold(self.def.hold.clone()).with_along(self.params.along && self.def.kind.has_unison());
+        // Sing along: the reference plays again under the turn, in the same sound.
+        if take.along()
+            && let Some(crate::TakeEvent::Play(tones)) =
+                events.iter_mut().find(|e| matches!(e, crate::TakeEvent::Play(_)))
+        {
+            tones.extend(take.unison_tones());
+        }
+        self.take = Some(take);
         let index = self.results.len() as u32 + 1;
         let mut out = vec![DrillEvent::TakeStarted { index, task }];
         out.extend(events.into_iter().map(DrillEvent::Take));
