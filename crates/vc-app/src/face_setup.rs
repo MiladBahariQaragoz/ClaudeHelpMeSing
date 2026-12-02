@@ -179,7 +179,7 @@ impl FaceSetup {
     pub fn card(&mut self, ui: &mut egui::Ui, status: &FaceStatus) {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new("CAMERA").font(theme::font(12.0)).color(theme::MUTED));
+            ui.label(egui::RichText::new("Camera").font(theme::bold(13.0)).color(theme::MUTED));
             ui.add_space(8.0);
             match status {
                 FaceStatus::Loading => {

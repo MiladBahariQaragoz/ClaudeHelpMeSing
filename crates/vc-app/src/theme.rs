@@ -95,14 +95,19 @@ pub fn install(ctx: &egui::Context) {
     for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active] {
         w.corner_radius = CornerRadius::same(6);
     }
-    v.widgets.inactive.weak_bg_fill = TEXT;
-    v.widgets.inactive.bg_fill = TEXT;
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0, SURFACE);
-    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x33, 0x33, 0x33);
-    v.widgets.hovered.bg_fill = Color32::from_rgb(0x33, 0x33, 0x33);
-    v.widgets.hovered.fg_stroke = Stroke::new(1.0, SURFACE);
-    v.widgets.active.weak_bg_fill = Color32::from_rgb(0x11, 0x11, 0x11);
-    v.widgets.active.fg_stroke = Stroke::new(1.0, SURFACE);
+    // Neutral, outlined widgets (pickers, toggles, plain buttons), as in the GNOME HIG; only the
+    // one main action of a view is dark (`primary_button`).
+    v.widgets.inactive.weak_bg_fill = SURFACE;
+    v.widgets.inactive.bg_fill = SURFACE;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
+    v.widgets.hovered.weak_bg_fill = GRID_NATURAL;
+    v.widgets.hovered.bg_fill = GRID_NATURAL;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, GRID_C);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT);
+    v.widgets.active.weak_bg_fill = GRID_C;
+    v.widgets.active.bg_fill = GRID_C;
+    v.widgets.active.fg_stroke = Stroke::new(1.0, TEXT);
     // Selected toggles and list items: the pale blue of info, not egui's bright default.
     v.selection.bg_fill = INFO.1;
     v.selection.stroke = Stroke::new(1.0, INFO.0);
@@ -118,7 +123,7 @@ pub fn install(ctx: &egui::Context) {
 }
 
 pub fn primary_button(text: &str) -> egui::Button<'_> {
-    egui::Button::new(egui::RichText::new(text).color(SURFACE))
+    egui::Button::new(egui::RichText::new(text).color(SURFACE)).fill(TEXT)
 }
 
 pub fn secondary_button(text: &str) -> egui::Button<'_> {
