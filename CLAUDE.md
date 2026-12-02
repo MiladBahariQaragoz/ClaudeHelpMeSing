@@ -12,7 +12,13 @@ the end-to-end check passed. Phase 5 (ear training, `docs/plan-phase5.md`) comes
 and 4: P5-01 to P5-13 are merged (PRs #55 to #69). P5-14 was rehearsed headlessly on 2026-12-02
 (the app runs the ear battery with a simulated singer; a fresh agent planned from it); its fixes
 are PRs #70 to #73. Only the run with the user's voice is left (checklist in
-`docs/plan-phase5.md` section 3.4). Open problems are in `docs/plan.md` section 12.
+`docs/plan-phase5.md` section 3.4). Phase 4 (art and expression, `docs/plan-phase4.md`; the body
+part was dropped by the user) is built: P4-01 to P4-15 are PRs #79 to #94, rehearsed headlessly;
+only the run with sound is left (section 3.6). After it, as of 2026-12-02 (all stacked, merge in
+order): #95 sidebar navigation in the GNOME HIG style (`docs/ui.md`), #96 song files in ABC
+notation (`vc-songs`, `docs/song-format.md`), #97 the song drill, #98 learning paths and the Paths
+page (`docs/paths.md`), #99 shipped Azerbaijani and German songs and the book guide
+(`docs/sources/azerbaijani-song-books.md`). Open problems are in `docs/plan.md` section 12.
 
 Read `docs/research.md` (section 15 lists the decisions already made) and `docs/plan.md` (build
 order, schemas, phase tasks, known issues) before working on anything.

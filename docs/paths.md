@@ -14,7 +14,8 @@ Path files live in `data/paths/` and are built into the app.
   and held notes, single notes, five-note scales, steady tone, small steps, short tunes, bigger
   jumps, breath for long lines, longer tunes, then a song line by line. This is the path to start
   with: it trains the throat to land on notes before any song asks for it.
-- **German songs** (`songs-german.toml`): made from the songs in `data/songs/german/`.
+- **Azerbaijani songs** (`songs-azerbaijani.toml`) and **German songs** (`songs-german.toml`):
+  made from the songs in `data/songs/azerbaijani/` and `data/songs/german/`, easiest song first.
 
 ## Writing a path by hand
 

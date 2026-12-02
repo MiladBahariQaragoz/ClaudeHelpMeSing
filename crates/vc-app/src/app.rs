@@ -1323,7 +1323,7 @@ mod tests {
         settle(&mut h);
         assert!(h.query_by_label("1. Wake the voice").is_some());
         assert!(h.query_by_label_contains("Hänschen klein: lines 1–2").is_some());
-        assert_eq!(h.get_all_by_label("Next").count(), 2, "each path marks its next lesson");
+        assert_eq!(h.get_all_by_label("Next").count(), 3, "each path marks its next lesson");
         let start = format!("{}  Start", icons::PLAY);
         h.get_all_by_label(&start).next().expect("a Start button").click();
         settle(&mut h);

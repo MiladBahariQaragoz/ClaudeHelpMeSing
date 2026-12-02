@@ -72,6 +72,45 @@ W:Further stanzas as plain text.
 Not supported, with an error that says so: repeat signs and numbered endings (write the repeat
 out, so every line is sung once, in order), multi-bar rests (`Z`), microtonal accidentals.
 
+## Shipped songs
+
+| Pack | Song | Source |
+|---|---|---|
+| `german` | Alle meine Entchen, Hänschen klein, Bruder Jakob, Stille Nacht (verse 1) | Written from memory of the well-known tunes |
+| `azerbaijani` | Ay Leyli (Bağında üzüm qaldı), Gəl-gəl, hardasan | Transcribed from Behruz Dibazer, *Bir şirin dilə bəndəm* (see `docs/sources/azerbaijani-song-books.md`) |
+
+Every shipped song says in `Z:` how it was made, and all of them should be checked by ear before
+they are trusted: a wrong note in a file teaches a wrong note.
+
+## Your own songs and world hits
+
+Current hits cannot ship with the app, but the user can add any song they have the sheet music
+for:
+
+1. Write it as an ABC file (or export ABC from MuseScore or EasyABC), one music line per phrase,
+   with a `w:` line of lyrics under each.
+2. Save it as `<data folder>/songs/<pack>/<song-id>.abc` (by default
+   `~/.local/share/vocal-coach/songs/`). Use the pack `hits` for world hits and `my` for anything
+   else; any other pack name works too.
+3. Run `vcoach song check` on it.
+
+The song then appears in the song drill, and each pack gets its own learning path on the Paths
+page ("World hits", "My songs", "Songs: <pack>"); see `docs/paths.md`. A minimal file:
+
+```abc
+X:1
+T:Song title
+C:Composer
+%%vc-language en
+%%vc-license personal use
+M:4/4
+L:1/8
+Q:1/4=96
+K:G
+D2 G2 G2 A2 | B4 G4 |
+w:First line of the words
+```
+
 ## Checking a file
 
 `vcoach song check <file.abc>` lists the problems with line numbers, and `vcoach song show
