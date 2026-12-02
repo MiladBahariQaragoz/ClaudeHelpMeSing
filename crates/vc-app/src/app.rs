@@ -1,5 +1,6 @@
-//! The main window: top bar (app name, mic, status), pitch lane, note readout or drill card, input
-//! level, footer.
+//! The main window, laid out after the GNOME HIG navigation split view: a sidebar of pages (Today,
+//! Exercises, Free singing, Settings) with the microphone's state at its foot, and the open page
+//! beside it. An open exercise fills the window (pitch lane and its card) until it is closed.
 
 use crate::drill::{DrillOutput, DrillView};
 use crate::engine::SAMPLE_RATE;
@@ -8,7 +9,9 @@ use crate::engine::{
 };
 use crate::face_meters;
 use crate::face_setup::{self, FaceSetup};
+use crate::icons;
 use crate::lane::{PitchLane, SPAN_S};
+use crate::library::Pick;
 use crate::record;
 use crate::settings::Settings;
 use crate::theme;
@@ -30,7 +33,43 @@ const CLIP_HOLD_S: f64 = 2.0;
 /// How long a successful level-check message stays up.
 const NOTE_HOLD: Duration = Duration::from_secs(8);
 
+/// Width of the column holding an exercise's card or the note readout.
+const CARD_COLUMN: f32 = 360.0;
+/// Width of the sidebar.
+const SIDEBAR_WIDTH: f32 = 220.0;
+
 type Colors = (Color32, Color32);
+
+/// The pages of the sidebar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    Today,
+    Exercises,
+    FreeSinging,
+    Settings,
+}
+
+impl Page {
+    const ALL: [Page; 4] = [Page::Today, Page::Exercises, Page::FreeSinging, Page::Settings];
+
+    fn title(self) -> &'static str {
+        match self {
+            Page::Today => "Today",
+            Page::Exercises => "Exercises",
+            Page::FreeSinging => "Free singing",
+            Page::Settings => "Settings",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Page::Today => icons::TODAY,
+            Page::Exercises => icons::EXERCISES,
+            Page::FreeSinging => icons::FREE_SINGING,
+            Page::Settings => icons::SETTINGS,
+        }
+    }
+}
 
 /// A message about the last level check, shown above the pitch lane.
 struct LevelNote {
@@ -55,6 +94,8 @@ pub struct VocalCoachApp {
     mic_volume: Option<f32>,
     last_clip: Option<f64>,
     level_note: Option<LevelNote>,
+    /// The page open in the sidebar.
+    page: Page,
     /// The echo canceller's latest state (sing-along on), and what was last written to the log.
     aec: Option<vc_dsp::aec::AecState>,
     aec_logged: Option<vc_log::EchoCancellerRecord>,
@@ -123,8 +164,29 @@ impl VocalCoachApp {
             }
         });
         let audio = log.as_ref().map(|l| l.writer.audio_sink());
+        let engine = Engine::start(cc.egui_ctx.clone(), opts, audio);
+        let vision = {
+            let camera = match opts.camera.as_deref() {
+                Some("off") => CameraFeed::off(),
+                wanted => CameraFeed::start(wanted.map(str::to_string)),
+            };
+            let models = vc_log::paths::data_dir().map(|d| vc_vision::models::models_dir(&d));
+            VisionFeed::start(camera, models)
+        };
+        let face_setup = FaceSetup::new(Settings::load().backlight_ok);
+        Self::build(engine, vision, face_setup, TodayPlan::new(), opts.drill.clone(), log)
+    }
+
+    fn build(
+        engine: Engine,
+        vision: VisionFeed,
+        face_setup: FaceSetup,
+        today: TodayPlan,
+        autostart: Option<String>,
+        log: Option<SessionLogger>,
+    ) -> Self {
         Self {
-            engine: Engine::start(cc.egui_ctx.clone(), opts, audio),
+            engine,
             phase: Phase::Starting,
             room: None,
             history: VecDeque::new(),
@@ -137,30 +199,37 @@ impl VocalCoachApp {
             mic_volume: None,
             last_clip: None,
             level_note: None,
+            page: Page::Today,
             aec: None,
             aec_logged: None,
             drill: DrillView::new(),
-            autostart: opts.drill.clone(),
+            autostart,
             sung_s: 0.0,
-            vision: {
-                let camera = match opts.camera.as_deref() {
-                    Some("off") => CameraFeed::off(),
-                    wanted => CameraFeed::start(wanted.map(str::to_string)),
-                };
-                let models = vc_log::paths::data_dir().map(|d| vc_vision::models::models_dir(&d));
-                VisionFeed::start(camera, models)
-            },
+            vision,
             face_found: false,
             now_ns: None,
             camera_t: None,
-            face_setup: FaceSetup::new(Settings::load().backlight_ok),
+            face_setup,
             saved_neutral_checked: false,
             face_history: VecDeque::new(),
-            today: TodayPlan::new(),
+            today,
             ear: crate::ear::EarCheck::default(),
             quiz: crate::quiz::QuizCard::default(),
             log,
         }
+    }
+
+    /// The window with no audio device, camera or log, the microphone ready and `plan` as today's
+    /// plan: for tests of the layout.
+    #[cfg(test)]
+    fn preview(ctx: &egui::Context, plan: crate::today::Loaded) -> Self {
+        theme::install(ctx);
+        let vision = VisionFeed::start(CameraFeed::off(), None);
+        let mut app =
+            Self::build(Engine::offline(), vision, FaceSetup::new(true), TodayPlan::fixed(plan), None, None);
+        app.phase = Phase::Listening;
+        app.clock_live = true;
+        app
     }
 
     fn handle_events(&mut self) {
@@ -429,66 +498,309 @@ impl VocalCoachApp {
         }
     }
 
-    fn top_bar(&self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Vocal Coach").font(theme::bold(20.0)).color(theme::TEXT));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let (text, colors) = match &self.phase {
-                    Phase::Starting => ("STARTING".to_string(), theme::INFO),
-                    Phase::NeedsLevel => ("SET MIC LEVEL".to_string(), theme::INFO),
-                    Phase::CheckingLevel(_) => ("SETTING MIC LEVEL".to_string(), theme::NEAR),
-                    Phase::MeasuringRoom => ("MEASURING ROOM — STAY QUIET".to_string(), theme::NEAR),
-                    Phase::Listening => ("LISTENING".to_string(), theme::GOOD),
-                    Phase::Failed(_) => ("NO MICROPHONE".to_string(), theme::OFF),
-                };
-                theme::pill(ui, &text, colors);
-                if self.last_clip.is_some_and(|t| self.now - t < CLIP_HOLD_S) {
-                    ui.add_space(6.0);
-                    theme::pill(ui, "TOO LOUD — CLIPPING", theme::OFF);
-                }
-                let cam = match self.vision.camera_status() {
-                    CameraStatus::Running { name, .. } => {
-                        let face = match self.vision.face_status() {
-                            FaceStatus::Ready if self.face_found => "face tracked",
-                            FaceStatus::Ready => "no face in view",
-                            FaceStatus::Loading => "loading face models",
-                            FaceStatus::Unavailable(why)
-                                if why.contains("missing") || why.contains("damaged") =>
-                            {
-                                "face models missing (vcoach models fetch)"
-                            }
-                            FaceStatus::Unavailable(_) => "no face tracking",
-                        };
-                        format!("Cam: {} · {face}", short_name(&name))
+    /// Whether an exercise, a listening check or the camera check is open. It fills the window,
+    /// and the sidebar waits until it is closed.
+    fn activity_open(&self) -> bool {
+        self.drill.is_open() || self.ear.is_open() || self.quiz.is_open() || self.face_setup.check_open()
+    }
+
+    /// Whether exercises may start: the mic is set up and its clock is running.
+    fn ready(&self) -> bool {
+        self.phase == Phase::Listening && self.clock_live
+    }
+
+    /// The microphone's state in a few words, with its colors.
+    fn status(&self) -> (&'static str, Colors) {
+        match &self.phase {
+            Phase::Starting => ("Starting", theme::INFO),
+            Phase::NeedsLevel => ("Set the mic level", theme::INFO),
+            Phase::CheckingLevel(_) => ("Setting the mic level", theme::NEAR),
+            Phase::MeasuringRoom => ("Measuring the room: stay quiet", theme::NEAR),
+            Phase::Listening => ("Listening", theme::GOOD),
+            Phase::Failed(_) => ("No microphone", theme::OFF),
+        }
+    }
+
+    /// The camera and face tracking in a few words.
+    fn camera_text(&self) -> String {
+        match self.vision.camera_status() {
+            CameraStatus::Running { name, .. } => {
+                let face = match self.vision.face_status() {
+                    FaceStatus::Ready if self.face_found => "face tracked",
+                    FaceStatus::Ready => "no face in view",
+                    FaceStatus::Loading => "loading face models",
+                    FaceStatus::Unavailable(why) if why.contains("missing") || why.contains("damaged") => {
+                        "face models missing (run vcoach models fetch)"
                     }
-                    CameraStatus::Unavailable { name, .. } => format!("Cam: {} (busy)", short_name(&name)),
-                    CameraStatus::Searching => "No camera".into(),
-                    CameraStatus::Off => "Camera off".into(),
+                    FaceStatus::Unavailable(_) => "no face tracking",
                 };
-                ui.add_space(8.0);
-                ui.label(egui::RichText::new(cam).color(theme::MUTED));
-                if let Ok(p) = self.engine.player() {
-                    ui.add_space(8.0);
+                format!("{}: {face}", short_name(&name))
+            }
+            CameraStatus::Unavailable { name, .. } => format!("{}: busy in another app", short_name(&name)),
+            CameraStatus::Searching => "No camera found".into(),
+            CameraStatus::Off => "Turned off".into(),
+        }
+    }
+
+    /// The left sidebar: the pages, then the microphone's state at the bottom.
+    fn sidebar(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::bottom("sidebar-status")
+            .show_separator_line(false)
+            .frame(egui::Frame::new().inner_margin(egui::Margin { left: 0, right: 0, top: 8, bottom: 18 }))
+            .show(ui, |ui| self.sidebar_status(ui));
+        ui.add_space(22.0);
+        ui.label(egui::RichText::new("Vocal Coach").font(theme::bold(20.0)).color(theme::TEXT));
+        ui.add_space(18.0);
+        let activity = self.activity_open();
+        let locked = activity || matches!(self.phase, Phase::NeedsLevel | Phase::CheckingLevel(_));
+        theme::light_hover(ui);
+        for page in Page::ALL {
+            let selected = self.page == page && !activity;
+            let r = ui
+                .add_enabled_ui(!locked, |ui| theme::nav_item(ui, page.icon(), page.title(), selected))
+                .inner;
+            if r.clicked() {
+                self.page = page;
+            }
+        }
+        if activity {
+            ui.add_space(10.0);
+            ui.label(
+                egui::RichText::new("Close the exercise (Esc) to switch pages.")
+                    .font(theme::font(13.0))
+                    .color(theme::MUTED),
+            );
+        }
+    }
+
+    /// The foot of the sidebar: the microphone's state, its level and its name.
+    fn sidebar_status(&self, ui: &mut egui::Ui) {
+        let (text, colors) = self.status();
+        theme::pill(ui, text, colors);
+        if self.last_clip.is_some_and(|t| self.now - t < CLIP_HOLD_S) {
+            ui.add_space(4.0);
+            theme::pill(ui, "Too loud: clipping", theme::OFF);
+        }
+        if self.engine.input().is_some_and(|i| i.is_bluetooth()) {
+            ui.add_space(4.0);
+            theme::pill(ui, "Bluetooth mic: pitch only", theme::OFF);
+        }
+        ui.add_space(8.0);
+        level_meter(ui, self.level_dbfs, self.room.as_ref());
+        ui.add_space(4.0);
+        let mic = self.engine.input().map_or("No microphone".to_string(), |i| i.description.clone());
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(format!("{}  {mic}", icons::MICROPHONE))
+                    .font(theme::font(12.5))
+                    .color(theme::MUTED),
+            )
+            .truncate(),
+        );
+    }
+
+    /// Messages about the last level check and the room, above a page or the pitch lane.
+    fn banners(&self, ui: &mut egui::Ui) {
+        if let Some(n) = self.level_note.as_ref().filter(|n| n.expires.is_none_or(|t| Instant::now() < t)) {
+            banner(ui, &n.text, n.colors);
+            ui.add_space(10.0);
+        }
+        if let Some(r) = self.room.filter(|r| !r.is_steady()) {
+            banner(
+                ui,
+                &format!(
+                    "The room was not quiet while measuring (levels varied by {:.0} dB), so soft singing may not \
+                     register. Measure again when it is quiet (Settings).",
+                    r.spread_db
+                ),
+                theme::NEAR,
+            );
+            ui.add_space(10.0);
+        }
+    }
+
+    /// The Today page: the coach's plan, or what to do without one.
+    fn today_page(&mut self, ui: &mut egui::Ui, clock: f64) {
+        theme::page_header(
+            ui,
+            "Today",
+            "Your coach's plan for today. Start it, or pick an exercise yourself.",
+        );
+        self.today.refresh();
+        if self.today.loaded == crate::today::Loaded::None {
+            let mut browse = false;
+            theme::group(ui, "Today's plan", "", |ui| {
+                theme::status_page(
+                    ui,
+                    icons::TODAY,
+                    "No plan for today",
+                    "Ask your coach for one (the vocal-coach skill writes it), or choose an exercise.",
+                );
+                ui.vertical_centered(|ui| {
+                    browse = ui.add(theme::primary_button("Browse exercises")).clicked()
+                });
+                ui.add_space(20.0);
+            });
+            if browse {
+                self.page = Page::Exercises;
+            }
+        } else {
+            if let Some(TodayAction::Start(plan, from)) =
+                self.today.card(ui, self.drill.plan_run(), self.ready())
+            {
+                self.drill.start_plan(plan, from, clock, &mut self.engine);
+            }
+            ui.add_space(24.0);
+        }
+        if self.sung_s > 0.0 {
+            let s = self.sung_s.round() as u64;
+            theme::group(ui, "This session", "", |ui| {
+                theme::row(ui, true, "Time sung", "Only the time your voice was sounding counts.", |ui| {
                     ui.label(
-                        egui::RichText::new(format!("Out: {}", p.output().description)).color(theme::MUTED),
+                        egui::RichText::new(format!("{}:{:02}", s / 60, s % 60)).font(theme::mono(16.0)),
                     );
-                }
-                if let Some(i) = self.engine.input() {
-                    ui.add_space(8.0);
-                    ui.label(egui::RichText::new(format!("Mic: {}", i.description)).color(theme::MUTED));
-                    if i.is_bluetooth() {
-                        theme::pill(ui, "BLUETOOTH MIC — PITCH ONLY", theme::OFF);
-                    }
+                });
+            });
+        }
+    }
+
+    /// The Settings page: microphone, sound output, camera, and the technical numbers.
+    fn settings_page(&mut self, ui: &mut egui::Ui) -> Option<Command> {
+        let mut command = None;
+        theme::page_header(
+            ui,
+            "Settings",
+            "The app sets these up by itself. Come here when the pitch line or the sound seems wrong.",
+        );
+        let can_check = self.phase == Phase::Listening && !self.drill.is_open();
+        theme::group(ui, "Microphone", "", |ui| {
+            let input = self.engine.input();
+            let name = input.map_or("None found".to_string(), |i| i.description.clone());
+            theme::row(ui, true, "Device", &name, |ui| {
+                if input.is_some_and(|i| i.is_bluetooth()) {
+                    theme::pill(ui, "Bluetooth: pitch only", theme::OFF);
                 }
             });
+            let level = match self.mic_volume {
+                Some(v) => format!("Mic volume {:.0}%: your loudest singing does not distort.", v * 100.0),
+                None => "Not set yet.".into(),
+            };
+            if theme::row(ui, false, "Mic level", &level, |ui| {
+                ui.add_enabled(can_check, theme::secondary_button("Set again")).clicked()
+            }) {
+                command = Some(Command::CheckLevel);
+            }
+            let room = match &self.room {
+                Some(r) => {
+                    let hum = r.hum.map_or(String::new(), |h| format!(", {:.0} Hz hum removed", h.mains_hz));
+                    format!("Background noise {:.0} dBFS{hum}.", r.cleaned_floor_dbfs)
+                }
+                None => "Not measured yet.".into(),
+            };
+            if theme::row(ui, false, "Room", &room, |ui| {
+                ui.add_enabled(can_check, theme::secondary_button("Measure again")).clicked()
+            }) {
+                command = Some(Command::MeasureRoom);
+            }
+            theme::row(
+                ui,
+                false,
+                "Input level",
+                "The green mark is where the app starts to hear a voice.",
+                |ui| {
+                    ui.allocate_ui(Vec2::new(200.0, 18.0), |ui| {
+                        level_meter(ui, self.level_dbfs, self.room.as_ref())
+                    });
+                },
+            );
         });
+        theme::group(ui, "Sound", "", |ui| {
+            let out = match self.engine.player() {
+                Ok(p) => p.output().description.clone(),
+                Err(_) => "No output found".into(),
+            };
+            theme::row(ui, true, "Output", &out, |_| {});
+            let along = if self.engine.sing_along() {
+                match self.aec {
+                    Some(a) if a.converged => {
+                        format!(
+                            "On: the echo canceller removes {:.0} dB of the speakers.",
+                            a.erle_db.unwrap_or(0.0)
+                        )
+                    }
+                    Some(a) if a.far_active => "On: learning the room…".to_string(),
+                    _ => "On: waiting for sound from the speakers.".to_string(),
+                }
+            } else {
+                "Off: use headphones for the drone and the sing-along exercises.".to_string()
+            };
+            theme::row(ui, false, "Sing along on the speakers", &along, |_| {});
+        });
+        let camera_running = matches!(self.vision.camera_status(), CameraStatus::Running { .. });
+        theme::group(ui, "Camera", "Optional. Everything works without it.", |ui| {
+            theme::row(ui, true, "Camera", &self.camera_text(), |_| {});
+        });
+        if camera_running {
+            self.face_setup.card(ui, &self.vision.face_status());
+            ui.add_space(24.0);
+        }
+        egui::CollapsingHeader::new(egui::RichText::new("Technical details").font(theme::bold(15.0)))
+            .id_salt("technical")
+            .show(ui, |ui| {
+                for line in self.tech_stats() {
+                    ui.label(egui::RichText::new(line).font(theme::mono(13.0)).color(theme::MUTED));
+                }
+            });
+        ui.add_space(32.0);
+        command
+    }
+
+    /// Latencies, dropouts and the camera's rate, for the Technical details section.
+    fn tech_stats(&self) -> Vec<String> {
+        let mut parts = Vec::new();
+        if let Some(r) = &self.room {
+            parts.push(format!(
+                "Noise floor {:.0} dBFS, voice gate {:.0} dBFS",
+                r.cleaned_floor_dbfs,
+                r.gate_dbfs()
+            ));
+        }
+        if let Some(s) = self.engine.stats() {
+            parts.push(format!("Input latency {:.0} ms", s.reported_latency_us as f64 / 1000.0));
+        }
+        if let Ok(p) = self.engine.player() {
+            // Bluetooth reports less than the real delay (P1-09: 150 ms reported, ~210 measured).
+            let ms = p.stats().latest_latency_us as f64 / 1000.0;
+            let approx = if p.output().is_bluetooth() { "at least " } else { "" };
+            parts.push(format!("Output latency {approx}{ms:.0} ms"));
+        }
+        if let Some(s) = self.engine.stats() {
+            let out_errors = self.engine.player().map_or(0, |p| p.stats().stream_errors);
+            parts.push(format!("Dropouts {}", s.dropped_samples + s.stream_errors + out_errors));
+        }
+        if matches!(self.vision.camera_status(), CameraStatus::Running { .. }) {
+            let c = self.vision.camera_stats();
+            // How far the newest frame trails the audio: the camera's own delay, ~30 ms.
+            let lag = self.camera_t.map(|t| (self.now - t) * 1000.0);
+            parts.push(match lag {
+                Some(ms) => format!("Camera {:.0} fps, {ms:.0} ms behind the audio", c.fps),
+                None => format!("Camera {:.0} fps", c.fps),
+            });
+            if self.vision.face_status() == FaceStatus::Ready {
+                parts.push(format!("Face tracking {:.0} ms a frame", self.vision.face_stats().track_ms));
+            }
+        }
+        if parts.is_empty() {
+            parts.push("Nothing measured yet.".into());
+        }
+        parts
     }
 
     fn readout(&self, ui: &mut egui::Ui) {
         let current = self.last_voiced.filter(|(t, _)| self.now - t < HOLD_S);
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new("NOTE").font(theme::font(12.0)).color(theme::MUTED));
+            ui.label(egui::RichText::new("Note").font(theme::bold(13.0)).color(theme::MUTED));
             match current.and_then(|(_, hz)| Note::nearest(f64::from(hz)).map(|n| (hz, n))) {
                 Some((hz, (note, cents))) => {
                     let cents = cents as f32;
@@ -529,7 +841,7 @@ impl VocalCoachApp {
     fn input_card(&self, ui: &mut egui::Ui) {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new("INPUT").font(theme::font(12.0)).color(theme::MUTED));
+            ui.label(egui::RichText::new("Input").font(theme::bold(13.0)).color(theme::MUTED));
             ui.add_space(6.0);
             level_meter(ui, self.level_dbfs, self.room.as_ref());
             ui.add_space(6.0);
@@ -559,97 +871,6 @@ impl VocalCoachApp {
     }
 
     /// Card offering the drills, under the input card.
-    fn practice_card(&mut self, ui: &mut egui::Ui) {
-        theme::card().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new("PRACTICE").font(theme::font(12.0)).color(theme::MUTED));
-            ui.add_space(8.0);
-            let enabled = self.phase == Phase::Listening && self.clock_live;
-            ui.horizontal_wrapped(|ui| {
-                for (id, label) in
-                    [("pitch-match", "Pitch matching"), ("five-note-scale", "Scale"), ("siren", "Siren")]
-                {
-                    if ui.add_enabled(enabled, theme::primary_button(label)).clicked() {
-                        self.drill.open(id);
-                    }
-                }
-                if ui.add_enabled(enabled, theme::primary_button("Ear check")).clicked() {
-                    self.ear.open();
-                }
-                for family in vc_drills::quiz::Family::ALL {
-                    if ui.add_enabled(enabled, theme::primary_button(family.name())).clicked() {
-                        self.quiz.open(family);
-                    }
-                }
-            });
-            if self.sung_s > 0.0 {
-                ui.add_space(10.0);
-                let s = self.sung_s.round() as u64;
-                ui.label(
-                    egui::RichText::new(format!("Sung this session  {}:{:02}", s / 60, s % 60))
-                        .font(theme::mono(13.0))
-                        .color(theme::MUTED),
-                );
-            }
-        });
-    }
-
-    fn footer(&self, ui: &mut egui::Ui) -> Option<Command> {
-        let mut command = None;
-        ui.horizontal(|ui| {
-            let mut parts = Vec::new();
-            if let Some(v) = self.mic_volume {
-                parts.push(format!("mic {:.0}%", v * 100.0));
-            }
-            if let Some(r) = &self.room {
-                parts.push(format!("floor {:.0} · gate {:.0} dBFS", r.cleaned_floor_dbfs, r.gate_dbfs()));
-                if let Some(h) = r.hum {
-                    parts.push(format!("{:.0} Hz hum removed", h.mains_hz));
-                }
-            }
-            if let Some(s) = self.engine.stats() {
-                parts.push(format!("in {:.0} ms", s.reported_latency_us as f64 / 1000.0));
-            }
-            match self.engine.player() {
-                Ok(p) => {
-                    // Bluetooth reports less than the real delay (P1-09: 150 ms reported, ~210 measured).
-                    let ms = p.stats().latest_latency_us as f64 / 1000.0;
-                    let approx = if p.output().is_bluetooth() { "≥ " } else { "" };
-                    parts.push(format!("out {approx}{ms:.0} ms"));
-                }
-                Err(_) => parts.push("no output".into()),
-            }
-            if let Some(s) = self.engine.stats() {
-                let out_errors = self.engine.player().map_or(0, |p| p.stats().stream_errors);
-                parts.push(format!("dropouts {}", s.dropped_samples + s.stream_errors + out_errors));
-            }
-            if matches!(self.vision.camera_status(), CameraStatus::Running { .. }) {
-                let c = self.vision.camera_stats();
-                // How far the newest frame trails the audio: the camera's own delay, ~30 ms.
-                let lag = self.camera_t.map(|t| (self.now - t) * 1000.0);
-                parts.push(match lag {
-                    Some(ms) => format!("cam {:.0} fps, {ms:.0} ms", c.fps),
-                    None => format!("cam {:.0} fps", c.fps),
-                });
-                if self.vision.face_status() == FaceStatus::Ready {
-                    parts.push(format!("face {:.0} ms", self.vision.face_stats().track_ms));
-                }
-            }
-            ui.label(egui::RichText::new(parts.join("  ·  ")).font(theme::mono(12.0)).color(theme::MUTED));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let enabled = self.phase == Phase::Listening && !self.drill.is_open();
-                if ui.add_enabled(enabled, theme::primary_button("Measure room again")).clicked() {
-                    command = Some(Command::MeasureRoom);
-                }
-                if ui.add_enabled(enabled, theme::primary_button("Set mic level")).clicked() {
-                    command = Some(Command::CheckLevel);
-                }
-            });
-        });
-        command
-    }
-
-    /// The level check screen, in place of the pitch lane.
     fn level_panel(&self, ui: &mut egui::Ui) -> Option<Command> {
         let mut command = None;
         let (title, body, big): (&str, String, Option<String>) = match &self.phase {
@@ -733,9 +954,6 @@ impl eframe::App for VocalCoachApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.handle_events();
         self.poll_camera();
-        let bar = egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin::symmetric(24, 14));
-
-        egui::Panel::top("top").frame(bar).show_separator_line(false).show(ui, |ui| self.top_bar(ui));
         let clock = self.clock();
         if self.clock_live
             && let Some(id) = self.autostart.take()
@@ -747,114 +965,95 @@ impl eframe::App for VocalCoachApp {
         self.drill.update(clock, &mut self.engine);
         self.log_takes();
         let mut command = None;
-        egui::Panel::bottom("footer")
-            .frame(bar)
-            .show_separator_line(false)
-            .show(ui, |ui| command = self.footer(ui));
-        egui::Panel::right("readout")
-            .exact_size(330.0)
+
+        egui::Panel::left("sidebar")
+            .exact_size(SIDEBAR_WIDTH)
             .resizable(false)
             .show_separator_line(false)
-            .frame(egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin {
-                left: 0,
-                right: 24,
+            .frame(egui::Frame::new().fill(theme::SIDEBAR).inner_margin(egui::Margin::symmetric(14, 0)))
+            .show(ui, |ui| self.sidebar(ui));
+        // A hairline along the sidebar's edge (egui's own separator is drawn darker).
+        let edge = ui.max_rect().left() + SIDEBAR_WIDTH - 0.5;
+        ui.painter().vline(edge, ui.max_rect().y_range(), Stroke::new(1.0, theme::BORDER));
+
+        let canvas = |left: i8, right: i8| {
+            egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin {
+                left,
+                right,
                 top: 0,
                 bottom: 0,
-            }))
-            .show(ui, |ui| {
-                if self.drill.is_open() && self.phase == Phase::Listening {
-                    self.drill.panel(ui, clock, &mut self.engine);
-                    ui.add_space(12.0);
-                    self.input_card(ui);
-                } else if self.ear.is_open() && self.phase == Phase::Listening {
+            })
+        };
+        let listening = self.phase == Phase::Listening;
+        let setting_level = matches!(self.phase, Phase::NeedsLevel | Phase::CheckingLevel(_));
+        let failed = matches!(self.phase, Phase::Failed(_));
+        let exercise = listening && (self.drill.is_open() || self.ear.is_open() || self.quiz.is_open());
+        let free_singing = !exercise && self.page == Page::FreeSinging && !self.face_setup.check_open();
+
+        // The right column: the exercise's card, or the note readout while singing freely.
+        if !setting_level && !failed && (exercise || free_singing) {
+            egui::Panel::right("card")
+                .exact_size(CARD_COLUMN)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(canvas(0, 24))
+                .show(ui, |ui| {
+                    ui.add_space(20.0);
                     let range = vc_drills::def::find("pitch-match").map_or((45.0, 57.0), |d| {
                         (f64::from(d.defaults.low.midi()), f64::from(d.defaults.high.midi()))
                     });
-                    self.ear.panel(ui, clock, &mut self.engine, range);
-                } else if self.quiz.is_open() && self.phase == Phase::Listening {
-                    let range = vc_drills::def::find("pitch-match").map_or((45.0, 57.0), |d| {
-                        (f64::from(d.defaults.low.midi()), f64::from(d.defaults.high.midi()))
-                    });
-                    self.quiz.panel(ui, clock, &mut self.engine, range);
-                } else {
-                    // Scrolls when the cards are taller than the window, so the camera card is
-                    // never cut off.
-                    egui::ScrollArea::vertical().show(ui, |ui| {
+                    if self.drill.is_open() && listening {
+                        self.drill.panel(ui, clock, &mut self.engine);
+                        ui.add_space(12.0);
+                        self.input_card(ui);
+                    } else if self.ear.is_open() && listening {
+                        self.ear.panel(ui, clock, &mut self.engine, range);
+                    } else if self.quiz.is_open() && listening {
+                        self.quiz.panel(ui, clock, &mut self.engine, range);
+                    } else {
                         self.readout(ui);
                         ui.add_space(12.0);
                         self.input_card(ui);
-                        ui.add_space(12.0);
-                        self.today.refresh();
-                        let enabled = self.phase == Phase::Listening && self.clock_live;
-                        if let Some(TodayAction::Start(plan, from)) =
-                            self.today.card(ui, self.drill.plan_run(), enabled)
-                        {
-                            self.drill.start_plan(plan, from, clock, &mut self.engine);
-                        }
-                        if self.today.loaded != crate::today::Loaded::None {
-                            ui.add_space(12.0);
-                        }
-                        self.practice_card(ui);
-                        if matches!(self.vision.camera_status(), CameraStatus::Running { .. }) {
-                            ui.add_space(12.0);
-                            self.face_setup.card(ui, &self.vision.face_status());
-                        }
-                        ui.add_space(12.0);
-                    });
-                }
-            });
-        let face_on = self.phase == Phase::Listening
-            && matches!(self.vision.camera_status(), CameraStatus::Running { .. })
-            && self.vision.face_status() == FaceStatus::Ready;
-        if face_on {
-            egui::Panel::right("face")
-                .exact_size(face_meters::WIDTH)
-                .resizable(false)
-                .show_separator_line(false)
-                .frame(egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin {
-                    left: 0,
-                    right: 12,
-                    top: 0,
-                    bottom: 0,
-                }))
-                .show(ui, |ui| {
-                    let neutral = self.face_setup.neutral();
-                    let face = face_meters::current(&self.face_history, neutral);
-                    face_meters::show(ui, face.as_ref(), neutral.is_some());
+                    }
                 });
+            let face_on = listening
+                && matches!(self.vision.camera_status(), CameraStatus::Running { .. })
+                && self.vision.face_status() == FaceStatus::Ready;
+            if face_on {
+                egui::Panel::right("face")
+                    .exact_size(face_meters::WIDTH)
+                    .resizable(false)
+                    .show_separator_line(false)
+                    .frame(canvas(0, 12))
+                    .show(ui, |ui| {
+                        ui.add_space(20.0);
+                        let neutral = self.face_setup.neutral();
+                        let face = face_meters::current(&self.face_history, neutral);
+                        face_meters::show(ui, face.as_ref(), neutral.is_some());
+                    });
+            }
         }
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin { left: 24, right: 16, top: 0, bottom: 0 }))
-            .show(ui, |ui| {
-                if let Phase::Failed(msg) = &self.phase {
-                    banner(ui, msg, theme::OFF);
-                    return;
-                }
-                if matches!(self.phase, Phase::NeedsLevel | Phase::CheckingLevel(_)) {
-                    command = command.or(self.level_panel(ui));
-                    return;
-                }
-                if let Some(n) = self.level_note.as_ref().filter(|n| n.expires.is_none_or(|t| Instant::now() < t)) {
-                    banner(ui, &n.text, n.colors);
-                    ui.add_space(10.0);
-                }
-                if let Some(r) = self.room.filter(|r| !r.is_steady()) {
-                    banner(
-                        ui,
-                        &format!(
-                            "The room was not quiet while measuring (levels varied by {:.0} dB), so soft singing may not register. Measure again when it is quiet.",
-                            r.spread_db
-                        ),
-                        theme::NEAR,
-                    );
-                    ui.add_space(10.0);
-                }
-                if self.face_setup.check_open() {
-                    self.face_setup.check_view(ui);
-                    return;
-                }
-                let listening = self.ear.is_open() || self.quiz.is_open() || self.drill.is_listening();
-                if listening && self.phase == Phase::Listening {
+
+        egui::CentralPanel::default().frame(canvas(28, 24)).show(ui, |ui| {
+            if let Phase::Failed(msg) = &self.phase {
+                ui.add_space(28.0);
+                banner(ui, msg, theme::OFF);
+                return;
+            }
+            if setting_level {
+                command = command.or(self.level_panel(ui));
+                return;
+            }
+            if self.face_setup.check_open() {
+                ui.add_space(20.0);
+                self.face_setup.check_view(ui);
+                return;
+            }
+            if exercise || free_singing {
+                ui.add_space(20.0);
+                self.banners(ui);
+                let hidden = self.ear.is_open() || self.quiz.is_open() || self.drill.is_listening();
+                if exercise && hidden {
                     // The mic hears the check's tones, so the pitch lane would show which one was
                     // higher (or which notes a chord had) and give the answer away. Hide it until
                     // the check or quiz is closed.
@@ -862,7 +1061,35 @@ impl eframe::App for VocalCoachApp {
                     return;
                 }
                 self.lane.show(ui, &self.history, self.now, &self.drill.overlay());
+                return;
+            }
+            // A page: one centered column that scrolls.
+            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                let side = ((ui.available_width() - theme::PAGE_WIDTH) / 2.0).max(0.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(side);
+                    ui.vertical(|ui| {
+                        ui.set_width(ui.available_width().min(theme::PAGE_WIDTH));
+                        ui.add_space(8.0);
+                        self.banners(ui);
+                        match self.page {
+                            Page::Today => self.today_page(ui, clock),
+                            Page::Exercises => {
+                                if let Some(pick) = crate::library::show(ui, self.ready()) {
+                                    match pick {
+                                        Pick::Drill(id) => self.drill.open(id),
+                                        Pick::EarCheck => self.ear.open(),
+                                        Pick::Quiz(f) => self.quiz.open(f),
+                                    }
+                                }
+                            }
+                            Page::Settings => command = command.or(self.settings_page(ui)),
+                            Page::FreeSinging => {}
+                        }
+                    });
+                });
             });
+        });
         if let Some(c) = command {
             self.engine.send(c);
         }
@@ -1012,6 +1239,105 @@ fn short_name(name: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    fn window(plan: crate::today::Loaded) -> Harness<'static, VocalCoachApp> {
+        Harness::builder()
+            .with_size(Vec2::new(1280.0, 820.0))
+            .with_theme(egui::Theme::Light)
+            .build_eframe(|cc| VocalCoachApp::preview(&cc.egui_ctx, plan))
+    }
+
+    fn example_plan() -> crate::today::Loaded {
+        let text = include_str!("../../../skill/vocal-coach/references/example-plan.json");
+        crate::today::load_on(text, &[], "2026-12-02".parse().unwrap())
+    }
+
+    /// Steps the window a few frames (it repaints all the time while listening, so it never settles).
+    fn settle(h: &mut Harness<'_, VocalCoachApp>) {
+        h.run_steps(12);
+    }
+
+    #[test]
+    fn the_sidebar_opens_each_page() {
+        let mut h = window(crate::today::Loaded::None);
+        settle(&mut h);
+        assert!(h.query_by_label("No plan for today").is_some());
+        h.get_by_label("Browse exercises").click();
+        settle(&mut h);
+        for d in vc_drills::def::builtin() {
+            assert!(h.query_by_label(&d.name).is_some(), "{} is not on the Exercises page", d.name);
+        }
+        assert!(h.query_by_label("Ear check").is_some());
+        h.get_by_label_contains("Settings").click();
+        settle(&mut h);
+        assert!(h.query_by_label_contains("Technical details").is_some());
+        assert!(h.query_by_label("Mic level").is_some());
+        h.get_by_label_contains("Free singing").click();
+        settle(&mut h);
+        assert!(h.query_by_label("Waiting for your voice").is_some());
+    }
+
+    #[test]
+    fn an_exercise_fills_the_window_until_it_is_closed() {
+        let mut h = window(crate::today::Loaded::None);
+        settle(&mut h);
+        h.get_by_label_contains("Exercises").click();
+        settle(&mut h);
+        // The first Start is pitch matching's.
+        let start = format!("{}  Start", icons::PLAY);
+        h.get_all_by_label(&start).next().expect("a Start button").click();
+        settle(&mut h);
+        assert!(h.state().drill.is_open());
+        assert!(h.query_by_label_contains("Close the exercise").is_some());
+        // The sidebar waits: Settings does not open over the exercise.
+        h.get_by_label_contains("Settings").click();
+        settle(&mut h);
+        assert_eq!(h.state().page, Page::Exercises);
+        h.key_press(egui::Key::Escape);
+        settle(&mut h);
+        assert!(!h.state().drill.is_open());
+        assert!(h.query_by_label("Pitch matching").is_some(), "back on the Exercises page");
+    }
+
+    #[test]
+    fn today_shows_the_plan() {
+        let mut h = window(example_plan());
+        settle(&mut h);
+        assert!(h.query_by_label("No plan for today").is_none());
+        assert!(h.query_by_label_contains("Today's plan").is_some());
+    }
+
+    /// Renders each page to a PNG in `$VC_UI_SHOTS` (needs a GPU or a software Vulkan driver):
+    /// `VC_UI_SHOTS=/tmp/shots cargo test -p vc-app ui_screenshots -- --ignored`.
+    #[test]
+    #[ignore = "renders with wgpu; run by hand to look at the layout"]
+    fn ui_screenshots() {
+        let dir = std::path::PathBuf::from(std::env::var("VC_UI_SHOTS").expect("set VC_UI_SHOTS"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shoot = |plan, clicks: &[&str], name: &str| {
+            let mut h = Harness::builder()
+                .with_size(Vec2::new(1280.0, 820.0))
+                .with_theme(egui::Theme::Light)
+                .wgpu()
+                .build_eframe(|cc| VocalCoachApp::preview(&cc.egui_ctx, plan));
+            settle(&mut h);
+            for c in clicks {
+                let c = if *c == "Start" { format!("{}  Start", icons::PLAY) } else { c.to_string() };
+                h.get_all_by_label_contains(&c).next().unwrap_or_else(|| panic!("no {c}")).click();
+                settle(&mut h);
+            }
+            h.render().expect("render").save(dir.join(format!("{name}.png"))).unwrap();
+        };
+        shoot(crate::today::Loaded::None, &[], "today-empty");
+        shoot(example_plan(), &[], "today-plan");
+        shoot(crate::today::Loaded::None, &["Exercises"], "exercises");
+        shoot(crate::today::Loaded::None, &["Settings"], "settings");
+        shoot(crate::today::Loaded::None, &["Free singing"], "free-singing");
+        shoot(crate::today::Loaded::None, &["Exercises", "Start"], "exercise-open");
+    }
 
     #[test]
     fn a_kept_reference_describes_the_note_and_where_it_came_from() {

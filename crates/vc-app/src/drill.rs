@@ -887,14 +887,14 @@ impl DrillView {
 
     fn setup_ui(&mut self, ui: &mut egui::Ui) -> Option<Action> {
         let mut action = None;
-        caption(ui, &self.def.name.to_uppercase());
+        title(ui, &self.def.name);
         ui.label(egui::RichText::new(&self.def.summary).font(theme::font(16.0)).color(theme::TEXT));
         if let Some(why) = &self.blocked {
             ui.add_space(10.0);
             ui.label(egui::RichText::new(why).font(theme::font(15.0)).color(theme::OFF.0));
         }
         ui.add_space(16.0);
-        caption(ui, "RANGE");
+        caption(ui, "Range");
         ui.horizontal(|ui| {
             note_picker(ui, "low", &mut self.low);
             ui.label(egui::RichText::new("to").color(theme::MUTED));
@@ -904,7 +904,7 @@ impl DrillView {
             std::mem::swap(&mut self.low, &mut self.high);
         }
         ui.add_space(14.0);
-        caption(ui, "FEEDBACK");
+        caption(ui, "Feedback");
         ui.horizontal_wrapped(|ui| {
             theme::light_hover(ui);
             for f in [Feedback::Live, Feedback::AfterTake, Feedback::Summary, Feedback::None] {
@@ -925,7 +925,7 @@ impl DrillView {
         ui.label(egui::RichText::new(explain).color(theme::MUTED));
         ui.add_space(14.0);
         if self.def.kind == DrillKind::Contrast {
-            caption(ui, "THREE WAYS");
+            caption(ui, "Three ways");
             egui::ComboBox::from_id_salt("contrast-pair")
                 .selected_text(self.contrast_pair.ways().join(" / "))
                 .width(320.0)
@@ -936,7 +936,7 @@ impl DrillView {
                 });
             ui.add_space(14.0);
         }
-        caption(ui, "CONDITION");
+        caption(ui, "Condition");
         egui::ComboBox::from_id_salt("condition").selected_text(self.condition.label()).width(200.0).show_ui(
             ui,
             |ui| {
@@ -950,7 +950,7 @@ impl DrillView {
         }
         ui.add_space(14.0);
         if self.def.kind == DrillKind::Imitate {
-            caption(ui, "REFERENCE");
+            caption(ui, "Reference");
             let refs = vc_log::paths::data_dir().map(|d| reference::list(&d)).unwrap_or_default();
             if refs.is_empty() {
                 ui.label(
@@ -983,7 +983,7 @@ impl DrillView {
             ui.add_space(14.0);
         }
         if self.def.kind == DrillKind::PitchMatch {
-            caption(ui, "TARGET");
+            caption(ui, "Target");
             ui.horizontal(|ui| {
                 theme::light_hover(ui);
                 ui.selectable_value(&mut self.use_models, false, "Piano tone");
@@ -1002,7 +1002,7 @@ impl DrillView {
             ui.label(egui::RichText::new(explain).color(theme::MUTED));
             ui.add_space(14.0);
         }
-        caption(ui, "TIPS");
+        caption(ui, "Tips");
         let types = self.catalog.types_for(&self.def.id);
         if !types.contains(&self.cue_type) {
             self.cue_type = CueType::Result;
@@ -1084,7 +1084,7 @@ impl DrillView {
                     && *way == pair.ways()[2]
                 {
                     ui.add_space(10.0);
-                    caption(ui, "THE THREE WAYS");
+                    caption(ui, "The three ways");
                     self.contrast_set.ui(ui);
                 }
                 // Nothing to rate when nothing was sung.
@@ -1119,7 +1119,7 @@ impl DrillView {
                     && let Some(c) = &r.fixed_cue
                 {
                     ui.add_space(14.0);
-                    caption(ui, "NEXT TAKE");
+                    caption(ui, "Next take");
                     ui.label(
                         egui::RichText::new(format!("Again: {}", c.text))
                             .font(theme::font(15.0))
@@ -1127,7 +1127,7 @@ impl DrillView {
                     );
                 } else if !r.drill.is_finished() {
                     ui.add_space(14.0);
-                    caption(ui, "NEXT TAKE");
+                    caption(ui, "Next take");
                     let mut kind = r.picker.kind;
                     cue_type_picker(ui, "running-cues", &types, &mut kind);
                     if kind != r.picker.kind {
@@ -1288,7 +1288,7 @@ impl DrillView {
                 ui.label(egui::RichText::new(body).font(theme::font(16.0)).color(theme::MUTED));
                 if r.drill.take().is_some_and(|t| t.along()) {
                     ui.add_space(12.0);
-                    caption(ui, "SING ALONG");
+                    caption(ui, "Sing along");
                     ui.label(
                         egui::RichText::new(
                             "The reference plays again during your turn: sing with it, in unison.",
@@ -1299,19 +1299,19 @@ impl DrillView {
                 }
                 if let Some(v) = r.drill.variation() {
                     ui.add_space(12.0);
-                    caption(ui, &format!("THIS TIME: {}", v.label().to_uppercase()));
+                    caption(ui, &format!("This time: {}", v.label().to_lowercase()));
                     ui.label(egui::RichText::new(v.how()).font(theme::font(18.0)).color(theme::TEXT));
                 }
                 if let Some(c) = r.drill.params().condition
                     && let Some(how) = c.how()
                 {
                     ui.add_space(12.0);
-                    caption(ui, &c.label().to_uppercase());
+                    caption(ui, c.label());
                     ui.label(egui::RichText::new(how).font(theme::font(16.0)).color(theme::TEXT));
                 }
                 if let Some(c) = &r.cue_in_effect {
                     ui.add_space(12.0);
-                    caption(ui, "THIS TAKE");
+                    caption(ui, "This take");
                     ui.label(egui::RichText::new(&c.text).font(theme::font(16.0)).color(theme::INFO.0));
                 }
             }
@@ -1349,7 +1349,7 @@ impl DrillView {
             return None;
         };
         let mut action = None;
-        caption(ui, &format!("{} — DONE", self.def.name.to_uppercase()));
+        title(ui, &format!("{}: done", self.def.name));
         let what = match self.def.kind {
             DrillKind::PitchMatch => "in tune",
             DrillKind::Scale => "fully in tune",
@@ -1648,7 +1648,7 @@ fn catalog_cue(picker: &mut CuePicker, catalog: &Catalog, drill_id: &str, focus:
 }
 
 fn cue_type_picker(ui: &mut egui::Ui, id: &str, types: &[CueType], value: &mut CueType) {
-    let shown = egui::RichText::new(value.label()).color(theme::SURFACE);
+    let shown = egui::RichText::new(value.label()).color(theme::TEXT);
     egui::ComboBox::from_id_salt(id).selected_text(shown).width(200.0).show_ui(ui, |ui| {
         theme::light_hover(ui);
         for &t in types {
@@ -1668,13 +1668,17 @@ fn key_hint(ui: &mut egui::Ui, what: &str) {
     });
 }
 
+/// The card's title: the drill's name.
+fn title(ui: &mut egui::Ui, text: &str) {
+    ui.label(egui::RichText::new(text).font(theme::bold(18.0)).color(theme::TEXT));
+}
+
 fn caption(ui: &mut egui::Ui, text: &str) {
-    ui.label(egui::RichText::new(text).font(theme::font(12.0)).color(theme::MUTED));
+    ui.label(egui::RichText::new(text).font(theme::bold(13.0)).color(theme::MUTED));
 }
 
 fn note_picker(ui: &mut egui::Ui, id: &str, note: &mut Note) {
-    // Closed pickers use the dark button style, so their text must be light.
-    let shown = egui::RichText::new(note.to_string()).color(theme::SURFACE);
+    let shown = egui::RichText::new(note.to_string()).color(theme::TEXT);
     egui::ComboBox::from_id_salt(id).selected_text(shown).width(70.0).show_ui(ui, |ui| {
         theme::light_hover(ui);
         for m in PICK_LOW..=PICK_HIGH {
@@ -2057,7 +2061,7 @@ fn single_result_ui(ui: &mut egui::Ui, res: &TakeResult) {
 /// row of 0–10 cells. Optional; clicking the chosen value again clears it. Returns true on a change.
 fn ratings_ui(ui: &mut egui::Ui, ratings: &mut Ratings, tip: Option<&str>) -> bool {
     ui.add_space(18.0);
-    caption(ui, "HOW DID IT FEEL?  (OPTIONAL)");
+    caption(ui, "How did it feel? (optional)");
     ui.add_space(2.0);
     let mut changed = rating_row(ui, "Effort", "0 none · 10 max", &mut ratings.effort);
     changed |= rating_row(ui, "Ease", "0 stuck · 10 free", &mut ratings.ease);

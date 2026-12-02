@@ -178,7 +178,7 @@ impl EarCheck {
         }
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(egui::RichText::new("EAR CHECK").font(theme::font(12.0)).color(theme::MUTED));
+            ui.label(egui::RichText::new("Ear check").font(theme::bold(18.0)).color(theme::TEXT));
             ui.add_space(8.0);
             match &self.running {
                 None => {
