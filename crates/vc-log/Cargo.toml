@@ -24,3 +24,4 @@ vc-dsp.workspace = true
 workspace = true
 
 [dev-dependencies]
+realfft = "3.5"
