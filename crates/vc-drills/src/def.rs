@@ -61,6 +61,80 @@ pub enum DrillKind {
     Contrast,
 }
 
+/// A physical condition a block is sung under (P4-07).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Condition {
+    Straw,
+    Cork,
+    LyingDown,
+    HandOnBelly,
+    Candle,
+    /// Said explicitly: plain takes, for comparison.
+    None,
+}
+
+impl Condition {
+    pub const ALL: [Condition; 6] = [
+        Condition::None,
+        Condition::Straw,
+        Condition::Cork,
+        Condition::LyingDown,
+        Condition::HandOnBelly,
+        Condition::Candle,
+    ];
+
+    /// As written in plans and logs.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Condition::Straw => "straw",
+            Condition::Cork => "cork",
+            Condition::LyingDown => "lying-down",
+            Condition::HandOnBelly => "hand-on-belly",
+            Condition::Candle => "candle",
+            Condition::None => "none",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.as_str() == s)
+    }
+
+    /// Short name for menus and the card heading.
+    pub fn label(self) -> &'static str {
+        match self {
+            Condition::Straw => "With a straw",
+            Condition::Cork => "With a cork",
+            Condition::LyingDown => "Lying down",
+            Condition::HandOnBelly => "Hand on belly",
+            Condition::Candle => "With a candle",
+            Condition::None => "No condition",
+        }
+    }
+
+    /// What to do, for the card. `None` for plain takes.
+    pub fn how(self) -> Option<&'static str> {
+        Some(match self {
+            Condition::Straw => {
+                "Sing through a thin straw, lips sealed around it. The sound comes out small; that is the point."
+            }
+            Condition::Cork => {
+                "Hold a wine cork (or a finger knuckle) lightly between the front teeth and sing around it, words as clear as you can."
+            }
+            Condition::LyingDown => {
+                "Lie on your back, knees bent, head supported. Let the belly rise as you breathe in."
+            }
+            Condition::HandOnBelly => {
+                "One hand on the belly, below the ribs: feel it move out as you breathe in and slowly in as you sing."
+            }
+            Condition::Candle => {
+                "Hold a candle (or a fingertip) a hand's width from your lips: the flame should hardly flicker while you sing."
+            }
+            Condition::None => return None,
+        })
+    }
+}
+
 /// The ways a contrast set is sung, three per pair: two extremes and the middle.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -268,6 +342,10 @@ pub struct Params {
     /// in the head before the turn (research 14.11). Not for hisses, which have no reference.
     #[serde(default)]
     pub imagine_s: Option<f32>,
+    /// A physical condition for every take (straw, cork, lying down, ...), shown on the card and
+    /// logged, so its effect can be compared with plain takes.
+    #[serde(default)]
+    pub condition: Option<Condition>,
     /// Drone drill: the major-scale degrees to sing, in order (1–8; default 1-3-5-3-1).
     #[serde(default)]
     pub degrees: Option<Degrees>,

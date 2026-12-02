@@ -185,7 +185,7 @@ pub const PROBE_PROBLEMS: [&str; 16] = [
     "interval-size",
 ];
 const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
-pub const PARAM_KEYS: [&str; 16] = [
+pub const PARAM_KEYS: [&str; 17] = [
     "low",
     "high",
     "tolerance_cents",
@@ -202,6 +202,7 @@ pub const PARAM_KEYS: [&str; 16] = [
     "reference",
     "section",
     "contrast",
+    "condition",
 ];
 pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
 /// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
@@ -517,6 +518,19 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                     }
                 }
             };
+            let condition = match p.get("condition") {
+                None | Some(Value::Null) => None,
+                Some(v) => match v.as_str().and_then(crate::def::Condition::parse) {
+                    Some(x) => Some(x),
+                    None => {
+                        c.err(
+                            &format!("{pp}.condition"),
+                            "must be one of straw, cork, lying-down, hand-on-belly, candle, none",
+                        );
+                        None
+                    }
+                },
+            };
             only(c, "contrast", kind_of == Some(DrillKind::Contrast), "the contrast drill");
             let contrast = match p.get("contrast") {
                 None | Some(Value::Null) => None,
@@ -585,6 +599,9 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                 }
                 if contrast.is_some() {
                     params.contrast = contrast;
+                }
+                if condition.is_some() {
+                    params.condition = condition;
                 }
                 params.low = low.unwrap_or(params.low);
                 params.high = high.unwrap_or(params.high);
@@ -961,6 +978,9 @@ impl Block {
                 }
             }
         }
+        if let Some(c) = self.params.condition.filter(|c| *c != def::Condition::None) {
+            s.push_str(&format!(", {}", c.label().to_lowercase()));
+        }
         if self.due_items {
             s.push_str(", due items first");
         }
@@ -1042,6 +1062,12 @@ mod tests {
                 .contains("direction")
         );
         assert!(errs(r#"{"drill_id": "melody-echo", "params": {"length": 9}}"#)[0].contains("2 to 8"));
+        let p = one_block(r#"{"drill_id": "sustain", "reps": 4, "params": {"condition": "straw"}}"#).unwrap();
+        assert_eq!(p.blocks[0].params.condition, Some(def::Condition::Straw));
+        assert!(p.blocks[0].describe().ends_with(", with a straw"), "{}", p.blocks[0].describe());
+        assert!(
+            errs(r#"{"drill_id": "sustain", "params": {"condition": "kazoo"}}"#)[0].contains("lying-down")
+        );
         let p = one_block(r#"{"drill_id": "melody-echo", "reps": 4, "params": {"imagine_s": 2}}"#).unwrap();
         assert_eq!(p.blocks[0].params.imagine_s, Some(2.0));
         assert!(p.blocks[0].describe().contains("imagine 2 s first"));

@@ -316,6 +316,7 @@ pub fn take_record(index: u32, session_id: &str, f: &Finished) -> TakeRecord {
         imagine_s: None,
         contrast: None,
         way: None,
+        condition: None,
         items: Vec::new(),
         ratings: None,
     };
