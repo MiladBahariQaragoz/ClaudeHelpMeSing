@@ -463,6 +463,8 @@ pub fn build(
         notes.push(n);
     }
 
+    let all_takes = in_period.iter().map(|s| s.session.takes.len()).sum::<usize>() as u32;
+    // Results leave out sing-along takes where the mic heard the speakers.
     let takes: Vec<&TakeSummary> =
         in_period.iter().flat_map(|s| &s.session.takes).filter(|t| reliable(t)).collect();
     Digest {
@@ -471,7 +473,7 @@ pub fn build(
         generated_at: generated_at.to_string(),
         sessions: in_period.len() as u32,
         practice_days: days.len() as u32,
-        takes: takes.len() as u32,
+        takes: all_takes,
         phonation_s: round(in_period.iter().map(|s| s.session.phonation_seconds).sum(), 1),
         trends_reliable: in_period.len() >= RELIABLE_SESSIONS,
         latest,
