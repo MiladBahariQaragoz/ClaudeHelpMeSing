@@ -229,6 +229,11 @@ pub struct DrillView {
     blocked: Option<String>,
     /// Phrase drill: the line a plan block asks for, passed to the drill when it starts.
     phrase_text: Option<String>,
+    /// Imitate drill: which reference (an id, `latest` or `latest:<drill>`), chosen in the setup
+    /// or by the plan block.
+    imitate_spec: String,
+    /// Imitate drill: the audio of the part being imitated, and its sample rate.
+    imitate_audio: Option<(Vec<f32>, u32)>,
     /// Take index whose note was saved, so it is offered once.
     saved_take: Option<u32>,
     catalog: Catalog,
@@ -275,6 +280,8 @@ impl DrillView {
             model_status: None,
             blocked: None,
             phrase_text: None,
+            imitate_spec: "latest".into(),
+            imitate_audio: None,
             saved_take: None,
             catalog: Catalog::builtin(),
             cue_type,
@@ -327,6 +334,9 @@ impl DrillView {
             text: c.text,
         });
         self.phrase_text = b.text;
+        if let Some(r) = b.reference {
+            self.imitate_spec = r;
+        }
         self.start_with(b.params, self_model, fixed, Some((index, b.probe)), now, engine);
     }
 
@@ -493,6 +503,19 @@ impl DrillView {
         let seed = (now * 1000.0) as u64 ^ 0x9E37_79B9_7F4A_7C15;
         let mut drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed)
             .with_text(self.phrase_text.clone());
+        if self.def.kind == DrillKind::Imitate {
+            match load_imitation(&self.imitate_spec, params.section) {
+                Ok((reference, audio, sr)) => {
+                    drill = drill.with_reference(reference);
+                    self.imitate_audio = Some((audio, sr));
+                }
+                Err(why) => {
+                    self.blocked = Some(why);
+                    self.state = State::Setup;
+                    return;
+                }
+            }
+        }
         if use_models && self.def.kind == DrillKind::PitchMatch && !self.models.is_empty() {
             drill = drill.with_models(
                 self.models.iter().filter_map(|m| m.pitch.as_ref()).map(|p| p.midi as f32).collect(),
@@ -635,6 +658,10 @@ impl DrillView {
                         .or_insert_with(|| siren_tone(hz(low), hz(top), t.dur_s, sr, speaker).into())
                         .clone(),
                     Shape::Model(i) => self.model_sound(i as usize, t.dur_s, sr),
+                    Shape::Recording => match &self.imitate_audio {
+                        Some((audio, from_sr)) => prepare_model(audio, *from_sr, sr, t.dur_s).into(),
+                        None => Arc::from(Vec::new()),
+                    },
                     Shape::Drone(m) => vc_synth::drone(hz(m), t.dur_s, sr, speaker).into(),
                     Shape::Chord { notes, n } => {
                         let f: Vec<f32> = notes[..usize::from(n)].iter().map(|&m| hz(m)).collect();
@@ -852,6 +879,39 @@ impl DrillView {
         };
         ui.label(egui::RichText::new(explain).color(theme::MUTED));
         ui.add_space(14.0);
+        if self.def.kind == DrillKind::Imitate {
+            caption(ui, "REFERENCE");
+            let refs = vc_log::paths::data_dir().map(|d| reference::list(&d)).unwrap_or_default();
+            if refs.is_empty() {
+                ui.label(
+                    egui::RichText::new(
+                        "No references yet: keep a take with \"Keep as reference\", or import a recording with vcoach reference add.",
+                    )
+                    .color(theme::MUTED),
+                );
+            } else {
+                let label = |spec: &str| {
+                    if spec == "latest" {
+                        format!("Newest: {}", refs[0].name)
+                    } else {
+                        refs.iter().find(|r| r.id == spec).map_or(spec.to_string(), |r| r.name.clone())
+                    }
+                };
+                egui::ComboBox::from_id_salt("imitate-reference")
+                    .selected_text(label(&self.imitate_spec))
+                    .width(320.0)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.imitate_spec, "latest".to_string(), label("latest"));
+                        for r in &refs {
+                            ui.selectable_value(&mut self.imitate_spec, r.id.clone(), &r.name);
+                        }
+                    });
+                ui.label(
+                    egui::RichText::new("Its first 15 seconds play, then you copy them.").color(theme::MUTED),
+                );
+            }
+            ui.add_space(14.0);
+        }
         if self.def.kind == DrillKind::PitchMatch {
             caption(ui, "TARGET");
             ui.horizontal(|ui| {
@@ -1192,6 +1252,7 @@ impl DrillView {
             }
             DrillKind::Drone => "in tune against the drone",
             DrillKind::Phrase => "sung through",
+            DrillKind::Imitate => "copied within tolerance",
         };
         ui.label(
             egui::RichText::new(format!("{hits} of {takes} {what}"))
@@ -1402,6 +1463,48 @@ fn reference_request(def: &DrillDef, res: &TakeResult) -> Option<ReferenceReques
     })
 }
 
+/// The reference `spec` names (an id, `latest` or `latest:<drill>`), cut to `section` (default
+/// its first [`vc_drills::imitate::MAX_S`] seconds): what the drill scores against, and the audio
+/// to play. The error is a sentence for the setup card.
+fn load_imitation(
+    spec: &str,
+    section: Option<[f32; 2]>,
+) -> Result<(vc_drills::imitate::ImitateRef, Vec<f32>, u32), String> {
+    let root = vc_log::paths::data_dir().ok_or("There is no data folder to read references from.")?;
+    load_imitation_from(&root, spec, section)
+}
+
+fn load_imitation_from(
+    root: &std::path::Path,
+    spec: &str,
+    section: Option<[f32; 2]>,
+) -> Result<(vc_drills::imitate::ImitateRef, Vec<f32>, u32), String> {
+    let root = root.to_path_buf();
+    let r = reference::find(&root, spec).ok_or_else(|| match spec {
+        "latest" => "No references yet: keep a take with \"Keep as reference\", or import a recording with vcoach reference add.".to_string(),
+        s if s.starts_with("latest:") => format!("No reference kept from {} yet: keep one of its takes first.", &s[7..]),
+        s => format!("There is no reference {s:?} (see vcoach reference list)."),
+    })?;
+    let fail = |e: std::io::Error| format!("Could not read the reference {}: {e}.", r.name);
+    let (audio, sr) = reference::load_audio(&root, &r).map_err(fail)?;
+    let track = reference::load_track(&root, &r).map_err(fail)?;
+    let len = audio.len() as f32 / sr as f32;
+    let [from, to] = section.unwrap_or([0.0, len.min(vc_drills::imitate::MAX_S)]);
+    let to = to.min(len);
+    if to - from < 0.5 {
+        return Err(format!("The section {from:.1}–{to:.1} s is not inside {} ({len:.1} s long).", r.name));
+    }
+    let frames: Vec<vc_dsp::expression::ExprFrame> = track
+        .iter()
+        .filter(|f| f.t >= f64::from(from) && f.t < f64::from(to))
+        .map(|f| vc_dsp::expression::ExprFrame { t: f.t - f64::from(from), ..*f })
+        .collect();
+    let cut = audio[(from * sr as f32) as usize..((to * sr as f32) as usize).min(audio.len())].to_vec();
+    let imitate =
+        vc_drills::imitate::ImitateRef { id: r.id, name: r.name, frames: frames.into(), dur_s: to - from };
+    Ok((imitate, cut, sr))
+}
+
 /// Pitch-matching references (kept held notes and old model takes): the targets of "my model
 /// takes".
 fn load_models() -> Vec<Reference> {
@@ -1599,6 +1702,7 @@ fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: O
             });
         }
         Detail::Melody(m) => melody_result_ui(ui, res, m),
+        Detail::Imitate(i) => imitate_result_ui(ui, res, i.as_deref()),
         Detail::Drone(d) => drone_result_ui(ui, res, d),
         Detail::Siren(s) => {
             let (headline, colors) = match res.outcome {
@@ -1681,6 +1785,74 @@ fn drone_result_ui(ui: &mut egui::Ui, res: &TakeResult, d: &vc_drills::DroneScor
 
 /// Result card of interval and melody takes: the steps first (their size does not depend on where
 /// the singer started), then how many notes were kept.
+/// Result card of an imitation: how close, the two pitch lines over each other, and the biggest
+/// differences in words.
+fn imitate_result_ui(ui: &mut egui::Ui, res: &TakeResult, s: Option<&vc_drills::imitate::ImitateScore>) {
+    let Some(s) = s else {
+        let text = if res.outcome == Outcome::Silent { "NOT HEARD" } else { "NO CLEAR NOTES" };
+        theme::pill(ui, text, theme::NEAR);
+        return;
+    };
+    let colors = match res.outcome {
+        Outcome::Hit => theme::GOOD,
+        _ if s.similarity >= 70.0 => theme::NEAR,
+        _ => theme::OFF,
+    };
+    theme::pill(ui, if res.outcome == Outcome::Hit { "CLOSE COPY" } else { "COPY" }, colors);
+    ui.add_space(6.0);
+    ui.label(
+        egui::RichText::new(format!("{:.0} / 100", s.similarity)).font(theme::bold(40.0)).color(colors.0),
+    );
+    ui.label(
+        egui::RichText::new(format!(
+            "{}  ·  key {:+.0} cents  ·  {:.0}% of its length",
+            s.reference_name,
+            s.key_offset_cents,
+            s.tempo * 100.0
+        ))
+        .font(theme::mono(13.0))
+        .color(theme::MUTED),
+    );
+    pitch_lines(ui, &s.ref_line, &s.take_line);
+    for d in &s.differences {
+        ui.label(egui::RichText::new(format!("• {d}")).font(theme::font(15.0)).color(theme::TEXT));
+    }
+}
+
+/// Two pitch lines over the same time axis: the reference (grey, in the take's key) and the take.
+fn pitch_lines(ui: &mut egui::Ui, reference: &[(f64, f32)], take: &[(f64, f32)]) {
+    let all = reference.iter().chain(take);
+    let (t1, lo, hi) =
+        all.fold((0.0f64, f32::MAX, f32::MIN), |(t, lo, hi), &(x, m)| (t.max(x), lo.min(m), hi.max(m)));
+    if take.is_empty() || t1 <= 0.0 {
+        return;
+    }
+    let (lo, hi) = (lo - 1.0, hi.max(lo + 4.0) + 1.0);
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width().min(520.0), 120.0), egui::Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, theme::RADIUS, theme::SURFACE);
+    let at = |t: f64, m: f32| {
+        egui::pos2(
+            rect.left() + (t / t1) as f32 * rect.width(),
+            rect.bottom() - (m - lo) / (hi - lo) * rect.height(),
+        )
+    };
+    let draw = |line: &[(f64, f32)], color: egui::Color32, width: f32| {
+        for w in line.windows(2) {
+            // Gaps (silence, or a jump of more than a semitone in one frame) break the line.
+            if w[1].0 - w[0].0 <= 0.03 && (w[1].1 - w[0].1).abs() < 1.0 {
+                p.line_segment([at(w[0].0, w[0].1), at(w[1].0, w[1].1)], egui::Stroke::new(width, color));
+            }
+        }
+    };
+    draw(reference, theme::GRID_C, 4.0);
+    draw(take, theme::INFO.0, 2.0);
+    ui.label(
+        egui::RichText::new("grey: the reference  ·  blue: you").font(theme::font(12.0)).color(theme::MUTED),
+    );
+}
+
 fn melody_result_ui(ui: &mut egui::Ui, res: &TakeResult, m: &vc_drills::MelodyScore) {
     let (kept, n) = (m.kept(), m.expected());
     let colors = match res.outcome {
@@ -1827,6 +1999,39 @@ pub(crate) mod tests {
             segmentation: Segmentation::default(),
             detail,
         }
+    }
+
+    #[test]
+    fn an_imitation_loads_its_reference_section_from_the_data_folder() {
+        let root = std::env::temp_dir().join(format!("vc-app-imitate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let none = load_imitation_from(&root, "latest:five-note-scale", None).unwrap_err();
+        assert!(none.contains("No reference kept from five-note-scale"), "{none}");
+        // Two seconds of a sung-like C3 then D3.
+        let mut phase = 0.0f32;
+        let audio: Vec<f32> = (0..96_000)
+            .map(|i| {
+                let m = if i < 48_000 { 48.0 } else { 50.0 };
+                phase += std::f32::consts::TAU * 440.0 * 2f32.powf((m - 69.0) / 12.0) / 48_000.0;
+                0.3 * (1..=8).map(|n| (phase * n as f32).sin() / n as f32).sum::<f32>()
+            })
+            .collect();
+        let r = vc_log::reference::Reference::new(
+            "2026-12-04T10-00-00_a1b2c3_002".into(),
+            "Scale, Dec 4".into(),
+            "five-note-scale".into(),
+            vc_log::reference::Source::Take,
+            "2026-12-04T10:00:00+01:00".into(),
+        );
+        vc_log::reference::save(&root, &r, &audio, 48_000).unwrap();
+        let (whole, cut, _) = load_imitation_from(&root, "latest:five-note-scale", None).unwrap();
+        assert_eq!((whole.dur_s, cut.len()), (2.0, 96_000));
+        let (part, cut, _) = load_imitation_from(&root, &r.id, Some([1.0, 1.8])).unwrap();
+        assert!((part.dur_s - 0.8).abs() < 1e-6 && cut.len() == 38_400);
+        assert!(part.frames.iter().all(|f| f.t < 0.8));
+        assert!(part.frames.iter().filter_map(|f| f.midi).all(|m| (m - 50.0).abs() < 0.3));
+        assert!(load_imitation_from(&root, &r.id, Some([5.0, 6.0])).is_err());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

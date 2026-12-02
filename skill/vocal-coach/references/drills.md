@@ -52,6 +52,7 @@ every note sung, every step going the right way, and at least 7 of 9 steps withi
 
 | `drill_id` | Name | What one take is | Default range | Default takes | Time per take |
 |---|---|---|---|---|---|
+| `imitate` | Imitate | Hear a reference (`params.reference`: an id from `vcoach reference list`, `latest`, or `latest:<drill id>`; `params.section` picks up to 15 s of it), then copy it. The take is lined up with the reference (time-warped, so a slower or faster copy still matches note for note) and scored on the key it was sung in (`cents_error`), each reference note's pitch after the key is taken out, loudness and pace; a hit needs the key and every note within tolerance. The card shows both pitch lines and the three biggest differences in words; the take file has `imitation` with every note. References are kept with "Keep as reference" on any sung result card, or imported with `vcoach reference add <file.wav> --name <text>` (one voice alone, up to 30 s). Old model takes are references too | any (not used) | 3 | the reference twice plus about 4 s |
 | `phrase` | Phrase | No reference: a short countdown, then the singer sings a line of a song their own way (`params.text` says which line, shown on the card; without it, one of their choice) for up to `params.max_s` seconds (default 20). The turn ends 1.5 s after the voice stops, so a breath inside the line does not end it. Not scored against notes: the take records how long and how wide the line was (`phrase` in the take file), and the audio is kept for the expression analysis. A take with under a second of voice is a miss ("too short"). | any (not used) | 3 | the line plus about 3 s |
 
 ### Listening drills (phase 5): nothing is sung
@@ -160,6 +161,8 @@ result with care, and repeat the probe in another session before acting on it.
 | `params.answers` | 2–12 answers of the quiz's family: intervals `m2` … `P8`; `major` `minor` `diminished` `augmented`; degrees `"1"` … `"7"` | grows with the singer | Quiz drills only: a fixed answer set |
 | `params.imagine_s` | 1–5 seconds | none | "Imagine first": after the reference, a silent pause with "Hear it again in your head", then the turn. Any drill with a reference (not `s-z` or `phrase`). Logged on each take as `imagine_s` |
 | `params.max_s` | 3–30 seconds | 20 | `phrase` only: the longest turn |
+| `params.reference` | a reference id, `latest`, or `latest:<drill id>` | `latest` | `imitate` only: the recording to copy. The block cannot start until such a reference exists |
+| `params.section` | `[from, to]` seconds, at most 15 s long | the first 15 s | `imitate` only: the part of the reference played |
 | `params.text` | text, up to 200 characters | none | `phrase` only: the line to sing (a lyric, or "the chorus of your song"), shown on the card and logged on each take |
 | `feedback_level` | `live`, `after-take`, `summary`, `none` | `live` | See below |
 | `cue` | See `cues.md`, or `null` | `null` | The cue tried in every take of the block |

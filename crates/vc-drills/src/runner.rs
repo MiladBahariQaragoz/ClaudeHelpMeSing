@@ -43,6 +43,8 @@ pub struct Drill {
     last_interval: Option<(Interval, Direction)>,
     /// Phrase drill: what to sing, from the plan block.
     text: Option<String>,
+    /// Imitate drill: the reference.
+    reference: Option<std::sync::Arc<crate::imitate::ImitateRef>>,
 }
 
 impl Drill {
@@ -63,7 +65,14 @@ impl Drill {
             interval_bag: Vec::new(),
             last_interval: None,
             text: None,
+            reference: None,
         }
+    }
+
+    /// Imitate drill: the reference every take copies.
+    pub fn with_reference(mut self, reference: crate::imitate::ImitateRef) -> Self {
+        self.reference = Some(std::sync::Arc::new(reference));
+        self
     }
 
     /// Phrase drill: the line to sing, shown on the card and logged (a plan block's `text`).
@@ -236,6 +245,17 @@ impl Drill {
                     },
                 }
             }
+            // Without a reference (the app refuses to start one) the take is an empty one.
+            DrillKind::Imitate => Task::Imitate {
+                reference: self.reference.clone().unwrap_or_else(|| {
+                    std::sync::Arc::new(crate::imitate::ImitateRef {
+                        id: String::new(),
+                        name: String::new(),
+                        frames: Vec::new().into(),
+                        dur_s: 1.0,
+                    })
+                }),
+            },
             DrillKind::Phrase => Task::Phrase {
                 max_s: self.params.max_s.unwrap_or(self.def.timing.sing_s),
                 text: self.text.clone(),

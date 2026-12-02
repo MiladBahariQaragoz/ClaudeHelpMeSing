@@ -65,6 +65,9 @@ pub struct Block {
     pub due_items: bool,
     /// Phrase drill: what to sing (`params.text`), shown on the card and logged with each take.
     pub text: Option<String>,
+    /// Imitate drill: which reference (`params.reference`: an id, `latest`, or
+    /// `latest:<drill id>`); the app looks it up when the block starts.
+    pub reference: Option<String>,
 }
 
 /// Items a due-items block asks for: intervals for an interval drill, answers for a quiz.
@@ -182,7 +185,7 @@ pub const PROBE_PROBLEMS: [&str; 16] = [
     "interval-size",
 ];
 const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
-pub const PARAM_KEYS: [&str; 13] = [
+pub const PARAM_KEYS: [&str; 15] = [
     "low",
     "high",
     "tolerance_cents",
@@ -196,6 +199,8 @@ pub const PARAM_KEYS: [&str; 13] = [
     "answers",
     "max_s",
     "text",
+    "reference",
+    "section",
 ];
 pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
 /// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
@@ -394,6 +399,7 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
     };
     let mut params = def.map(|d| d.defaults);
     let mut text = None;
+    let mut reference = None;
     if let Some(n) = c.int(&at("reps"), b.get("reps"), 1..=MAX_REPS)
         && let Some(p) = &mut params
     {
@@ -487,6 +493,29 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                 },
             };
             text = c.opt_text(&format!("{pp}.text"), p.get("text"), 200);
+            let imitate = kind_of == Some(DrillKind::Imitate);
+            only(c, "reference", imitate, "the imitate drill");
+            only(c, "section", imitate, "the imitate drill");
+            reference = c.opt_text(&format!("{pp}.reference"), p.get("reference"), 120);
+            let section = match p.get("section") {
+                None | Some(Value::Null) => None,
+                Some(v) => {
+                    let nums: Option<Vec<f64>> =
+                        v.as_array().map(|a| a.iter().filter_map(Value::as_f64).collect());
+                    match nums.as_deref() {
+                        Some(&[a, b]) if a >= 0.0 && b > a && b - a <= f64::from(crate::imitate::MAX_S) => {
+                            Some([a as f32, b as f32])
+                        }
+                        _ => {
+                            c.err(
+                                &format!("{pp}.section"),
+                                "must be [from, to] in seconds of the reference, from < to, at most 15 s long",
+                            );
+                            None
+                        }
+                    }
+                }
+            };
             only(c, "degrees", kind_of == Some(DrillKind::Drone), "the drone drill");
             only(c, "answers", false, "quiz drills (interval-names, chord-quality, scale-degrees)");
             let degrees = match p.get("degrees") {
@@ -536,6 +565,9 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                 if max_s.is_some() {
                     params.max_s = max_s;
                 }
+                if section.is_some() {
+                    params.section = section;
+                }
                 params.low = low.unwrap_or(params.low);
                 params.high = high.unwrap_or(params.high);
                 if let Some(t) = tol {
@@ -576,6 +608,11 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
     if c.errors.len() > before {
         return None;
     }
+    // An imitate block without a reference imitates the newest one.
+    let reference = match def.map(|d| d.kind) {
+        Some(DrillKind::Imitate) => Some(reference.unwrap_or_else(|| "latest".into())),
+        _ => None,
+    };
     Some(Block {
         drill_id: def?.id.clone(),
         params: params?,
@@ -585,6 +622,7 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
         listen: None,
         due_items,
         text,
+        reference,
     })
 }
 
@@ -661,6 +699,7 @@ fn listen_block(
         listen: Some(listen),
         due_items,
         text: None,
+        reference: None,
     })
 }
 
@@ -881,6 +920,13 @@ impl Block {
             if d.kind == DrillKind::Drone {
                 let degrees: Vec<String> = p.drone_degrees().iter().map(i32::to_string).collect();
                 s.push_str(&format!(", degrees {} over a drone (headphones)", degrees.join("-")));
+            }
+            if d.kind == DrillKind::Imitate {
+                s = format!("{name}: {takes}, feedback {}", p.feedback.as_str());
+                s.push_str(&format!(", reference {}", self.reference.as_deref().unwrap_or("latest")));
+                if let Some([a, b]) = p.section {
+                    s.push_str(&format!(" ({a:.1}–{b:.1} s)"));
+                }
             }
             if d.kind == DrillKind::Phrase {
                 s = format!(

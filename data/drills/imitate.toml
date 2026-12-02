@@ -1,0 +1,20 @@
+# Imitate: hear a reference (a kept take, an imported voice-only recording, or a section of one, up
+# to 15 s), then sing it back as close as you can. The take is lined up with the reference and
+# compared note by note: the key it was sung in, each note's pitch, the loudness shape and the pace.
+id = "imitate"
+kind = "imitate"
+name = "Imitate"
+summary = "Hear a recording, then copy it: notes, loudness and timing."
+prompt = "Copy it as closely as you can: the notes, where it grows and fades, and the timing."
+
+[timing]
+# The reference's own length replaces listen_s; the turn is 1.6 times it plus 2 s.
+listen_s = 3.0
+gap_s = 0.8
+sing_s = 6.0
+
+[defaults]
+low = "A2"
+high = "A4"
+reps = 3
+feedback = "after-take"

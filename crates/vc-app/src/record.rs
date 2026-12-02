@@ -266,7 +266,7 @@ pub fn take_record(
                     })
                 })
                 .map(|x| f64::from(x.target_midi)),
-            Detail::Siren(_) | Detail::Hiss(_) | Detail::Phrase(_) => None,
+            Detail::Siren(_) | Detail::Hiss(_) | Detail::Phrase(_) | Detail::Imitate(_) => None,
             Detail::Sustain(_) | Detail::Vowels(_) | Detail::Messa(_) => Some(target),
         }
     };
@@ -415,9 +415,49 @@ pub fn take_record(
         voice: None,
         phrase: None,
         expression: None,
+        imitation: None,
     };
     match &r.detail {
         Detail::Single => {}
+        Detail::Imitate(i) => {
+            let m = &mut summary.summary;
+            m.target_note = None;
+            m.target_hz = None;
+            detail.target = None;
+            if let (Some(i), vc_drills::Task::Imitate { reference }) = (i, &r.task) {
+                m.similarity = Some(round(f64::from(i.similarity), 1));
+                let r1 = |x: f32| round(f64::from(x), 1);
+                detail.imitation = Some(vc_log::ImitationRecord {
+                    reference_id: i.reference_id.clone(),
+                    reference_name: i.reference_name.clone(),
+                    section: t
+                        .params
+                        .section
+                        .map_or([0.0, round(f64::from(reference.dur_s), 2)], |[a, b]| {
+                            [f64::from(a), f64::from(b)]
+                        }),
+                    key_offset_cents: r1(i.key_offset_cents),
+                    level_offset_db: r1(i.level_offset_db),
+                    tempo: round(f64::from(i.tempo), 2),
+                    similarity: r1(i.similarity),
+                    differences: i.differences.clone(),
+                    sections: i
+                        .sections
+                        .iter()
+                        .map(|s| vc_log::ImitationSectionRecord {
+                            ref_start_s: round(s.ref_start_s, 2),
+                            ref_end_s: round(s.ref_end_s, 2),
+                            take_start_s: round(s.take_start_s, 2),
+                            take_end_s: round(s.take_end_s, 2),
+                            ref_pitch: s.ref_midi.map(|m| pitch(f64::from(m))),
+                            pitch_cents: s.pitch_cents.map(r1),
+                            loudness_db: s.loudness_db.map(r1),
+                            tempo: round(f64::from(s.tempo), 2),
+                        })
+                        .collect(),
+                });
+            }
+        }
         Detail::Phrase(p) => {
             let m = &mut summary.summary;
             m.target_note = None;

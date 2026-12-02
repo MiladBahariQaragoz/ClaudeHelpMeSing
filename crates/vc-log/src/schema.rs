@@ -282,6 +282,10 @@ pub struct TakeMetrics {
     /// Phrase takes: median delay from the start of a long note to its vibrato, seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vibrato_onset_s: Option<f64>,
+    /// Imitate takes: how closely the take follows the reference once lined up, 0–100.
+    /// (`cents_error` is the key offset: the whole take against the reference.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub similarity: Option<f64>,
 }
 
 /// Per-take ratings by the singer, each 0–10 or `null` when skipped.
@@ -366,6 +370,44 @@ pub struct TakeDetail {
     /// slides, loudness shape and timing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expression: Option<ExpressionRecord>,
+    /// Imitate takes (phase 4): the reference and how the take compared, section by section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imitation: Option<ImitationRecord>,
+}
+
+/// An imitate take against its reference.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ImitationRecord {
+    pub reference_id: String,
+    pub reference_name: String,
+    /// The part of the reference played, seconds from its start.
+    pub section: [f64; 2],
+    /// Take minus reference: the whole take in cents, and loudness in dB.
+    pub key_offset_cents: f64,
+    pub level_offset_db: f64,
+    /// Take length over reference length (1.2: 20% slower).
+    pub tempo: f64,
+    /// 0–100.
+    pub similarity: f64,
+    /// The biggest differences in words, as shown on the result card.
+    pub differences: Vec<String>,
+    pub sections: Vec<ImitationSectionRecord>,
+}
+
+/// One note (or window) of the reference and the take's version of it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ImitationSectionRecord {
+    /// Seconds from the reference's first voice, and from the take's.
+    pub ref_start_s: f64,
+    pub ref_end_s: f64,
+    pub take_start_s: f64,
+    pub take_end_s: f64,
+    /// The reference note; absent for a window of a glide.
+    pub ref_pitch: Option<Pitch>,
+    /// After the key and level offsets.
+    pub pitch_cents: Option<f64>,
+    pub loudness_db: Option<f64>,
+    pub tempo: f64,
 }
 
 /// The expression of a sung phrase.
