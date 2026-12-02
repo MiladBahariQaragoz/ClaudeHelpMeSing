@@ -827,7 +827,11 @@ impl Block {
                 s.push_str(&format!(", {} {}", p.interval_set().names().join(" "), p.directions().as_str()));
             }
             if d.kind == DrillKind::MelodyEcho {
-                s.push_str(&format!(", {} notes", p.melody_length()));
+                s.push_str(&format!(
+                    ", {} notes, leaps up to {} semitones",
+                    p.melody_length(),
+                    p.melody_max_leap()
+                ));
             }
             if d.kind == DrillKind::Drone {
                 let degrees: Vec<String> = p.drone_degrees().iter().map(i32::to_string).collect();
@@ -895,6 +899,11 @@ mod tests {
         assert!(b.describe().contains("M3 P5 both"), "{}", b.describe());
         let p = one_block(r#"{"drill_id": "melody-echo", "params": {"length": 6, "max_leap": 5}}"#).unwrap();
         assert_eq!((p.blocks[0].params.melody_length(), p.blocks[0].params.melody_max_leap()), (6, 5));
+        assert!(
+            p.blocks[0].describe().contains("6 notes, leaps up to 5 semitones"),
+            "{}",
+            p.blocks[0].describe()
+        );
         let errs = |b: &str| one_block(b).unwrap_err().iter().map(|e| e.to_string()).collect::<Vec<_>>();
         assert_eq!(
             errs(r#"{"drill_id": "pitch-match", "params": {"intervals": ["P5"]}}"#),
