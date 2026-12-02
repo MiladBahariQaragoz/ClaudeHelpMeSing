@@ -297,6 +297,8 @@ impl std::fmt::Debug for Msg {
 #[derive(Debug)]
 pub struct LogWriter {
     tx: Option<Sender<Msg>>,
+    /// Each take's summary once written and analyzed (voice measures filled in).
+    measured: Receiver<TakeSummary>,
     record_audio: bool,
     thread: Option<JoinHandle<()>>,
 }
@@ -307,11 +309,12 @@ impl LogWriter {
     pub fn spawn(mut log: SessionLog, record_audio: bool) -> Self {
         log.save_audio = record_audio;
         let (tx, rx) = channel();
+        let (measured_tx, measured) = channel();
         let thread = std::thread::Builder::new()
             .name("session-log".into())
-            .spawn(move || run(log, rx))
+            .spawn(move || run(log, rx, measured_tx))
             .expect("spawn the log thread");
-        Self { tx: Some(tx), record_audio, thread: Some(thread) }
+        Self { tx: Some(tx), measured, record_audio, thread: Some(thread) }
     }
 
     /// Where to send mic audio (kept for a minute to analyze and, when recording is on, save each
@@ -326,6 +329,12 @@ impl LogWriter {
 
     pub fn take(&self, take: TakeRecord) {
         self.send(Msg::Take(Box::new(take)));
+    }
+
+    /// Summaries of the takes written since the last call, with their voice measures (the
+    /// contrast card compares them).
+    pub fn measured(&self) -> Vec<TakeSummary> {
+        self.measured.try_iter().collect()
     }
 
     /// Sets the ratings of take `index` (see [`SessionLog::rate`]).
@@ -368,7 +377,7 @@ impl Drop for LogWriter {
     }
 }
 
-fn run(mut log: SessionLog, rx: Receiver<Msg>) {
+fn run(mut log: SessionLog, rx: Receiver<Msg>, measured: Sender<TakeSummary>) {
     let keep = AUDIO_KEEP_S * u64::from(log.sample_rate);
     let mut audio: VecDeque<f32> = VecDeque::new();
     let mut audio_start: u64 = 0;
@@ -399,7 +408,13 @@ fn run(mut log: SessionLog, rx: Receiver<Msg>) {
                     let b = (to.saturating_sub(audio_start) as usize).min(audio.len());
                     (a < b).then(|| audio.range(a..b).copied().collect())
                 });
-                report("a take", log.write_take(*take, clip.as_deref()));
+                let r = log.write_take(*take, clip.as_deref());
+                if r.is_ok()
+                    && let Some(t) = log.session().takes.last()
+                {
+                    let _ = measured.send(t.clone());
+                }
+                report("a take", r);
             }
             Msg::Rate(index, ratings) => report("the ratings", log.rate(index, ratings)),
             Msg::SaveReference { reference, window: (from, to), done } => {

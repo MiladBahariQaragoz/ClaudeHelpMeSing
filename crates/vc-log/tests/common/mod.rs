@@ -76,6 +76,8 @@ pub fn take(index: u32) -> TakeRecord {
         plan_block: None,
         probe: None,
         imagine_s: None,
+        contrast: None,
+        way: None,
         items: Vec::new(),
         ratings: None,
     };

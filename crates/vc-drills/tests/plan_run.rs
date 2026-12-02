@@ -30,7 +30,9 @@ fn sung(task: &Task, t: f64) -> Option<f32> {
             let x = if t < 1.5 { t / 1.5 } else { 2.0 - t / 1.5 };
             low + (top - low) * x
         }),
-        Task::Sustain { target } | Task::Messa { target } => (t < 3.5).then_some(*target),
+        Task::Sustain { target } | Task::Messa { target } | Task::Contrast { target, .. } => {
+            (t < 3.5).then_some(*target)
+        }
         Task::Vowels { target, vowels, each_s } => (t < vowels.len() as f32 * each_s).then_some(*target),
         Task::Hiss { .. } => None,
         // Copies the reference (C3 D3 E3 D3 C3, 0.5 s each) with the third note 40 cents flat.

@@ -73,6 +73,8 @@ pub enum Task {
     Phrase { max_s: f32, text: Option<String> },
     /// Imitation (P4-05): the reference plays, then the singer copies it.
     Imitate { reference: std::sync::Arc<crate::imitate::ImitateRef> },
+    /// One take of a contrast set (P4-06): hold `target` in `way` (one of `pair`'s three).
+    Contrast { target: f32, pair: crate::def::ContrastPair, way: &'static str },
 }
 
 impl Task {
@@ -84,7 +86,8 @@ impl Task {
             | Task::Model { target, .. }
             | Task::Sustain { target }
             | Task::Vowels { target, .. }
-            | Task::Messa { target } => *target,
+            | Task::Messa { target }
+            | Task::Contrast { target, .. } => *target,
             Task::Scale { notes } | Task::Melody { notes, .. } | Task::Drone { notes, .. } => {
                 notes.first().copied().unwrap_or(0.0)
             }
@@ -106,7 +109,8 @@ impl Task {
             | Task::Model { target, .. }
             | Task::Sustain { target }
             | Task::Vowels { target, .. }
-            | Task::Messa { target } => vec![*target],
+            | Task::Messa { target }
+            | Task::Contrast { target, .. } => vec![*target],
             Task::Hiss { .. } | Task::Phrase { .. } | Task::Imitate { .. } => Vec::new(),
             Task::Scale { notes } | Task::Melody { notes, .. } | Task::Drone { notes, .. } => notes.clone(),
             Task::Siren { low, top } => vec![*low, *top],
@@ -119,7 +123,8 @@ impl Task {
             Task::Single { target }
             | Task::Sustain { target }
             | Task::Vowels { target, .. }
-            | Task::Messa { target } => {
+            | Task::Messa { target }
+            | Task::Contrast { target, .. } => {
                 vec![Tone { start_s: 0.0, dur_s: listen_s, shape: Shape::Steady(*target) }]
             }
             Task::Hiss { .. } | Task::Phrase { .. } => Vec::new(),

@@ -267,7 +267,7 @@ pub fn take_record(
                 })
                 .map(|x| f64::from(x.target_midi)),
             Detail::Siren(_) | Detail::Hiss(_) | Detail::Phrase(_) | Detail::Imitate(_) => None,
-            Detail::Sustain(_) | Detail::Vowels(_) | Detail::Messa(_) => Some(target),
+            Detail::Sustain(_) | Detail::Vowels(_) | Detail::Messa(_) | Detail::Contrast(_) => Some(target),
         }
     };
     let notes: Vec<NoteRecord> = r
@@ -336,6 +336,14 @@ pub fn take_record(
             .as_ref()
             .map(|p| vc_log::ProbeRecord { problem: p.problem.clone(), arm: p.arm.as_str().into() }),
         imagine_s: t.params.imagine_s.map(f64::from),
+        contrast: match &r.task {
+            vc_drills::Task::Contrast { pair, .. } => Some(pair.as_str().into()),
+            _ => None,
+        },
+        way: match &r.task {
+            vc_drills::Task::Contrast { way, .. } => Some((*way).into()),
+            _ => None,
+        },
         items: Vec::new(),
         ratings: None,
     };
@@ -473,7 +481,7 @@ pub fn take_record(
                 high: p.high_midi.map(|v| pitch(f64::from(v))),
             });
         }
-        Detail::Sustain(s) => {
+        Detail::Sustain(s) | Detail::Contrast(s) => {
             summary.summary.held_s = Some(round(f64::from(s.held_s), 2));
             detail.sustain =
                 Some(SustainRecord { held_s: round(f64::from(s.held_s), 2), min_s: s.min_s.map(f64::from) });
@@ -605,6 +613,16 @@ pub fn take_record(
             target_hz: r.task.has_target().then_some(target_hz),
         })
         .collect();
+    // Contrast takes: how loud, to compare soft, loud and medium (as the mic heard it).
+    if matches!(r.detail, Detail::Contrast(_)) {
+        let mut db: Vec<f64> = frames
+            .iter()
+            .filter(|f| f.stage == "sing" && f.f0_hz.is_some())
+            .map(|f| f.loudness_dbfs)
+            .collect();
+        db.sort_by(f64::total_cmp);
+        summary.summary.loudness_dbfs = db.get(db.len() / 2).map(|&v| round(v, 1));
+    }
     let face: Vec<FaceRow> = face
         .iter()
         .filter(|f| f.t >= t.take_start_s && f.t <= t.scored_at_s)

@@ -185,7 +185,7 @@ pub const PROBE_PROBLEMS: [&str; 16] = [
     "interval-size",
 ];
 const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
-pub const PARAM_KEYS: [&str; 15] = [
+pub const PARAM_KEYS: [&str; 16] = [
     "low",
     "high",
     "tolerance_cents",
@@ -201,6 +201,7 @@ pub const PARAM_KEYS: [&str; 15] = [
     "text",
     "reference",
     "section",
+    "contrast",
 ];
 pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
 /// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
@@ -516,6 +517,20 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                     }
                 }
             };
+            only(c, "contrast", kind_of == Some(DrillKind::Contrast), "the contrast drill");
+            let contrast = match p.get("contrast") {
+                None | Some(Value::Null) => None,
+                Some(v) => match v.as_str().and_then(crate::def::ContrastPair::parse) {
+                    Some(pair) => Some(pair),
+                    None => {
+                        c.err(
+                            &format!("{pp}.contrast"),
+                            "must be one of pressed-breathy, mouth, dark-bright, soft-loud",
+                        );
+                        None
+                    }
+                },
+            };
             only(c, "degrees", kind_of == Some(DrillKind::Drone), "the drone drill");
             only(c, "answers", false, "quiz drills (interval-names, chord-quality, scale-degrees)");
             let degrees = match p.get("degrees") {
@@ -567,6 +582,9 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                 }
                 if section.is_some() {
                     params.section = section;
+                }
+                if contrast.is_some() {
+                    params.contrast = contrast;
                 }
                 params.low = low.unwrap_or(params.low);
                 params.high = high.unwrap_or(params.high);
@@ -927,6 +945,10 @@ impl Block {
                 if let Some([a, b]) = p.section {
                     s.push_str(&format!(" ({a:.1}–{b:.1} s)"));
                 }
+            }
+            if d.kind == DrillKind::Contrast {
+                let pair = p.contrast.unwrap_or_default();
+                s.push_str(&format!(", ways {}", pair.ways().join(" / ")));
             }
             if d.kind == DrillKind::Phrase {
                 s = format!(

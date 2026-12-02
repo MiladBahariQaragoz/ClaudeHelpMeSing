@@ -74,6 +74,8 @@ pub enum Detail {
     Messa(Option<MessaScore>),
     /// A free phrase: no notes to score against.
     Phrase(PhraseScore),
+    /// One take of a contrast set: the held note, as for a sustain.
+    Contrast(SustainScore),
     /// An imitation, lined up with its reference (`None`: nothing sung).
     Imitate(Option<Box<crate::imitate::ImitateScore>>),
 }
@@ -311,6 +313,7 @@ impl Take {
                 silent >= quiet_for && self.voiced_s() >= (vowels.len() as f64 - 0.5) * f64::from(*each_s)
             }
             Task::Messa { .. } => silent >= quiet_for && self.voiced_s() >= 4.0,
+            Task::Contrast { .. } => silent >= quiet_for && self.holding_s() >= 1.5,
             Task::Phrase { .. } => {
                 silent >= quiet_for && self.voiced_s() >= f64::from(crate::phrase::MIN_VOICED_S)
             }
@@ -348,6 +351,13 @@ impl Take {
                 };
                 (pitched(*target, ok), note, err(*target), Detail::Sustain(s))
             }
+            Task::Contrast { target, .. } => {
+                // The note held in the asked way: a hit is 1.5 s held, at any pitch accuracy
+                // within tolerance (the point is the way, not the note).
+                let s = score_sustain(&self.points, HOP_S, Some(1.5));
+                let ok = s.held_s >= 1.5;
+                (pitched(*target, ok), note, err(*target), Detail::Contrast(s))
+            }
             Task::Vowels { target, vowels, each_s } => {
                 let v = score_vowels(&self.points, vowels, *each_s);
                 let ok = v.as_ref().is_some_and(|v| v.voiced_share >= 0.7);
@@ -383,7 +393,11 @@ impl Take {
         let tol = self.tolerance_cents;
         let sang = voiced_s >= 0.2;
         let (outcome, note, cents_error, detail) = match &self.task {
-            Task::Sustain { .. } | Task::Hiss { .. } | Task::Vowels { .. } | Task::Messa { .. } => {
+            Task::Sustain { .. }
+            | Task::Hiss { .. }
+            | Task::Vowels { .. }
+            | Task::Messa { .. }
+            | Task::Contrast { .. } => {
                 // Scored in `score_battery` below.
                 (Outcome::Silent, None, None, Detail::Single)
             }

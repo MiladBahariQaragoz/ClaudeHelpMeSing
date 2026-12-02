@@ -22,6 +22,7 @@ const BUILTIN: &[(&str, &str)] = &[
     ("drone.toml", include_str!("../../../data/drills/drone.toml")),
     ("phrase.toml", include_str!("../../../data/drills/phrase.toml")),
     ("imitate.toml", include_str!("../../../data/drills/imitate.toml")),
+    ("contrast.toml", include_str!("../../../data/drills/contrast.toml")),
 ];
 
 /// How a drill's takes work.
@@ -56,6 +57,71 @@ pub enum DrillKind {
     /// Hear a reference (`params.reference`, a section of it with `params.section`), sing it back;
     /// compared with the reference after lining the two up.
     Imitate,
+    /// Hear a note, then hold it three ways in a row (`params.contrast`), compared side by side.
+    Contrast,
+}
+
+/// The ways a contrast set is sung, three per pair: two extremes and the middle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ContrastPair {
+    /// Pressed, breathy, balanced.
+    #[default]
+    PressedBreathy,
+    /// Mouth nearly closed, wide open, in between.
+    Mouth,
+    /// Dark, bright, middle.
+    DarkBright,
+    /// Soft, loud, medium.
+    SoftLoud,
+}
+
+impl ContrastPair {
+    pub const ALL: [ContrastPair; 4] =
+        [ContrastPair::PressedBreathy, ContrastPair::Mouth, ContrastPair::DarkBright, ContrastPair::SoftLoud];
+
+    /// As written in plans and logs.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ContrastPair::PressedBreathy => "pressed-breathy",
+            ContrastPair::Mouth => "mouth",
+            ContrastPair::DarkBright => "dark-bright",
+            ContrastPair::SoftLoud => "soft-loud",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.as_str() == s)
+    }
+
+    /// The three ways, in the order sung: one extreme, the other, then the middle.
+    pub fn ways(self) -> [&'static str; 3] {
+        match self {
+            ContrastPair::PressedBreathy => ["pressed", "breathy", "balanced"],
+            ContrastPair::Mouth => ["closed", "wide", "between"],
+            ContrastPair::DarkBright => ["dark", "bright", "middle"],
+            ContrastPair::SoftLoud => ["soft", "loud", "medium"],
+        }
+    }
+
+    /// What to do for `way`, for the card.
+    pub fn prompt(way: &str) -> &'static str {
+        match way {
+            "pressed" => "Squeezed and tight, like lifting something heavy. Only for a moment, and gently.",
+            "breathy" => "Lots of air in the sound, like a sigh or a whisper with a note in it.",
+            "balanced" => "Now in between: clear, easy, no extra air and no squeeze.",
+            "closed" => "Mouth nearly closed, lips just apart.",
+            "wide" => "Mouth wide open, jaw dropped, as in a yawn.",
+            "between" => "Now in between: as open as feels free.",
+            "dark" => "Dark and round, like an owl's \"hoo\".",
+            "bright" => "Bright and forward, like calling \"hey!\" across a street.",
+            "middle" => "Now in between: warm but clear.",
+            "soft" => "As soft as you can while it still sounds.",
+            "loud" => "Loud but easy, as if to the back of a hall. Never shout.",
+            "medium" => "Now in between: a comfortable middle.",
+            _ => "Hold the note.",
+        }
+    }
 }
 
 impl DrillKind {
@@ -212,6 +278,9 @@ pub struct Params {
     /// long; default its first 15 s).
     #[serde(default)]
     pub section: Option<[f32; 2]>,
+    /// Contrast drill: the three ways to sing (default pressed / breathy / balanced).
+    #[serde(default)]
+    pub contrast: Option<ContrastPair>,
 }
 
 /// Default drone pattern: 1-3-5-3-1.
@@ -377,6 +446,9 @@ impl DrillDef {
             || (def.kind != DrillKind::Phrase && p.max_s.is_some())
         {
             return Err(err("max_s must be 3 to 30 seconds, and only on the phrase drill".into()));
+        }
+        if def.kind != DrillKind::Contrast && p.contrast.is_some() {
+            return Err(err("contrast is only for the contrast drill".into()));
         }
         if def.kind != DrillKind::Imitate && p.section.is_some() {
             return Err(err("section is only for the imitate drill".into()));
