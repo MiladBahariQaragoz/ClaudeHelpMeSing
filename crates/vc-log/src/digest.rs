@@ -301,6 +301,18 @@ pub struct DrillStats {
     /// Ear check: median threshold, cents (smaller = finer hearing).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub discrimination_cents: Option<f64>,
+    /// Interval and melody echoes: median size of the step errors, cents. Unlike `cents_median`
+    /// (where the singer started), it does not care where the take started.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step_error_cents_median: Option<f64>,
+    /// Interval and melody echoes: notes sung, of the notes asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notes_kept: Option<u32>,
+    /// Listening quizzes: questions answered and the share answered right, %.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub questions: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub right_pct: Option<f64>,
     /// Ratings (means over the rated takes).
     pub effort_mean: Option<f64>,
     pub ease_mean: Option<f64>,
@@ -324,6 +336,12 @@ pub struct TrendPoint {
     pub range_high: Option<String>,
     pub breaks_per_take: Option<f64>,
     pub ease_mean: Option<f64>,
+    /// Echoes: median step error, cents (see `DrillStats::step_error_cents_median`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step_error_cents_median: Option<f64>,
+    /// Quizzes: answers right, %.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub right_pct: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -492,6 +510,9 @@ fn per_drill(takes: &[TakeSummary]) -> Vec<DrillStats> {
         .collect()
 }
 
+/// Sung echoes, judged on the steps between their notes rather than on where they started.
+const ECHO_DRILLS: [&str; 3] = ["interval-echo", "interval-sing", "melody-echo"];
+
 pub fn drill_stats(drill_id: &str, takes: &[&TakeSummary]) -> DrillStats {
     let mut d =
         DrillStats { drill_id: drill_id.to_string(), takes: takes.len() as u32, ..Default::default() };
@@ -535,6 +556,20 @@ pub fn drill_stats(drill_id: &str, takes: &[&TakeSummary]) -> DrillStats {
     if !expected.is_empty() {
         d.notes_expected = Some(expected.iter().sum());
         d.notes_hit = Some(takes.iter().filter_map(|t| t.summary.notes_hit).sum());
+    }
+    let steps: Vec<f64> = takes.iter().filter_map(|t| t.summary.interval_error_cents.map(f64::abs)).collect();
+    // The drone is judged against the drone itself, so where it is sung does count there.
+    if ECHO_DRILLS.contains(&drill_id) && !steps.is_empty() {
+        d.step_error_cents_median = median(steps).map(|v| round(v, 0));
+        d.notes_kept = Some(takes.iter().filter_map(|t| t.summary.notes_kept).sum());
+    }
+    if crate::ear::QUIZ_DRILLS.contains(&drill_id) {
+        let answers: Vec<bool> = takes.iter().flat_map(|t| t.items.iter().map(|i| i.right)).collect();
+        if !answers.is_empty() {
+            d.questions = Some(answers.len() as u32);
+            let right = answers.iter().filter(|r| **r).count();
+            d.right_pct = Some(round(100.0 * right as f64 / answers.len() as f64, 0));
+        }
     }
     let lows: Vec<f64> = takes.iter().filter_map(|t| t.summary.range_low_midi).collect();
     let highs: Vec<f64> = takes.iter().filter_map(|t| t.summary.range_high_midi).collect();
@@ -603,6 +638,8 @@ fn trends(sessions: &[&Loaded]) -> Vec<DrillTrend> {
                 range_high: d.range_high.clone(),
                 breaks_per_take: d.breaks_per_take,
                 ease_mean: d.ease_mean,
+                step_error_cents_median: d.step_error_cents_median,
+                right_pct: d.right_pct,
             };
             match out.iter_mut().find(|t| t.drill_id == d.drill_id) {
                 Some(t) => t.points.push(point),
@@ -918,9 +955,13 @@ fn is_scored(outcome: &str) -> bool {
 }
 
 fn drill_line(d: &DrillStats) -> String {
-    let mut parts =
-        vec![format!("{}: {} ({})", d.drill_id, plural(d.takes, "take"), d.feedback_levels.join(", "))];
     let only_checks = d.checks > 0 && d.hit + d.miss + d.no_steady_note + d.silent == 0;
+    // Listening takes have nothing to give feedback on, so their feedback level says nothing.
+    let mut parts = vec![if only_checks {
+        format!("{}: {}", d.drill_id, plural(d.takes, "take"))
+    } else {
+        format!("{}: {} ({})", d.drill_id, plural(d.takes, "take"), d.feedback_levels.join(", "))
+    }];
     let mut outcome = if only_checks { String::new() } else { format!("{} hit, {} miss", d.hit, d.miss) };
     if d.no_steady_note > 0 {
         let _ = write!(outcome, ", {} no steady note", d.no_steady_note);
@@ -933,9 +974,23 @@ fn drill_line(d: &DrillStats) -> String {
         let _ = write!(outcome, "{sep}{}", plural(d.checks, "check"));
     }
     parts.push(outcome);
-    if let (Some(h), Some(e)) = (d.notes_hit, d.notes_expected) {
+    if let (Some(q), Some(r)) = (d.questions, d.right_pct) {
+        parts.push(format!("{r:.0}% right over {}", plural(q, "question")));
+    }
+    if let Some(step) = d.step_error_cents_median {
+        // Echoes are judged on their steps: where the take started is reported, but not as an error.
+        if let (Some(k), Some(e)) = (d.notes_kept, d.notes_expected) {
+            parts.push(format!("notes sung {k}/{e}"));
+        }
+        parts.push(format!("steps off by a median {step:.0} cents"));
+        if let Some(c) = d.cents_median.filter(|c| c.abs() >= 0.5) {
+            let way = if c < 0.0 { "flat" } else { "sharp" };
+            parts.push(format!("started a median {:.0} cents {way} (not counted)", c.abs()));
+        }
+    } else if let (Some(h), Some(e)) = (d.notes_hit, d.notes_expected) {
         parts.push(format!("notes in tune {h}/{e}"));
     }
+    let echo = d.step_error_cents_median.is_some();
     if d.range_high.is_some() {
         let range = format!(
             "range {}–{}",
@@ -947,7 +1002,7 @@ fn drill_line(d: &DrillStats) -> String {
             parts.push(format!("{b:.1} breaks per take"));
         }
     } else {
-        if let Some(c) = d.cents_median {
+        if let Some(c) = d.cents_median.filter(|_| !echo) {
             let dir = if c < -0.5 {
                 "flat"
             } else if c > 0.5 {
@@ -1046,10 +1101,16 @@ fn render_trend(o: &mut String, t: &DrillTrend) {
         plural(t.points.len() as u32, "session"),
         t.points.iter().map(|p| &p.date[5..]).collect::<Vec<_>>().join(", ")
     )];
+    // Echoes are judged on their steps, not on where they started (see `drill_line`).
+    let echo = t.points.iter().any(|p| p.step_error_cents_median.is_some());
     for (label, f) in [
         ("hit %", &(|p: &TrendPoint| p.hit_pct.map(|v| format!("{v:.0}"))) as &dyn Fn(&TrendPoint) -> _),
-        ("median |error| cents", &|p: &TrendPoint| p.abs_cents_median.map(|v| format!("{v:.0}"))),
-        ("notes in tune %", &|p: &TrendPoint| p.notes_hit_pct.map(|v| format!("{v:.0}"))),
+        ("right %", &|p: &TrendPoint| p.right_pct.map(|v| format!("{v:.0}"))),
+        ("median step error cents", &|p: &TrendPoint| p.step_error_cents_median.map(|v| format!("{v:.0}"))),
+        ("median |error| cents", &|p: &TrendPoint| {
+            p.abs_cents_median.filter(|_| !echo).map(|v| format!("{v:.0}"))
+        }),
+        ("notes in tune %", &|p: &TrendPoint| p.notes_hit_pct.filter(|_| !echo).map(|v| format!("{v:.0}"))),
         ("top note", &|p: &TrendPoint| p.range_high.clone()),
         ("breaks per take", &|p: &TrendPoint| p.breaks_per_take.map(|v| format!("{v:.1}"))),
         ("ease", &|p: &TrendPoint| p.ease_mean.map(|v| format!("{v:.1}"))),
@@ -1208,6 +1269,60 @@ mod tests {
             "ratings": null
         }))
         .expect("a valid take summary")
+    }
+
+    /// An echo or quiz take as logged, with its step error and items.
+    fn ear_take(
+        drill_id: &str,
+        outcome: &str,
+        offset: f64,
+        step: f64,
+        items: serde_json::Value,
+    ) -> TakeSummary {
+        serde_json::from_value(serde_json::json!({
+            "index": 1, "drill_id": drill_id, "file": "takes/001.json",
+            "frames_csv": null, "audio_flac": null, "started_s": 0.0, "ended_s": 5.0,
+            "feedback_level": "after-take", "cue": null,
+            "summary": {
+                "outcome": outcome, "target_note": "G3", "target_hz": 196.0, "cents_error": offset,
+                "tolerance_cents": 50.0, "notes": 2, "median_abs_cents": offset.abs(),
+                "within_tolerance_pct": 0.0, "steadiness_cents": 7.0, "onset_cents": null,
+                "phonation_s": 1.5, "notes_expected": 2, "notes_hit": 0,
+                "interval_error_cents": step, "notes_kept": 2, "contour_ok": true
+            },
+            "items": items,
+            "ratings": null
+        }))
+        .expect("a valid take summary")
+    }
+
+    #[test]
+    fn echoes_are_judged_on_their_steps_and_quizzes_on_their_answers() {
+        let item = |i: &str, right: bool| serde_json::json!([{"item": i, "right": right}]);
+        let echoes = [
+            ear_take("interval-echo", "hit", -62.0, 4.0, item("interval-echo:M2:up", true)),
+            ear_take("interval-echo", "hit", -58.0, -45.0, item("interval-echo:P5:up", true)),
+            ear_take("interval-echo", "hit", -60.0, 2.0, item("interval-echo:M3:down", true)),
+        ];
+        let d = drill_stats("interval-echo", &echoes.iter().collect::<Vec<_>>());
+        assert_eq!((d.step_error_cents_median, d.notes_kept), (Some(4.0), Some(6)));
+        let line = drill_line(&d);
+        assert!(line.contains("steps off by a median 4 cents"), "{line}");
+        assert!(line.contains("started a median 60 cents flat (not counted)"), "{line}");
+        assert!(!line.contains("typical error") && !line.contains("notes in tune"), "{line}");
+
+        // The drone is judged against the drone: its tuning stays an error.
+        let drone = [ear_take("drone", "hit", -20.0, 3.0, item("drone:3", true))];
+        let line = drill_line(&drill_stats("drone", &drone.iter().collect::<Vec<_>>()));
+        assert!(line.contains("typical error -20 cents") && !line.contains("steps off"), "{line}");
+
+        let answers = serde_json::json!([
+            {"item": "interval-names:P5", "right": true}, {"item": "interval-names:M2", "right": true},
+            {"item": "interval-names:m3", "right": false}, {"item": "interval-names:M3", "right": true}
+        ]);
+        let quiz = [ear_take("interval-names", "done", 0.0, 0.0, answers)];
+        let line = drill_line(&drill_stats("interval-names", &quiz.iter().collect::<Vec<_>>()));
+        assert!(line.starts_with("interval-names: 1 take; 1 check; 75% right over 4 questions"), "{line}");
     }
 
     #[test]
