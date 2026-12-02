@@ -6,6 +6,7 @@ The window follows the [GNOME Human Interface Guidelines](https://developer.gnom
 - **Navigation split view**: a sidebar of pages on the left, the open page beside it. The
   microphone's state, its level and its name sit at the foot of the sidebar on every page.
 - **Pages**: Today (the coach's plan, or a status page with what to do when there is none),
+  Paths (step-by-step courses, each lesson a row with a Start button; see `docs/paths.md`),
   Exercises (every drill, grouped, each a row with a Start button), Free singing (the pitch lane and
   the note readout), Settings (microphone, room, sound, camera, and the technical numbers folded
   under *Technical details*).

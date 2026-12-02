@@ -33,7 +33,10 @@ Everything goes through files and the `vcoach` command. You need no other tools.
    `flat-dynamics` or `late-vibrato`, read `references/expression.md`. If it has an
    **Experiments** block, run `vcoach experiment status` and read `references/experiments.md`.
 5. Run `vcoach plan show` to see the plan the singer last had. Sessions that ran it carry its id
-   ("plan <id>" in the digest). Takes outside the plan are free practice.
+   ("plan <id>" in the digest). Takes outside the plan are free practice. Sessions that ran a lesson
+   from the app's Paths page carry `path-<path>-<n>` instead (for example `path-voice-basics-3`); the
+   lessons done are in `paths/progress.json` in the data folder. Build on the path's next lesson
+   rather than repeating what it already covers.
 6. Only if a question needs more detail, run `vcoach session show <id>`. It lists every take: target,
    outcome, error, cue in effect and ratings. The raw files are under
    `~/.local/share/vocal-coach/sessions/<folder>/` (or `$XDG_DATA_HOME/vocal-coach/`) (`session.json`, `takes/NNN_<drill>.json`, and

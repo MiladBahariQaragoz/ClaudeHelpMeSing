@@ -217,6 +217,13 @@ pub struct PlanRun {
     active: bool,
 }
 
+#[cfg(test)]
+impl PlanRun {
+    pub fn for_test(plan: Plan, done: Vec<bool>) -> Self {
+        Self { plan, block: 0, done, active: false }
+    }
+}
+
 pub struct DrillView {
     def: DrillDef,
     state: State,

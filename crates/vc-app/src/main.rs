@@ -10,6 +10,7 @@ mod face_setup;
 mod icons;
 mod lane;
 mod library;
+mod paths;
 mod quiz;
 mod record;
 mod settings;

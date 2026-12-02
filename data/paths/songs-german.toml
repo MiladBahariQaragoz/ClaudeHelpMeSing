@@ -1,0 +1,7 @@
+# German songs: lessons are made from every song in data/songs/german (and the singer's own
+# songs/german), a song at a time: each phrase sung along, then alone; then phrases in pairs; then
+# the whole song.
+id = "songs-german"
+title = "German songs"
+summary = "Folk songs in German, learned line by line."
+songs = "german"
