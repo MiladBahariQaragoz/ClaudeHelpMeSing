@@ -89,12 +89,13 @@ battery only to measure.
 the same range, so its results compare too. Plan ids start with `ear-battery-`.
 
 1. `pitch-discrimination` (the ear check)
-2. `interval-echo` ×8 over M2 m3 M3 P5, both directions
-3. `melody-echo` ×1 each at 3, 4, 5 and 6 notes (largest leap a fourth)
+2. `interval-echo` ×10 over M2 m3 M3 P5 M6, both directions, each pair once
+3. `melody-echo` at 3, 4, 5 and 6 notes: one, two, two and one tunes (largest leap a fourth)
 4. `interval-names` ×12 with the answers fixed to M2 m3 M3 P5
 5. with `--headphones` only: `drone` ×3 on 1-3-5-3-1
 
-About 8 minutes (9 with the drone). Only add `--headphones` when the user has them on: the app
+About 9 minutes (10 with the drone). One run holds enough takes for every ear problem in
+`vcoach problems`: four sung intervals of a fifth or wider, and three short and three long tunes. Only add `--headphones` when the user has them on: the app
 refuses the drone on the laptop speakers. Use it about every two weeks next to the voice battery,
 or when ear work is the focus.
 
