@@ -21,6 +21,8 @@ const LEVEL_UNIT_DB: f32 = 6.0;
 const LEVEL_WEIGHT: f32 = 0.3;
 /// Cost of a frame voiced in one track and not the other.
 const VOICING_COST: f32 = 1.5;
+/// How much worse per frame (semitones) a later end of the path may be and still be taken.
+const END_SLACK: f32 = 0.02;
 /// A reference without held notes (a siren) is cut into sections this long, seconds.
 const WINDOW_S: f64 = 0.5;
 
@@ -58,6 +60,8 @@ pub struct Alignment {
     pub sections: Vec<Section>,
     /// 0–100: how closely the take follows the reference once lined up (100: the same).
     pub similarity: f32,
+    /// Seconds the take went on after the reference's end was matched (not in the sections).
+    pub tail_s: f64,
 }
 
 /// Lines up `take` with `reference` (frames `hop_s` apart). `None` when either has no voice.
@@ -111,8 +115,10 @@ pub fn align(reference: &[ExprFrame], take: &[ExprFrame], hop_s: f64) -> Option<
 
     let similarity = 100.0 * path.iter().map(|&(i, j)| match_quality(&r[i], &t[j], key, level)).sum::<f32>()
         / path.len().max(1) as f32;
+    let tail_s = path.iter().map(|p| p.1).max().map_or(0.0, |j| (t.len() - 1 - j) as f64 * hop_s);
     Some(Alignment {
         path,
+        tail_s,
         key_offset_cents: key * 100.0,
         level_offset_db: level,
         tempo: t.len() as f32 / r.len() as f32,
@@ -192,13 +198,19 @@ fn dtw(r: &[ExprFrame], t: &[ExprFrame], key: f32, level: f32) -> Vec<(usize, us
             }
         }
     }
-    // When the lengths differ by more than the slope allows, end where the path got furthest.
-    let (mut i, mut j) = if d[n * m - 1].is_finite() {
-        (n - 1, m - 1)
-    } else {
-        let last_row = (0..m).filter(|&j| d[(n - 1) * m + j].is_finite()).map(|j| (n - 1, j));
+    // The take may go on after the reference ends (a held last note, a few notes more): the path
+    // ends where the whole reference is matched at the lowest cost per frame, at the latest such
+    // place (a held last note stretches its section as far as the slope allows). A take that
+    // stops before the reference ends where the path got furthest.
+    let row: Vec<usize> = (0..m).filter(|&j| d[(n - 1) * m + j].is_finite()).collect();
+    let (mut i, mut j) = if row.is_empty() {
         let last_col = (0..n).filter(|&i| d[i * m + m - 1].is_finite()).map(|i| (i, m - 1));
-        last_row.chain(last_col).max_by_key(|&(i, j)| i + j).unwrap_or((0, 0))
+        last_col.max_by_key(|&(i, j)| i + j).unwrap_or((0, 0))
+    } else {
+        let mean = |j: usize| d[(n - 1) * m + j] / (n + j) as f32;
+        let best = row.iter().map(|&j| mean(j)).fold(f32::INFINITY, f32::min);
+        let end = row.iter().rev().find(|&&j| mean(j) <= best + END_SLACK).copied().unwrap_or(m - 1);
+        (n - 1, end)
     };
     let mut path = vec![(i, j)];
     while (i, j) != (0, 0) {
