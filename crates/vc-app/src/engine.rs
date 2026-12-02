@@ -215,6 +215,23 @@ impl Engine {
         engine
     }
 
+    /// An engine with no mic and no output, for driving drills headlessly in tests: nothing is
+    /// played and the output delay is zero.
+    #[cfg(test)]
+    pub fn offline() -> Self {
+        let (_, events) = channel();
+        let (commands, _) = channel();
+        Self {
+            capture: None,
+            input: None,
+            player: Err("offline".into()),
+            events,
+            commands,
+            stop: Arc::new(AtomicBool::new(false)),
+            thread: None,
+        }
+    }
+
     /// All events received since the last call.
     pub fn poll(&self) -> Vec<Event> {
         self.events.try_iter().collect()
