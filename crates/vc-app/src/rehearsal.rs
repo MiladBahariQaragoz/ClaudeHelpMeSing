@@ -10,7 +10,8 @@
 //!
 //! Set `VC_REHEARSAL_DIR=<x>/vocal-coach` to keep the session files, then read them with
 //! `XDG_DATA_HOME=<x> vcoach digest` (or hand them to a fresh coaching agent); by default they go
-//! to a temporary folder that is removed. The test never touches the real data folder.
+//! to a temporary folder that is removed. Nothing is written to the real data folder (blocks with
+//! due items only read it).
 
 use super::*;
 use vc_drills::battery::{BatteryNotes, ear_plan_json};
@@ -30,8 +31,18 @@ fn sung(task: &Task, t: f32) -> Option<f32> {
     let (notes, note_s) = match task {
         Task::Melody { notes, note_s, .. } => (notes.as_slice(), *note_s),
         Task::Drone { notes, note_s, .. } => (notes.as_slice(), *note_s),
-        Task::Single { target } => return (t < 1.2).then_some(target + START_OFFSET),
-        _ => return None,
+        Task::Scale { notes } => (notes.as_slice(), 0.45),
+        Task::Single { target } | Task::Model { target, .. } => {
+            return (t < 1.2).then_some(target + START_OFFSET);
+        }
+        Task::Sustain { target } | Task::Messa { target } => return (t < 3.5).then_some(*target),
+        Task::Vowels { target, vowels, each_s } => {
+            return (t < vowels.len() as f32 * each_s).then_some(*target);
+        }
+        Task::Siren { low, top } => {
+            return (t < 3.0).then(|| low + (top - low) * if t < 1.5 { t / 1.5 } else { 2.0 - t / 1.5 });
+        }
+        Task::Hiss { .. } => return None,
     };
     let kept = if matches!(task, Task::Melody { .. }) { notes.len().min(NOTES_KEPT) } else { notes.len() };
     let i = (t / note_s) as usize;
@@ -61,8 +72,9 @@ fn frame(t: f64, midi: Option<f32>) -> Frame {
     }
 }
 
-/// Runs the ear battery through the drill view and returns every take as the app would log it.
-fn run_battery(plan: Plan) -> (String, Vec<TakeRecord>) {
+/// Runs a plan through the drill view, block by block as the singer would with the space bar, and
+/// returns every take as the app would log it.
+fn run_plan(plan: Plan) -> (String, Vec<TakeRecord>) {
     let mut engine = Engine::offline();
     let mut v = DrillView::new();
     let plan_id = plan.plan_id.clone();
@@ -85,7 +97,7 @@ fn run_battery(plan: Plan) -> (String, Vec<TakeRecord>) {
         }
     };
     loop {
-        assert!(now < 1800.0, "the battery does not finish: {:?}", v.plan.as_ref().map(|p| &p.done));
+        assert!(now < 1800.0, "the plan does not finish: {:?}", v.plan.as_ref().map(|p| &p.done));
         let action = match &mut v.state {
             State::Listen { card, range, finished } => {
                 if !*finished {
@@ -119,7 +131,7 @@ fn run_battery(plan: Plan) -> (String, Vec<TakeRecord>) {
         log(&mut v, &mut records);
     }
     let done = v.plan.as_ref().map(|p| p.done.clone()).unwrap_or_default();
-    assert_eq!(done, vec![true; blocks], "every block of the battery runs to its end");
+    assert_eq!(done, vec![true; blocks], "every block of the plan runs to its end");
     (plan_id, records)
 }
 
@@ -134,7 +146,7 @@ fn the_ear_battery_runs_in_the_app_and_its_logs_read_back() {
         &started.timestamp().to_string(),
     );
     let plan = vc_drills::plan::parse(&text).unwrap();
-    let (plan_id, records) = run_battery(plan);
+    let (plan_id, records) = run_plan(plan);
 
     // Every block's takes are there, in plan order.
     let per_drill = |id: &str| records.iter().filter(|r| r.summary.drill_id == id).count();
@@ -191,5 +203,41 @@ fn the_ear_battery_runs_in_the_app_and_its_logs_read_back() {
     assert!(!found.contains(&"pitch-mapping"), "{found:?}");
     if keep.is_none() {
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[test]
+fn the_skill_example_ear_plan_runs_in_the_app() {
+    let text = include_str!("../../../skill/vocal-coach/references/example-ear-plan.json");
+    let plan = vc_drills::plan::parse(text).unwrap();
+    let (_, records) = run_plan(plan.clone());
+    let reps: u32 = plan.blocks.iter().map(|b| if b.listen.is_some() { 1 } else { b.params.reps }).sum();
+    assert_eq!(records.len() as u32, reps);
+    // The imagine-first block logs its pause on every take.
+    let melody: Vec<_> = records.iter().filter(|r| r.summary.drill_id == "melody-echo").collect();
+    assert!(melody.iter().all(|r| r.summary.imagine_s == Some(2.0)), "{:?}", melody[0].summary);
+}
+
+/// Runs the plan in `VC_REHEARSAL_PLAN` (for example one a fresh coaching agent installed) through
+/// the app and prints each take's result: `VC_REHEARSAL_PLAN=<file> cargo test -p vc-app
+/// installed_plan -- --ignored --nocapture`. Blocks with due items read them from the data folder
+/// (`XDG_DATA_HOME`).
+#[test]
+#[ignore = "runs the plan named by VC_REHEARSAL_PLAN"]
+fn an_installed_plan_runs_in_the_app() {
+    let path = std::env::var("VC_REHEARSAL_PLAN").expect("set VC_REHEARSAL_PLAN to a plan file");
+    let plan = vc_drills::plan::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let (plan_id, records) = run_plan(plan);
+    println!("{plan_id}: {} takes", records.len());
+    for r in &records {
+        let s = &r.summary;
+        println!(
+            "  block {:?} {} take {}: {} {}",
+            s.plan_block,
+            s.drill_id,
+            s.index,
+            s.summary.outcome,
+            s.items.iter().map(|i| i.item.as_str()).collect::<Vec<_>>().join(" ")
+        );
     }
 }
