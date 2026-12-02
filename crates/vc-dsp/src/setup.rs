@@ -29,8 +29,12 @@ pub struct SilenceReport {
 impl SilenceReport {
     /// Largest level spread that still counts as a quiet, steady room.
     pub const MAX_STEADY_SPREAD_DB: f32 = 8.0;
-    /// How far above the cleaned floor the voicing gate sits.
-    pub const GATE_MARGIN_DB: f32 = 10.0;
+    /// How far above the cleaned floor the voicing gate sits. Was 10 dB until 2026-12-02: in a noisy
+    /// room (floor −34 dBFS) that put the gate at −24 dBFS and cut up to 5% of sung frames, mostly
+    /// soft low notes (the "low notes not captured" issue). At 5 dB, 99.4–100% of the frames pYIN
+    /// hears in the user's five sessions are tracked (`examples/low_notes.rs`), and the clarity
+    /// check alone keeps silence and loud white or fan-like noise at 0% voiced.
+    pub const GATE_MARGIN_DB: f32 = 5.0;
 
     /// False when something (talking, music, a video) was making sound during the measurement.
     pub fn is_steady(&self) -> bool {
@@ -137,7 +141,7 @@ mod tests {
         assert!(r.is_steady(), "spread {}", r.spread_db);
         assert!((r.cleaned_floor_dbfs + 45.0).abs() < 2.0, "floor {}", r.cleaned_floor_dbfs);
         assert!(r.hum.is_none());
-        assert!((r.gate_dbfs() - (r.cleaned_floor_dbfs + 10.0)).abs() < 1e-6);
+        assert!((r.gate_dbfs() - (r.cleaned_floor_dbfs + 5.0)).abs() < 1e-6);
     }
 
     #[test]
