@@ -49,6 +49,12 @@ impl TodayPlan {
         t
     }
 
+    /// A plan that is never read from disk, for tests.
+    #[cfg(test)]
+    pub fn fixed(loaded: Loaded) -> Self {
+        Self { path: None, modified: None, checked: None, loaded }
+    }
+
     /// Reads the file again if it changed (at most every few seconds).
     pub fn refresh(&mut self) {
         if self.checked.is_some_and(|c| c.elapsed() < RECHECK) {
@@ -75,7 +81,7 @@ impl TodayPlan {
             Loaded::Invalid(errors) => {
                 theme::card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    caption(ui, "TODAY'S PLAN");
+                    caption(ui, "Today's plan");
                     ui.label(
                         egui::RichText::new("The plan file has problems, so it is not used:")
                             .font(theme::font(15.0))
@@ -136,7 +142,7 @@ pub fn load_on(
 
 fn plan_card(ui: &mut egui::Ui, p: &Plan, run: Option<&PlanRun>, enabled: bool) -> Option<TodayAction> {
     let mut action = None;
-    caption(ui, "TODAY'S PLAN");
+    caption(ui, "Today's plan");
     ui.label(egui::RichText::new(&p.focus).font(theme::bold(18.0)).color(theme::TEXT));
     if let Some(r) = &p.rationale {
         ui.add_space(2.0);
@@ -193,7 +199,7 @@ fn feedback_word(b: &plan::Block) -> &'static str {
 }
 
 fn caption(ui: &mut egui::Ui, text: &str) {
-    ui.label(egui::RichText::new(text).font(theme::font(12.0)).color(theme::MUTED));
+    ui.label(egui::RichText::new(text).font(theme::bold(13.0)).color(theme::MUTED));
     ui.add_space(6.0);
 }
 
@@ -251,7 +257,7 @@ mod tests {
             t.card(ui, None, true);
         });
         for want in [
-            "TODAY'S PLAN",
+            "Today's plan",
             "Open the mouth on rising notes",
             "· 1. Siren  3 takes, seen",
             "    Let the jaw fall like a yawn",
