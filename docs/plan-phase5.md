@@ -93,7 +93,7 @@ Everything except my own voice and ears was rehearsed headlessly on 2026-12-02
 
 To finish P5-14:
 
-1. Merge #70, #71, #72, #73 and this PR in that order, then `git pull`, `cargo build --release`
+1. Merge #70, #71, #72, #73, #74 and #75 in that order, then `git pull`, `cargo build --release`
    and `cargo install --path crates/vc-cli`.
 2. Install the battery: `vcoach battery --ear --headphones` with headphones or AirPods as the
    output (the drone part), or `vcoach battery --ear` on the laptop speakers.
