@@ -1,0 +1,28 @@
+X:1
+T:Ay Leyli
+T:Bağında üzüm qaldı
+C:Traditional
+O:Azerbaijan
+B:Behruz Dibazer, Bir şirin dilə bəndəm: Azərbaycanın mahnı və təsnifləri (Tabriz, 1385/2006), p. 31
+Z:Transcribed from a scan of the book for Vocal Coach: the sung sections of the first stanza only (the instrumental opening and ending are left out). The words are transliterated from Arabic script into the Azerbaijani Latin alphabet and set to the notes by the transcriber, since the book prints them apart from the music. Check by ear.
+N:Mode: Bayatı-Qacar. Allegro. The book has six stanzas; the second is printed below the tune.
+%%vc-language az
+%%vc-license public-domain
+M:6/8
+L:1/8
+Q:3/8=84
+K:C
+P:A
+z2 CD E2 | E E2 E2 D | G G2 E2 D | E6 |
+w:Ba-ğın-da ü-züm qal-dı, ü-züm qal-dı. _
+z2 G^F G2 | A A2 E2 D | E E2 C2 B, | C6 |
+w:Dər-mə-dim, ü-züm qal-dı, ü-züm qal-dı. _
+P:B
+z2 DD D2 | D2 D EDC | z2 DD D2 | D2 D EDC |
+w:İ-ki ə-mi qı-zı-nın _ ay Ley-li, ay Ley-li _ _
+E E2 D2 C | E E2 D2 C | z2 C CCC | C C2 C2 B, |
+w:Bi-rin-də gö-züm qal-dı _ ay Ley-li, ay Ley-li _ _
+W:Ayağında məsi var, məsi var,
+W:Qızıldan düyməsi var, düyməsi var.
+W:Qoymur gedəm yanına, ay Leyli, ay Leyli,
+W:Bir zalım nənəsi var, ay Leyli, ay Leyli.

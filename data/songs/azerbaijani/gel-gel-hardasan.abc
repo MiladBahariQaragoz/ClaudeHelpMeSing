@@ -1,0 +1,34 @@
+X:1
+T:Gəl-gəl, hardasan
+C:Traditional
+O:Azerbaijan
+B:Behruz Dibazer, Bir şirin dilə bəndəm: Azərbaycanın mahnı və təsnifləri (Tabriz, 1385/2006), p. 30
+Z:Transcribed from a scan of the book for Vocal Coach: the sung sections only (the instrumental opening is left out), repeats written once per verse. The words are transliterated from Arabic script into the Azerbaijani Latin alphabet and set to the notes by the transcriber, since the book prints them apart from the music. Check by ear.
+N:Mode: Bayatı-Qacar. Andante. Two verses; the last two lines of each are the refrain.
+%%vc-language az
+%%vc-license public-domain
+M:3/4
+L:1/8
+Q:1/4=80
+K:C
+P:A
+A,B, C4 | C2 C4 | B,2 A,2 G,2 | C2 D4 |
+w:Ü-rə-yim ca-nım od-la-ra ya-nım
+w:A-na-ram sə-ni çö-lü çə-mə-ni
+E2 D2 C2 | D2 C2 B,2 | C6- | C6 |
+w:Qoy-ma bu ca-han-da _
+w:Sey-ra-na çı-xan-da _
+P:B
+fe d4 | z2 d2 e2 | f2 ed e2 | dc d4 |
+w:De ne-cə dö-züm bu hic-ra-na yar _ _
+w:Ni-yə bəs giz-lən-din du-man-da çən-də _
+ed c4 | z2 c2 d2 | e2 dc d2 | cB c4 |
+w:Qoy-mu-san mə-ni ya-na ya-na yar _ _
+w:Yo-lu-nu göz-lə-rəm bu çöl çə-mən-də _
+P:Refrain
+A_B A4 | z2 Bc Bc | de d2 c2 | B2 c4 |
+w:Göz-lə-ri xu-ma-rım _ gəl gəl har-da-san _
+w:Göz-lə-ri xu-ma-rım _ gəl gəl har-da-san _
+A_B A4 | z2 Bc Bc | de d2 c2 | B2 c4 |
+w:Və-fa-lı ni-ga-rım _ tez gəl har-da-san _
+w:Və-fa-lı ni-ga-rım _ tez gəl har-da-san _

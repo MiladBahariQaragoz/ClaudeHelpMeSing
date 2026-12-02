@@ -53,8 +53,9 @@ pub struct Lesson {
     pub blocks: Vec<Value>,
 }
 
-const BUILTIN: [(&str, &str); 2] = [
+const BUILTIN: [(&str, &str); 3] = [
     ("voice-basics.toml", include_str!("../../../data/paths/voice-basics.toml")),
+    ("songs-azerbaijani.toml", include_str!("../../../data/paths/songs-azerbaijani.toml")),
     ("songs-german.toml", include_str!("../../../data/paths/songs-german.toml")),
 ];
 
