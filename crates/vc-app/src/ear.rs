@@ -356,6 +356,7 @@ pub fn take_record(index: u32, session_id: &str, f: &Finished) -> TakeRecord {
         quiz: None,
         voice: None,
         phrase: None,
+        expression: None,
     };
     TakeRecord { summary, detail, frames: Vec::new(), face: Vec::new(), audio_window: None }
 }

@@ -414,6 +414,7 @@ pub fn take_record(
         face_baseline: None,
         voice: None,
         phrase: None,
+        expression: None,
     };
     match &r.detail {
         Detail::Single => {}

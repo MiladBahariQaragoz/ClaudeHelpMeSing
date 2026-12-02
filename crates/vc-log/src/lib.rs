@@ -18,6 +18,7 @@
 pub mod bands;
 pub mod digest;
 pub mod ear;
+pub mod expression;
 pub mod flac;
 pub mod gain;
 pub mod index;

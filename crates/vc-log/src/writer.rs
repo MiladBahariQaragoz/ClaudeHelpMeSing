@@ -122,6 +122,14 @@ impl SessionLog {
                 take.detail.voice = Some(v);
             }
         }
+        // Phrases are described from their frames, with or without audio.
+        if take.detail.phrase.is_some()
+            && take.detail.expression.is_none()
+            && let Some(e) = crate::expression::from_frames(&take.frames)
+        {
+            crate::expression::fill_summary(&mut take.summary.summary, &e);
+            take.detail.expression = Some(e);
+        }
         let dir = match &self.dir {
             Some(d) => d.clone(),
             None => {

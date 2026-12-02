@@ -420,6 +420,7 @@ pub fn take_record(index: u32, session_id: &str, f: &Finished) -> TakeRecord {
         quiz: Some(QuizRecord { family: drill_id.into(), final_set: keys(&q.set()), trials }),
         voice: None,
         phrase: None,
+        expression: None,
     };
     TakeRecord { summary, detail, frames: Vec::new(), face: Vec::new(), audio_window: None }
 }
