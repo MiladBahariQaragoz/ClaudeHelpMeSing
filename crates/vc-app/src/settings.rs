@@ -35,6 +35,11 @@ pub struct Settings {
     /// A drill without tips of that kind uses result tips.
     #[serde(default)]
     pub cue_type: Option<String>,
+    /// Remove what the speakers play from the mic (the echo canceller), so a drone or reference
+    /// can play while the singer sings. Unset: on for the built-in speakers, off otherwise
+    /// (headphones leak nothing; Bluetooth delays vary too much).
+    #[serde(default)]
+    pub sing_along: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -66,6 +71,7 @@ impl Default for Settings {
             style: None,
             output: None,
             cue_type: None,
+            sing_along: None,
         }
     }
 }

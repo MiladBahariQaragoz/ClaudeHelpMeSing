@@ -143,7 +143,8 @@ sessions/2026-12-03T19-05-12_a1b2c3/
     "camera": {"name": "Integrated Camera", "resolution": [640, 480], "fps": 25}
   },
   "setup": {"noise_floor_dbfs": -62.5, "mic_volume": 0.26, "loud_peak_dbfs": -4.2,
-            "neutral_face_recorded": true},
+            "neutral_face_recorded": true,
+            "echo_canceller": {"converged": true, "echo_reduction_db": 24.0, "delay_ms": 21.0}},
   "plan_id": "plan-2026-12-03",
   "takes": [
     {"index": 1, "drill_id": "pitch-match", "cue": {"type": "external", "id": "ext-far-wall"},
