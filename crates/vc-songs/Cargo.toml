@@ -1,0 +1,18 @@
+[package]
+name = "vc-songs"
+description = "Songs as melody and lyrics: an ABC notation reader (a subset for sung tunes) and a plain data model of parts, phrases, notes and syllables."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1.0.154"
+
+[lints]
+workspace = true
