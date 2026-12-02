@@ -42,3 +42,13 @@ opt-level = 3
 # 30 fps under `cargo run`.
 [profile.dev.package.vc-vision]
 opt-level = 3
+
+# The echo canceller runs on every captured block; its tests run ten minutes of audio.
+[profile.dev.package.vc-dsp]
+opt-level = 3
+
+[profile.dev.package.realfft]
+opt-level = 3
+
+[profile.dev.package.rustfft]
+opt-level = 3

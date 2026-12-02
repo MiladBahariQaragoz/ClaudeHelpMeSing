@@ -5437,6 +5437,7 @@ dependencies = [
  "flacenc",
  "hound",
  "jiff",
+ "realfft",
  "rusqlite",
  "serde",
  "serde_json",
