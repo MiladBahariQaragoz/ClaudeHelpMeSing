@@ -44,17 +44,19 @@ type Colors = (Color32, Color32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Page {
     Today,
+    Paths,
     Exercises,
     FreeSinging,
     Settings,
 }
 
 impl Page {
-    const ALL: [Page; 4] = [Page::Today, Page::Exercises, Page::FreeSinging, Page::Settings];
+    const ALL: [Page; 5] = [Page::Today, Page::Paths, Page::Exercises, Page::FreeSinging, Page::Settings];
 
     fn title(self) -> &'static str {
         match self {
             Page::Today => "Today",
+            Page::Paths => "Paths",
             Page::Exercises => "Exercises",
             Page::FreeSinging => "Free singing",
             Page::Settings => "Settings",
@@ -64,6 +66,7 @@ impl Page {
     fn icon(self) -> &'static str {
         match self {
             Page::Today => icons::TODAY,
+            Page::Paths => icons::PATHS,
             Page::Exercises => icons::EXERCISES,
             Page::FreeSinging => icons::FREE_SINGING,
             Page::Settings => icons::SETTINGS,
@@ -96,6 +99,8 @@ pub struct VocalCoachApp {
     level_note: Option<LevelNote>,
     /// The page open in the sidebar.
     page: Page,
+    /// The learning paths and the lessons done.
+    paths: crate::paths::PathsView,
     /// The echo canceller's latest state (sing-along on), and what was last written to the log.
     aec: Option<vc_dsp::aec::AecState>,
     aec_logged: Option<vc_log::EchoCancellerRecord>,
@@ -200,6 +205,7 @@ impl VocalCoachApp {
             last_clip: None,
             level_note: None,
             page: Page::Today,
+            paths: crate::paths::PathsView::new(vc_log::paths::data_dir()),
             aec: None,
             aec_logged: None,
             drill: DrillView::new(),
@@ -229,6 +235,7 @@ impl VocalCoachApp {
             Self::build(Engine::offline(), vision, FaceSetup::new(true), TodayPlan::fixed(plan), None, None);
         app.phase = Phase::Listening;
         app.clock_live = true;
+        app.paths = crate::paths::PathsView::new(None);
         app
     }
 
@@ -953,6 +960,7 @@ impl eframe::App for VocalCoachApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.handle_events();
+        self.paths.update(self.drill.plan_run());
         self.poll_camera();
         let clock = self.clock();
         if self.clock_live
@@ -1074,6 +1082,11 @@ impl eframe::App for VocalCoachApp {
                         self.banners(ui);
                         match self.page {
                             Page::Today => self.today_page(ui, clock),
+                            Page::Paths => {
+                                if let Some(plan) = self.paths.show(ui, self.ready()) {
+                                    self.drill.start_plan(plan, 0, clock, &mut self.engine);
+                                }
+                            }
                             Page::Exercises => {
                                 if let Some(pick) = crate::library::show(ui, self.ready()) {
                                     match pick {
@@ -1303,6 +1316,23 @@ mod tests {
     }
 
     #[test]
+    fn a_path_lesson_runs_as_a_plan() {
+        let mut h = window(crate::today::Loaded::None);
+        settle(&mut h);
+        h.get_by_label_contains("Paths").click();
+        settle(&mut h);
+        assert!(h.query_by_label("1. Wake the voice").is_some());
+        assert!(h.query_by_label_contains("Hänschen klein: lines 1–2").is_some());
+        assert_eq!(h.get_all_by_label("Next").count(), 2, "each path marks its next lesson");
+        let start = format!("{}  Start", icons::PLAY);
+        h.get_all_by_label(&start).next().expect("a Start button").click();
+        settle(&mut h);
+        assert!(h.state().drill.is_open());
+        let run = h.state().drill.plan_run().expect("the lesson runs as a plan");
+        assert_eq!(run.plan.plan_id, "path-voice-basics-1");
+    }
+
+    #[test]
     fn today_shows_the_plan() {
         let mut h = window(example_plan());
         settle(&mut h);
@@ -1333,6 +1363,7 @@ mod tests {
         };
         shoot(crate::today::Loaded::None, &[], "today-empty");
         shoot(example_plan(), &[], "today-plan");
+        shoot(crate::today::Loaded::None, &["Paths"], "paths");
         shoot(crate::today::Loaded::None, &["Exercises"], "exercises");
         shoot(crate::today::Loaded::None, &["Settings"], "settings");
         shoot(crate::today::Loaded::None, &["Free singing"], "free-singing");

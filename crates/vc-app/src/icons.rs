@@ -12,6 +12,8 @@ pub const FREE_SINGING: &str = "\u{E802}"; // waveform
 pub const SETTINGS: &str = "\u{E272}"; // gear-six
 pub const MICROPHONE: &str = "\u{E326}";
 pub const PLAY: &str = "\u{E3D0}";
+pub const PATHS: &str = "\u{E39C}"; // path
+pub const CHECK: &str = "\u{E184}"; // check-circle
 
 /// Adds the icon font as the last fallback of `families`.
 pub fn add_to_fonts(fonts: &mut FontDefinitions, families: &[FontFamily]) {
