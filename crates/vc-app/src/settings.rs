@@ -31,6 +31,10 @@ pub struct Settings {
     /// that output is present. `--out default` forgets it and follows the system default again.
     #[serde(default)]
     pub output: Option<String>,
+    /// Kind of tip last picked for drills ("result", "literal", "external", "imagery", "analogy").
+    /// A drill without tips of that kind uses result tips.
+    #[serde(default)]
+    pub cue_type: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -61,6 +65,7 @@ impl Default for Settings {
             rate_takes: false,
             style: None,
             output: None,
+            cue_type: None,
         }
     }
 }
@@ -116,6 +121,13 @@ impl Settings {
             return Ok(());
         }
         s.output = node.map(str::to_string);
+        s.save()
+    }
+
+    /// Remembers the kind of tip picked and saves.
+    pub fn store_cue_type(kind: &str) -> std::io::Result<()> {
+        let mut s = Self::load();
+        s.cue_type = Some(kind.to_string());
         s.save()
     }
 

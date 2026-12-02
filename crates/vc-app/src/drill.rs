@@ -240,6 +240,7 @@ impl DrillView {
         let def = vc_drills::def::find("pitch-match").expect("pitch-match is built in");
         let settings = Settings::load();
         let rate_takes = settings.rate_takes;
+        let cue_type = saved_cue_type(settings.cue_type.as_deref());
         let saved = settings.pitch_match;
         let note = |s: Option<&str>, d: Note| s.and_then(|s| s.parse().ok()).unwrap_or(d);
         let (low, high) = (
@@ -267,7 +268,7 @@ impl DrillView {
             blocked: None,
             saved_take: None,
             catalog: Catalog::builtin(),
-            cue_type: CueType::Result,
+            cue_type,
             tones: HashMap::new(),
             output: Vec::new(),
             plan: None,
@@ -852,7 +853,11 @@ impl DrillView {
         if !types.contains(&self.cue_type) {
             self.cue_type = CueType::Result;
         }
+        let before = self.cue_type;
         cue_type_picker(ui, "setup-cues", &types, &mut self.cue_type);
+        if self.cue_type != before {
+            remember_cue_type(self.cue_type);
+        }
         let explain = if self.cue_type == CueType::Result {
             "After each take: how it went and one thing to change."
         } else {
@@ -968,6 +973,7 @@ impl DrillView {
                     if kind != r.picker.kind {
                         // Switched by hand: a cue of the new type for what this take needs.
                         self.cue_type = kind;
+                        remember_cue_type(kind);
                         r.picker = CuePicker::new(kind);
                         r.next_cue = if kind == CueType::Result {
                             fb.shows_each_result().then(|| Cue {
@@ -1306,6 +1312,21 @@ fn with_due_items(b: &mut vc_drills::plan::Block) {
     let states = vc_log::ear::states(&vc_log::ear::attempts(&all), vc_log::ear::today());
     let items = vc_log::ear::pick(&states, &b.drill_id, b.due_count());
     b.use_items(&items);
+}
+
+/// The kind of tip saved in the settings; result tips when unset or unknown. Model takes are
+/// chosen under Target, not here.
+fn saved_cue_type(saved: Option<&str>) -> CueType {
+    [CueType::Result, CueType::Literal, CueType::External, CueType::Imagery, CueType::Analogy]
+        .into_iter()
+        .find(|t| Some(t.as_str()) == saved)
+        .unwrap_or(CueType::Result)
+}
+
+fn remember_cue_type(kind: CueType) {
+    if let Err(e) = Settings::store_cue_type(kind.as_str()) {
+        eprintln!("vocal-coach: could not remember the tip type: {e}");
+    }
 }
 
 fn load_models() -> Vec<SelfModel> {
@@ -1955,6 +1976,15 @@ mod battery_tests {
         assert!(t.iter().any(|s| s == "+14 / −12 dB"), "{t:?}");
         assert!(t.iter().any(|s| s.contains("pitch -22 cents per 10 dB")), "{t:?}");
         assert!(cue::after_take(&r).contains("flat"));
+    }
+
+    #[test]
+    fn the_saved_tip_type_comes_back_and_unknown_ones_fall_back_to_result_tips() {
+        assert_eq!(saved_cue_type(Some("imagery")), CueType::Imagery);
+        assert_eq!(saved_cue_type(Some("external")), CueType::External);
+        assert_eq!(saved_cue_type(Some("self-model")), CueType::Result);
+        assert_eq!(saved_cue_type(Some("shouting")), CueType::Result);
+        assert_eq!(saved_cue_type(None), CueType::Result);
     }
 
     #[test]
