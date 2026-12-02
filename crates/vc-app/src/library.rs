@@ -27,9 +27,9 @@ pub const GROUPS: [(&str, &str, &[&str]); 3] = [
         &["siren", "sustain", "vowel-ladder", "messa-di-voce", "max-sustain", "s-z"],
     ),
     (
-        "Expression",
-        "Lines of songs: shape them, copy a recording, try a sound three ways.",
-        &["phrase", "imitate", "contrast"],
+        "Songs and expression",
+        "Lines of songs: learn them phrase by phrase, shape them, copy a recording, try a sound three ways.",
+        &["song", "phrase", "imitate", "contrast"],
     ),
 ];
 

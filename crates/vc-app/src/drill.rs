@@ -238,6 +238,8 @@ pub struct DrillView {
     imitate_spec: String,
     /// Imitate drill: the audio of the part being imitated, and its sample rate.
     imitate_audio: Option<(Vec<f32>, u32)>,
+    /// Song drill: the song and phrases, chosen in the setup or by the plan block.
+    song_choice: vc_drills::plan::SongPick,
     /// The running plan block's experiment and the day's condition (logged on each take).
     experiment: Option<vc_log::ExperimentTag>,
     /// Where references are read from, when not the data folder (headless rehearsals).
@@ -296,6 +298,12 @@ impl DrillView {
             phrase_text: None,
             imitate_spec: "latest".into(),
             imitate_audio: None,
+            song_choice: vc_drills::plan::SongPick {
+                id: vc_songs::builtin::ids().first().map_or(String::new(), |s| s.to_string()),
+                phrase: 1,
+                phrases: 1,
+                verse: 1,
+            },
             experiment: None,
             data_root: None,
             saved_take: None,
@@ -357,6 +365,9 @@ impl DrillView {
             b.experiment.and_then(|e| Some(vc_log::ExperimentTag { id: e.id, condition: e.condition? }));
         if let Some(r) = b.reference {
             self.imitate_spec = r;
+        }
+        if let Some(s) = b.song {
+            self.song_choice = s;
         }
         self.start_with(b.params, self_model, fixed, Some((index, b.probe)), now, engine);
     }
@@ -552,6 +563,28 @@ impl DrillView {
                     drill = drill.with_reference(reference);
                     self.imitate_audio = Some((audio, sr));
                 }
+                Err(why) => {
+                    self.blocked = Some(why);
+                    self.state = State::Setup;
+                    return;
+                }
+            }
+        }
+        if self.def.kind == DrillKind::Song {
+            let s = &self.song_choice;
+            let songs = self.songs_dir();
+            let section = vc_songs::builtin::find_in(&s.id, songs.as_deref()).and_then(|song| {
+                vc_drills::song::section(
+                    &song,
+                    s.phrase as usize,
+                    s.phrases as usize,
+                    s.verse as usize,
+                    params.low.midi(),
+                    params.high.midi(),
+                )
+            });
+            match section {
+                Ok(section) => drill = drill.with_song(section),
                 Err(why) => {
                     self.blocked = Some(why);
                     self.state = State::Setup;
@@ -982,6 +1015,10 @@ impl DrillView {
             }
             ui.add_space(14.0);
         }
+        if self.def.kind == DrillKind::Song {
+            self.song_setup(ui);
+            ui.add_space(14.0);
+        }
         if self.def.kind == DrillKind::PitchMatch {
             caption(ui, "Target");
             ui.horizontal(|ui| {
@@ -1226,6 +1263,12 @@ impl DrillView {
                             prompt.clone().unwrap_or_default()
                         ),
                     ),
+                    (Stage::Listen | Stage::Gap, DrillKind::Song, Task::Song { section }) => {
+                        (section.label.clone(), "Listen and follow the words. Don't sing yet.".into())
+                    }
+                    (_, DrillKind::Song, Task::Song { section }) => {
+                        (section.label.clone(), "Your turn: sing the line back with its words.".into())
+                    }
                     (_, DrillKind::Contrast, Task::Contrast { pair, way, .. }) => {
                         let k = pair.ways().iter().position(|w| w == way).unwrap_or(0) + 1;
                         let head = format!("{} ({k} of 3)", way.to_uppercase());
@@ -1286,6 +1329,11 @@ impl DrillView {
                 ui.label(egui::RichText::new(title).font(theme::bold(40.0)).color(theme::TEXT));
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new(body).font(theme::font(16.0)).color(theme::MUTED));
+                if let Task::Song { section } = &r.task {
+                    ui.add_space(12.0);
+                    caption(ui, &section.title);
+                    ui.label(egui::RichText::new(section.text()).font(theme::bold(26.0)).color(theme::TEXT));
+                }
                 if r.drill.take().is_some_and(|t| t.along()) {
                     ui.add_space(12.0);
                     caption(ui, "Sing along");
@@ -1334,6 +1382,56 @@ impl DrillView {
         action
     }
 
+    /// Where the singer's own songs are: `songs/` in the data folder (or the rehearsal's).
+    fn songs_dir(&self) -> Option<std::path::PathBuf> {
+        self.data_root.clone().or_else(vc_log::paths::data_dir).map(|d| d.join("songs"))
+    }
+
+    /// Song drill setup: which song, which phrases, which verse.
+    fn song_setup(&mut self, ui: &mut egui::Ui) {
+        let (songs, _) = vc_songs::builtin::all(self.songs_dir().as_deref());
+        caption(ui, "Song");
+        let current = songs.iter().find(|s| s.id == self.song_choice.id);
+        let name = current.map_or_else(|| self.song_choice.id.clone(), |s| s.title.clone());
+        egui::ComboBox::from_id_salt("song").selected_text(name).width(260.0).show_ui(ui, |ui| {
+            for s in &songs {
+                if ui.selectable_label(s.id == self.song_choice.id, &s.title).clicked() {
+                    self.song_choice =
+                        vc_drills::plan::SongPick { id: s.id.clone(), phrase: 1, phrases: 1, verse: 1 };
+                }
+            }
+        });
+        let Some(song) = songs.iter().find(|s| s.id == self.song_choice.id) else { return };
+        let phrases: Vec<String> = song.phrases().map(|(_, ph)| ph.text(0)).collect();
+        ui.add_space(8.0);
+        caption(ui, "Phrase");
+        let k = (self.song_choice.phrase as usize).clamp(1, phrases.len().max(1));
+        let short = |i: usize| {
+            let t: String = phrases[i - 1].chars().take(32).collect();
+            format!("{i}. {t}")
+        };
+        egui::ComboBox::from_id_salt("song-phrase").selected_text(short(k)).width(260.0).show_ui(ui, |ui| {
+            for i in 1..=phrases.len() {
+                ui.selectable_value(&mut self.song_choice.phrase, i as u32, short(i));
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Phrases in one go");
+            for n in 1..=4u32 {
+                ui.selectable_value(&mut self.song_choice.phrases, n, n.to_string());
+            }
+        });
+        let verses = song.phrases().map(|(_, ph)| ph.verses).max().unwrap_or(1);
+        if verses > 1 {
+            ui.horizontal(|ui| {
+                ui.label("Verse");
+                for v in 1..=verses.min(6) as u32 {
+                    ui.selectable_value(&mut self.song_choice.verse, v, v.to_string());
+                }
+            });
+        }
+    }
+
     fn plan_active(&self) -> bool {
         self.plan.as_ref().is_some_and(|p| p.active)
     }
@@ -1365,6 +1463,7 @@ impl DrillView {
             DrillKind::Phrase => "sung through",
             DrillKind::Imitate => "copied within tolerance",
             DrillKind::Contrast => "held",
+            DrillKind::Song => "sung within tolerance",
         };
         ui.label(
             egui::RichText::new(format!("{hits} of {takes} {what}"))

@@ -40,7 +40,7 @@
       "properties": {
         "drill_id": {
           "description": "A sung drill, or a listening drill (pitch-discrimination, interval-names, chord-quality, scale-degrees): nothing is sung in those, so they take only reps (quizzes), params low/high/answers and note.",
-          "enum": ["pitch-match", "siren", "five-note-scale", "sustain", "max-sustain", "s-z", "vowel-ladder", "messa-di-voce", "interval-echo", "interval-sing", "melody-echo", "drone", "phrase", "imitate", "contrast", "pitch-discrimination", "interval-names", "chord-quality", "scale-degrees"]
+          "enum": ["pitch-match", "siren", "five-note-scale", "sustain", "max-sustain", "s-z", "vowel-ladder", "messa-di-voce", "interval-echo", "interval-sing", "melody-echo", "drone", "phrase", "imitate", "contrast", "song", "pitch-discrimination", "interval-names", "chord-quality", "scale-degrees"]
         },
         "reps": { "description": "Takes in the block; for a quiz, questions (default 30). Not for pitch-discrimination, which ends by itself.", "type": "integer", "minimum": 1, "maximum": 50 },
         "params": { "$ref": "#/$defs/params" },
@@ -117,7 +117,11 @@
           "uniqueItems": true,
           "items": { "enum": ["m2", "M2", "m3", "M3", "P4", "TT", "P5", "m6", "M6", "m7", "M7", "P8", "major", "minor", "diminished", "augmented", "1", "2", "3", "4", "5", "6", "7"] }
         },
-        "along": { "description": "Scales, melodies, intervals and imitate: the reference plays again during the turn, so the singer sings in unison with it. Needs headphones or the echo canceller; a take where the mic heard the reference is logged with echo_leak and left out of results.", "type": "boolean" },
+        "song": { "description": "song: the song to sing, as <pack>/<id>: a shipped song (vcoach song list) or one in the data folder's songs/. Required for the song drill.", "type": "string", "pattern": "^[a-z0-9-]+/[a-z0-9-]+$" },
+        "phrase": { "description": "song: the first phrase to sing, 1-based (each line of music in the song file is a phrase). Default 1.", "type": "integer", "minimum": 1, "maximum": 500 },
+        "phrases": { "description": "song: how many phrases in a row each take sings, with a breath between them. Default 1.", "type": "integer", "minimum": 1, "maximum": 8 },
+        "verse": { "description": "song: which verse's words to sing (1-based). Default 1.", "type": "integer", "minimum": 1, "maximum": 20 },
+        "along": { "description": "Scales, melodies, intervals, imitate and song: the reference plays again during the turn, so the singer sings in unison with it. Needs headphones or the echo canceller; a take where the mic heard the reference is logged with echo_leak and left out of results.", "type": "boolean" },
         "condition": { "description": "Any sung drill: a physical condition for every take, shown on the card and logged on each take, so the digest can compare it with the drill's plain takes. straw: sing through a thin straw (semi-occluded tract); cork: a cork between the front teeth (articulation); lying-down: on the back, knees bent (breathing); hand-on-belly: feel the belly move (breathing); candle: a flame near the lips should hardly flicker (airflow); none: plain takes, said explicitly.", "enum": ["straw", "cork", "lying-down", "hand-on-belly", "candle", "none"] },
         "vary": { "description": "Shake-up (any sung drill except contrast and s-z): 2 to 6 different ways, one per take in shuffled order, every way once before any repeats. Shown on the card before and during the take and logged as the take's way. Varied practice carries over to new songs better than the same take repeated.", "type": "array", "minItems": 2, "maxItems": 6, "uniqueItems": true, "items": { "enum": ["sad", "happy", "tender", "angry", "slow", "fast", "soft", "loud", "oo", "ah", "ee"] } },
         "contrast": { "description": "contrast: the three ways to sing each note, two extremes then the middle. pressed-breathy: pressed / breathy / balanced; mouth: nearly closed / wide / in between; dark-bright: dark / bright / middle; soft-loud: soft / loud / medium. Default pressed-breathy.", "enum": ["pressed-breathy", "mouth", "dark-bright", "soft-loud"] },

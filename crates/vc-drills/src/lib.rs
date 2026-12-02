@@ -16,6 +16,7 @@ pub mod plan;
 pub mod quiz;
 pub mod runner;
 pub mod score;
+pub mod song;
 pub mod task;
 pub mod theory;
 pub mod tolerance;

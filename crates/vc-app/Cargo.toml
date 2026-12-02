@@ -18,6 +18,7 @@ vc-audio.workspace = true
 vc-dsp.workspace = true
 vc-synth.workspace = true
 vc-drills.workspace = true
+vc-songs.workspace = true
 vc-log.workspace = true
 vc-vision = { workspace = true, features = ["face"] }
 jiff = "1.0.3"

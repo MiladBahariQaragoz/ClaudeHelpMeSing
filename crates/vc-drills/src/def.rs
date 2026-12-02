@@ -23,6 +23,7 @@ const BUILTIN: &[(&str, &str)] = &[
     ("phrase.toml", include_str!("../../../data/drills/phrase.toml")),
     ("imitate.toml", include_str!("../../../data/drills/imitate.toml")),
     ("contrast.toml", include_str!("../../../data/drills/contrast.toml")),
+    ("song.toml", include_str!("../../../data/drills/song.toml")),
 ];
 
 /// How a drill's takes work.
@@ -59,6 +60,9 @@ pub enum DrillKind {
     Imitate,
     /// Hear a note, then hold it three ways in a row (`params.contrast`), compared side by side.
     Contrast,
+    /// Hear phrases of a song (the plan block's `song`, `phrase`, `phrases`, `verse`), sing them
+    /// back with their words; scored like a melody echo.
+    Song,
 }
 
 /// One way to sing a take in a shake-up block (P4-08).
@@ -338,6 +342,7 @@ impl DrillKind {
                 | DrillKind::IntervalSing
                 | DrillKind::MelodyEcho
                 | DrillKind::Imitate
+                | DrillKind::Song
         )
     }
 

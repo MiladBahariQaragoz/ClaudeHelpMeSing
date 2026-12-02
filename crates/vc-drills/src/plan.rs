@@ -71,6 +71,22 @@ pub struct Block {
     /// The personal experiment the block belongs to (`experiment`): its id, and once the app has
     /// applied the day's condition (`vc_log::experiment::apply`), that condition.
     pub experiment: Option<BlockExperiment>,
+    /// Song drill: which song and which of its phrases (`params.song`, `phrase`, `phrases`,
+    /// `verse`); the app looks the song up when the block starts.
+    pub song: Option<SongPick>,
+}
+
+/// The part of a song a song block sings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SongPick {
+    /// `<pack>/<id>`: a shipped song, or one in the data folder's `songs/`.
+    pub id: String,
+    /// First phrase, 1-based.
+    pub phrase: u32,
+    /// Phrases sung in one take.
+    pub phrases: u32,
+    /// Verse whose words are sung, 1-based.
+    pub verse: u32,
 }
 
 /// A block's experiment: the plan names the id; the app adds the day's condition.
@@ -197,7 +213,7 @@ pub const PROBE_PROBLEMS: [&str; 18] = [
     "late-vibrato",
 ];
 const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
-pub const PARAM_KEYS: [&str; 19] = [
+pub const PARAM_KEYS: [&str; 23] = [
     "low",
     "high",
     "tolerance_cents",
@@ -217,6 +233,10 @@ pub const PARAM_KEYS: [&str; 19] = [
     "condition",
     "vary",
     "along",
+    "song",
+    "phrase",
+    "phrases",
+    "verse",
 ];
 pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
 /// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
@@ -416,6 +436,7 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
     let mut params = def.map(|d| d.defaults);
     let mut text = None;
     let mut reference = None;
+    let mut song: Option<SongPick> = None;
     if let Some(n) = c.int(&at("reps"), b.get("reps"), 1..=MAX_REPS)
         && let Some(p) = &mut params
     {
@@ -513,6 +534,17 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
             only(c, "reference", imitate, "the imitate drill");
             only(c, "section", imitate, "the imitate drill");
             reference = c.opt_text(&format!("{pp}.reference"), p.get("reference"), 120);
+            let song_kind = kind_of == Some(DrillKind::Song);
+            for key in ["song", "phrase", "phrases", "verse"] {
+                only(c, key, song_kind, "the song drill");
+            }
+            let id = c.opt_text(&format!("{pp}.song"), p.get("song"), 120);
+            let phrase = c.int(&format!("{pp}.phrase"), p.get("phrase"), 1..=500).unwrap_or(1) as u32;
+            let phrases = c.int(&format!("{pp}.phrases"), p.get("phrases"), 1..=8).unwrap_or(1) as u32;
+            let verse = c.int(&format!("{pp}.verse"), p.get("verse"), 1..=20).unwrap_or(1) as u32;
+            if let Some(id) = id {
+                song = song_pick(c, &format!("{pp}.song"), id, phrase, phrases, verse);
+            }
             let section = match p.get("section") {
                 None | Some(Value::Null) => None,
                 Some(v) => {
@@ -699,6 +731,10 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
     if c.errors.len() > before {
         return None;
     }
+    if def.is_some_and(|d| d.kind == DrillKind::Song) && song.is_none() && c.errors.len() == before {
+        c.err(&at("params.song"), "the song drill needs a song (an id like german/haenschen-klein)");
+        return None;
+    }
     // An imitate block without a reference imitates the newest one.
     let reference = match def.map(|d| d.kind) {
         Some(DrillKind::Imitate) => Some(reference.unwrap_or_else(|| "latest".into())),
@@ -715,7 +751,37 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
         text,
         reference,
         experiment,
+        song,
     })
+}
+
+/// Checks a song block's song: the id's form, and for a shipped song that the phrases exist.
+fn song_pick(
+    c: &mut Check,
+    path: &str,
+    id: String,
+    phrase: u32,
+    phrases: u32,
+    verse: u32,
+) -> Option<SongPick> {
+    let slug = |s: &str| {
+        !s.is_empty() && s.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+    };
+    match id.split_once('/') {
+        Some((pack, name)) if slug(pack) && slug(name) => {}
+        _ => {
+            c.err(path, format!("{id:?} is not a song id like german/haenschen-klein"));
+            return None;
+        }
+    }
+    if let Some(s) = vc_songs::builtin::find(&id) {
+        let total = s.phrases().count() as u32;
+        if phrase > total {
+            c.err(path, format!("{} has {total} phrases, so phrase {phrase} does not exist", s.title));
+            return None;
+        }
+    }
+    Some(SongPick { id, phrase, phrases, verse })
 }
 
 /// The block's `experiment` key: an experiment id, or (after the app applied the day's
@@ -823,6 +889,7 @@ fn listen_block(
         text: None,
         reference: None,
         experiment: None,
+        song: None,
     })
 }
 
@@ -1057,6 +1124,18 @@ impl Block {
             if d.kind == DrillKind::Contrast {
                 let pair = p.contrast.unwrap_or_default();
                 s.push_str(&format!(", ways {}", pair.ways().join(" / ")));
+            }
+            if let (DrillKind::Song, Some(song)) = (d.kind, &self.song) {
+                let title = vc_songs::builtin::find(&song.id).map_or(song.id.clone(), |s| s.title);
+                let which = if song.phrases > 1 {
+                    format!("phrases {}–{}", song.phrase, song.phrase + song.phrases - 1)
+                } else {
+                    format!("phrase {}", song.phrase)
+                };
+                s = format!("{name}: {takes}, feedback {}, {title} {which}", p.feedback.as_str());
+                if song.verse > 1 {
+                    s.push_str(&format!(" (verse {})", song.verse));
+                }
             }
             if d.kind == DrillKind::Phrase {
                 s = format!(

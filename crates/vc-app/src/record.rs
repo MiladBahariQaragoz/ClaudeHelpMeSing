@@ -438,7 +438,13 @@ pub fn take_record(
             m.target_note = None;
             m.target_hz = None;
             detail.target = None;
-            if let (Some(i), vc_drills::Task::Imitate { reference }) = (i, &r.task) {
+            // A song take is compared with the song as an imitation is.
+            let ref_dur = match &r.task {
+                vc_drills::Task::Imitate { reference } => Some(reference.dur_s),
+                vc_drills::Task::Song { section } => Some(section.dur_s()),
+                _ => None,
+            };
+            if let (Some(i), Some(ref_dur)) = (i, ref_dur) {
                 m.similarity = Some(round(f64::from(i.similarity), 1));
                 let r1 = |x: f32| round(f64::from(x), 1);
                 detail.imitation = Some(vc_log::ImitationRecord {
@@ -447,9 +453,7 @@ pub fn take_record(
                     section: t
                         .params
                         .section
-                        .map_or([0.0, round(f64::from(reference.dur_s), 2)], |[a, b]| {
-                            [f64::from(a), f64::from(b)]
-                        }),
+                        .map_or([0.0, round(f64::from(ref_dur), 2)], |[a, b]| [f64::from(a), f64::from(b)]),
                     key_offset_cents: r1(i.key_offset_cents),
                     level_offset_db: r1(i.level_offset_db),
                     tempo: round(f64::from(i.tempo), 2),

@@ -26,6 +26,27 @@ fn note_name(m: i32) -> String {
     format!("{}{}", NAMES[m.rem_euclid(12) as usize], m.div_euclid(12) - 1)
 }
 
+/// `vcoach song list`: the shipped songs and the singer's own (`songs/` in the data folder).
+pub fn list() -> ExitCode {
+    let user = vc_log::paths::data_dir().map(|d| d.join("songs"));
+    let (songs, bad) = vc_songs::builtin::all(user.as_deref());
+    for s in &songs {
+        let phrases = s.phrases().count();
+        let range =
+            s.range().map_or(String::new(), |(lo, hi)| format!(", {}–{}", note_name(lo), note_name(hi)));
+        let lang = s.language.as_deref().unwrap_or("?");
+        out!("{:<36} {} ({lang}, {phrases} phrases{range})", s.id, s.title);
+    }
+    for (file, why) in bad {
+        eprintln!("vcoach: songs/{file}: {why}");
+    }
+    if let Some(dir) = user {
+        out!("");
+        out!("Your own songs go in {}/<pack>/<id>.abc (see docs/song-format.md).", dir.display());
+    }
+    ExitCode::SUCCESS
+}
+
 /// `vcoach song check <file>`.
 pub fn check(file: &str) -> ExitCode {
     match read(file) {
