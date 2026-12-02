@@ -419,6 +419,7 @@ pub fn take_record(index: u32, session_id: &str, f: &Finished) -> TakeRecord {
         drone: None,
         quiz: Some(QuizRecord { family: drill_id.into(), final_set: keys(&q.set()), trials }),
         voice: None,
+        phrase: None,
     };
     TakeRecord { summary, detail, frames: Vec::new(), face: Vec::new(), audio_window: None }
 }

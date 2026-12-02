@@ -66,6 +66,9 @@ pub enum Task {
     /// Scale degrees over a drone on `tonic` (P5-07): the drone plays under the whole take, the
     /// pattern `notes` is played once over it, then the singer sings it against the drone.
     Drone { tonic: f32, notes: Vec<f32>, note_s: f32 },
+    /// A free phrase (P4-01): no reference and no target notes; the turn lasts up to `max_s`
+    /// seconds. `text` is what the plan asked to sing, if it said.
+    Phrase { max_s: f32, text: Option<String> },
 }
 
 impl Task {
@@ -82,13 +85,13 @@ impl Task {
                 notes.first().copied().unwrap_or(0.0)
             }
             Task::Siren { top, .. } => *top,
-            Task::Hiss { .. } => 0.0,
+            Task::Hiss { .. } | Task::Phrase { .. } => 0.0,
         }
     }
 
-    /// The take has a note to sing (everything but a hiss).
+    /// The take has a note to sing (everything but a hiss and a free phrase).
     pub fn has_target(&self) -> bool {
-        !matches!(self, Task::Hiss { .. })
+        !matches!(self, Task::Hiss { .. } | Task::Phrase { .. })
     }
 
     /// Every note the singer should land on, in order (the siren: its low and top).
@@ -99,7 +102,7 @@ impl Task {
             | Task::Sustain { target }
             | Task::Vowels { target, .. }
             | Task::Messa { target } => vec![*target],
-            Task::Hiss { .. } => Vec::new(),
+            Task::Hiss { .. } | Task::Phrase { .. } => Vec::new(),
             Task::Scale { notes } | Task::Melody { notes, .. } | Task::Drone { notes, .. } => notes.clone(),
             Task::Siren { low, top } => vec![*low, *top],
         }
@@ -114,7 +117,7 @@ impl Task {
             | Task::Messa { target } => {
                 vec![Tone { start_s: 0.0, dur_s: listen_s, shape: Shape::Steady(*target) }]
             }
-            Task::Hiss { .. } => Vec::new(),
+            Task::Hiss { .. } | Task::Phrase { .. } => Vec::new(),
             Task::Scale { notes } => {
                 let each = listen_s / notes.len().max(1) as f32;
                 notes
@@ -205,6 +208,7 @@ impl Task {
                 gap_s: drill.gap_s,
                 sing_s: drill.sing_s.max(notes.len() as f32 * note_s * 1.6 + 2.0),
             },
+            Task::Phrase { max_s, .. } => Timing { sing_s: *max_s, ..drill },
             _ => drill,
         }
     }

@@ -7,8 +7,8 @@ use vc_drills::{BreakKind, Detail, Feedback, Outcome};
 use vc_dsp::notes::{GlideKind, SungNote};
 use vc_log::{
     BreakRecord, Cue, DroneDegreeRecord, DroneRecord, FaceRow, FrameRow, GlideRecord, HissRecord,
-    MelodyRecord, MelodyStepRecord, MessaRecord, NoteRecord, PatternNoteRecord, Pitch, SCHEMA_VERSION,
-    SirenRecord, SustainRecord, TakeDetail, TakeMetrics, TakeRecord, TakeSummary, TakeTiming,
+    MelodyRecord, MelodyStepRecord, MessaRecord, NoteRecord, PatternNoteRecord, PhraseRecord, Pitch,
+    SCHEMA_VERSION, SirenRecord, SustainRecord, TakeDetail, TakeMetrics, TakeRecord, TakeSummary, TakeTiming,
     VowelWindowRecord, VowelsRecord, round,
 };
 
@@ -266,7 +266,7 @@ pub fn take_record(
                     })
                 })
                 .map(|x| f64::from(x.target_midi)),
-            Detail::Siren(_) | Detail::Hiss(_) => None,
+            Detail::Siren(_) | Detail::Hiss(_) | Detail::Phrase(_) => None,
             Detail::Sustain(_) | Detail::Vowels(_) | Detail::Messa(_) => Some(target),
         }
     };
@@ -413,9 +413,25 @@ pub fn take_record(
         quiz: None,
         face_baseline: None,
         voice: None,
+        phrase: None,
     };
     match &r.detail {
         Detail::Single => {}
+        Detail::Phrase(p) => {
+            let m = &mut summary.summary;
+            m.target_note = None;
+            m.target_hz = None;
+            m.range_low_midi = p.low_midi.map(|v| round(f64::from(v), 2));
+            m.range_high_midi = p.high_midi.map(|v| round(f64::from(v), 2));
+            detail.target = None;
+            detail.phrase = Some(PhraseRecord {
+                text: p.text.clone(),
+                span_s: round(f64::from(p.span_s), 2),
+                voiced_s: round(f64::from(p.voiced_s), 2),
+                low: p.low_midi.map(|v| pitch(f64::from(v))),
+                high: p.high_midi.map(|v| pitch(f64::from(v))),
+            });
+        }
         Detail::Sustain(s) => {
             summary.summary.held_s = Some(round(f64::from(s.held_s), 2));
             detail.sustain =
@@ -545,7 +561,7 @@ pub fn take_record(
             f0_hz: f.f0_hz.map(f64::from),
             confidence: f64::from(f.clarity),
             loudness_dbfs: f64::from(f.level_dbfs),
-            target_hz: Some(target_hz),
+            target_hz: r.task.has_target().then_some(target_hz),
         })
         .collect();
     let face: Vec<FaceRow> = face
@@ -894,6 +910,30 @@ mod tests {
         assert!(r.summary.summary.swell_db.unwrap() > 15.0, "{:?}", r.summary.summary);
         assert_eq!(r.summary.summary.outcome, "hit");
         assert!(r.detail.messa.is_some());
+    }
+
+    #[test]
+    fn a_phrase_take_is_logged_with_its_line_frames_and_audio() {
+        use vc_drills::Task;
+        // Four notes over four seconds, then silence: the turn ends 1.5 s later, not at 20 s.
+        let tune = |t: f64| (t < 4.0).then(|| [48.0, 50.0, 52.0, 47.0][(t as usize).min(3)]);
+        let task = Task::Phrase { max_s: 20.0, text: Some("Happy birthday to you".into()) };
+        let take = drive_task("phrase", task, tune);
+        assert!(take.scored_at_s - take.sing_from_s < 6.0, "{} {}", take.scored_at_s, take.sing_from_s);
+        let r = take_record(1, "a1b2c3", &take, &[], None);
+        let m = &r.summary.summary;
+        assert_eq!((m.outcome.as_str(), m.target_note.as_deref(), m.notes), ("hit", None, 4));
+        assert_eq!((m.range_low_midi, m.range_high_midi), (Some(47.0), Some(52.0)));
+        let p = r.detail.phrase.as_ref().unwrap();
+        assert_eq!(p.text.as_deref(), Some("Happy birthday to you"));
+        assert!((p.span_s - 4.0).abs() < 0.05, "{p:?}");
+        assert!(r.detail.notes.iter().all(|n| n.cents_error.is_none()), "a free phrase has no target");
+        assert!(r.frames.iter().all(|f| f.target_hz.is_none()));
+        // Every frame of the take is logged, and the audio window covers it.
+        assert!(r.frames.iter().filter(|f| f.f0_hz.is_some()).count() >= 395);
+        let (a, b) = r.audio_window.unwrap();
+        let sr = f64::from(SAMPLE_RATE);
+        assert_eq!((a, b), ((take.take_start_s * sr) as u64, (take.scored_at_s * sr) as u64));
     }
 
     #[test]

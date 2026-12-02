@@ -221,6 +221,8 @@ pub struct DrillView {
     model_status: Option<(String, bool)>,
     /// Why the drill did not start (the drone through the speakers), shown on the setup card.
     blocked: Option<String>,
+    /// Phrase drill: the line a plan block asks for, passed to the drill when it starts.
+    phrase_text: Option<String>,
     /// Take index whose note was saved, so it is offered once.
     saved_take: Option<u32>,
     catalog: Catalog,
@@ -266,6 +268,7 @@ impl DrillView {
             use_models: false,
             model_status: None,
             blocked: None,
+            phrase_text: None,
             saved_take: None,
             catalog: Catalog::builtin(),
             cue_type,
@@ -317,6 +320,7 @@ impl DrillView {
             id: c.id,
             text: c.text,
         });
+        self.phrase_text = b.text;
         self.start_with(b.params, self_model, fixed, Some((index, b.probe)), now, engine);
     }
 
@@ -451,6 +455,7 @@ impl DrillView {
         if let Some(r) = &mut self.plan {
             r.active = false;
         }
+        self.phrase_text = None;
         self.start_with(params, self.use_models, None, None, now, engine);
     }
 
@@ -480,7 +485,8 @@ impl DrillView {
             }
         }
         let seed = (now * 1000.0) as u64 ^ 0x9E37_79B9_7F4A_7C15;
-        let mut drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed);
+        let mut drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed)
+            .with_text(self.phrase_text.clone());
         if use_models && self.def.kind == DrillKind::PitchMatch && !self.models.is_empty() {
             drill = drill.with_models(self.models.iter().map(|m| m.pitch.midi as f32).collect());
         }
@@ -1051,6 +1057,21 @@ impl DrillView {
                         "Get ready".into(),
                         format!("No tone this time. Take an easy breath; a long \"{sound}\" is next."),
                     ),
+                    (Stage::Listen | Stage::Gap, DrillKind::Phrase, Task::Phrase { text, .. }) => (
+                        "Get ready".into(),
+                        match text {
+                            Some(t) => format!("No tone this time. Next: \"{t}\", your way."),
+                            None => "No tone this time. Think of the line you will sing and how you want it to go."
+                                .into(),
+                        },
+                    ),
+                    (_, DrillKind::Phrase, Task::Phrase { text, max_s }) => (
+                        text.as_ref().map_or_else(|| "Your line".into(), |t| format!("\"{t}\"")),
+                        format!(
+                            "{} Up to {max_s:.0} s; the take ends when you stop.",
+                            prompt.clone().unwrap_or_default()
+                        ),
+                    ),
                     (Stage::Listen, _, _) => ("Listen".into(), "Hear the note. Don't sing yet.".into()),
                     (Stage::Gap, _, _) => ("Get ready".into(), "Your turn is next.".into()),
                     (_, DrillKind::PitchMatch, _) => {
@@ -1155,6 +1176,7 @@ impl DrillView {
                 "with every step right"
             }
             DrillKind::Drone => "in tune against the drone",
+            DrillKind::Phrase => "sung through",
         };
         ui.label(
             egui::RichText::new(format!("{hits} of {takes} {what}"))
@@ -1440,6 +1462,20 @@ fn battery_result_ui(ui: &mut egui::Ui, res: &TakeResult) {
                 format!("peak at {:.0}%{drift}", m.peak_at * 100.0)
             }),
         ),
+        Detail::Phrase(p) => (
+            match res.outcome {
+                Outcome::Hit => "PHRASE",
+                Outcome::Silent => "NOT HEARD",
+                _ => "TOO SHORT",
+            },
+            format!("{:.1} s", p.span_s),
+            match (p.low_midi, p.high_midi) {
+                (Some(lo), Some(hi)) => {
+                    format!("{} to {}  ·  {} notes held", note_name(lo), note_name(hi), p.notes)
+                }
+                _ => String::new(),
+            },
+        ),
         _ => ("", String::new(), String::new()),
     };
     theme::pill(ui, pill, colors);
@@ -1453,7 +1489,7 @@ fn battery_result_ui(ui: &mut egui::Ui, res: &TakeResult) {
 fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: Option<f32>) {
     match &res.detail {
         Detail::Single => single_result_ui(ui, res),
-        Detail::Sustain(_) | Detail::Hiss(_) | Detail::Vowels(_) | Detail::Messa(_) => {
+        Detail::Sustain(_) | Detail::Hiss(_) | Detail::Vowels(_) | Detail::Messa(_) | Detail::Phrase(_) => {
             battery_result_ui(ui, res)
         }
         Detail::Scale(s) => {

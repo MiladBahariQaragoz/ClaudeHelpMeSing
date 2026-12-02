@@ -37,7 +37,7 @@ is in the app repository at `docs/schema/v1.md`. This page covers what a coach n
 | `steadiness_cents` | Pitch spread of the held note (standard deviation). | Under about 15 is steady. Vibrato raises it, so it is not a fault by itself. A rise over sessions on the same notes suggests a breath or tension issue. |
 | `onset_cents` | Offset during the first 150 ms of the note. | Below −60 means the singer scooped up into the note ("N scooped" in the digest). A habit worth a cue (focus `onset`), not a big fault. |
 | `notes_expected`, `notes_hit` | Scale takes: notes in the pattern, and how many were sung within tolerance. | Shown as "notes in tune 41/54". Missing notes (`pattern_notes[].sung` is `null` in the take file) mean the singer lost the pattern, not the pitch. |
-| `range_low_midi`, `range_high_midi` | Siren takes: lowest and highest pitch reached. | Smoothed, so single-frame tracker errors do not count. The top over sessions is a rough range map, not a limit to push. |
+| `range_low_midi`, `range_high_midi` | Siren takes: lowest and highest pitch reached. Phrase takes: the 5th and 95th percentile of the sung pitch. | Smoothed, so single-frame tracker errors do not count. The top over sessions is a rough range map, not a limit to push. |
 | `breaks` | Siren takes: sudden pitch jumps (`jump`, typically a register flip) and short cut-outs (`gap`). | Breaks around the same notes in many takes mark the singer's passaggio (register change). Fewer breaks over time at the same notes is progress. Never treat it as a fault to force through. |
 | `phonation_s` | Seconds voiced during the singing turns. | The voice-load measure. The digest gives voiced minutes per day and flags a spike. |
 

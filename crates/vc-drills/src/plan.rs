@@ -63,6 +63,8 @@ pub struct Block {
     /// `items: "due"`: at block start the app replaces the block's intervals (interval drills) or
     /// answers (quizzes) with the items due for review (`vcoach ear`), topped up with the weakest.
     pub due_items: bool,
+    /// Phrase drill: what to sing (`params.text`), shown on the card and logged with each take.
+    pub text: Option<String>,
 }
 
 /// Items a due-items block asks for: intervals for an interval drill, answers for a quiz.
@@ -180,7 +182,7 @@ pub const PROBE_PROBLEMS: [&str; 16] = [
     "interval-size",
 ];
 const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
-pub const PARAM_KEYS: [&str; 11] = [
+pub const PARAM_KEYS: [&str; 13] = [
     "low",
     "high",
     "tolerance_cents",
@@ -192,6 +194,8 @@ pub const PARAM_KEYS: [&str; 11] = [
     "imagine_s",
     "degrees",
     "answers",
+    "max_s",
+    "text",
 ];
 pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
 /// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
@@ -389,6 +393,7 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
         }
     };
     let mut params = def.map(|d| d.defaults);
+    let mut text = None;
     if let Some(n) = c.int(&at("reps"), b.get("reps"), 1..=MAX_REPS)
         && let Some(p) = &mut params
     {
@@ -462,7 +467,26 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                     }
                 },
             };
-            only(c, "imagine_s", kind_of != Some(DrillKind::Hiss), "drills with a reference (not s-z)");
+            let phrase = kind_of == Some(DrillKind::Phrase);
+            only(
+                c,
+                "imagine_s",
+                !matches!(kind_of, Some(DrillKind::Hiss | DrillKind::Phrase)),
+                "drills with a reference (not s-z or phrase)",
+            );
+            only(c, "max_s", phrase, "the phrase drill");
+            only(c, "text", phrase, "the phrase drill");
+            let max_s = match p.get("max_s") {
+                None | Some(Value::Null) => None,
+                Some(v) => match v.as_f64() {
+                    Some(x) if (3.0..=30.0).contains(&x) => Some(x as f32),
+                    _ => {
+                        c.err(&format!("{pp}.max_s"), "must be a number of seconds from 3 to 30");
+                        None
+                    }
+                },
+            };
+            text = c.opt_text(&format!("{pp}.text"), p.get("text"), 200);
             only(c, "degrees", kind_of == Some(DrillKind::Drone), "the drone drill");
             only(c, "answers", false, "quiz drills (interval-names, chord-quality, scale-degrees)");
             let degrees = match p.get("degrees") {
@@ -509,6 +533,9 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                 if degrees.is_some() {
                     params.degrees = degrees;
                 }
+                if max_s.is_some() {
+                    params.max_s = max_s;
+                }
                 params.low = low.unwrap_or(params.low);
                 params.high = high.unwrap_or(params.high);
                 if let Some(t) = tol {
@@ -549,7 +576,16 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
     if c.errors.len() > before {
         return None;
     }
-    Some(Block { drill_id: def?.id.clone(), params: params?, cue, note, probe, listen: None, due_items })
+    Some(Block {
+        drill_id: def?.id.clone(),
+        params: params?,
+        cue,
+        note,
+        probe,
+        listen: None,
+        due_items,
+        text,
+    })
 }
 
 /// A listening block: the ear check or a quiz. Only `reps` (quizzes), the range and the answer set
@@ -616,7 +652,16 @@ fn listen_block(
         Some(family) => Listen::Quiz { family, answers },
         None => Listen::Discrimination,
     };
-    Some(Block { drill_id: id.into(), params, cue: None, note, probe: None, listen: Some(listen), due_items })
+    Some(Block {
+        drill_id: id.into(),
+        params,
+        cue: None,
+        note,
+        probe: None,
+        listen: Some(listen),
+        due_items,
+        text: None,
+    })
 }
 
 /// The block's `items` key: `"due"` (only where `allowed`), or absent / null.
@@ -836,6 +881,16 @@ impl Block {
             if d.kind == DrillKind::Drone {
                 let degrees: Vec<String> = p.drone_degrees().iter().map(i32::to_string).collect();
                 s.push_str(&format!(", degrees {} over a drone (headphones)", degrees.join("-")));
+            }
+            if d.kind == DrillKind::Phrase {
+                s = format!(
+                    "{name}: {takes}, up to {:.0} s each, feedback {}",
+                    p.max_s.unwrap_or(d.timing.sing_s),
+                    p.feedback.as_str()
+                );
+                if let Some(t) = &self.text {
+                    s.push_str(&format!(", sing \"{t}\""));
+                }
             }
         }
         if self.due_items {

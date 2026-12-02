@@ -1,0 +1,24 @@
+# Phrase: a line of a song, sung freely. No reference: a short countdown, then the singer sings a
+# line of their choice (or the plan's `text`) for up to `max_s` seconds. The take is measured for
+# its expression (loudness shape, vibrato, slides, timing), not scored against notes.
+id = "phrase"
+kind = "phrase"
+name = "Phrase"
+summary = "Sing a line of a song your way; the app describes how you shaped it."
+prompt = "Sing your line the way you mean it. Stop when it is done."
+
+[timing]
+# No reference: a short countdown instead.
+listen_s = 1.5
+gap_s = 1.0
+sing_s = 20.0
+
+[hold]
+# The turn ends once the voice has been quiet this long.
+end_after_silence_s = 1.5
+
+[defaults]
+low = "A2"
+high = "A4"
+reps = 3
+feedback = "after-take"

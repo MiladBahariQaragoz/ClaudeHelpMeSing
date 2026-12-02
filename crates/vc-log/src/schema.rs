@@ -353,6 +353,24 @@ pub struct TakeDetail {
     /// fills it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<VoiceRecord>,
+    /// Free phrase takes (phase 4): what was asked and how long and wide the line was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phrase: Option<PhraseRecord>,
+}
+
+/// A free phrase take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhraseRecord {
+    /// The line the plan asked for, if it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// From the first voiced frame to the last, seconds.
+    pub span_s: f64,
+    /// Seconds with a pitch.
+    pub voiced_s: f64,
+    /// Range of the voiced pitch (5th to 95th percentile), when there was voice.
+    pub low: Option<Pitch>,
+    pub high: Option<Pitch>,
 }
 
 /// An interval or melody take: the notes asked (as `pattern_notes`, matched after allowing for
