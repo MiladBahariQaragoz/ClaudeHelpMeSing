@@ -68,22 +68,34 @@ fn sung(task: &Task, t: f32) -> Option<f32> {
     Some(m + if drone { 0.0 } else { START_OFFSET })
 }
 
-/// One analyzed frame every 10 ms, with a small steady wobble on voiced frames.
-fn frame(t: f64, midi: Option<f32>) -> Frame {
+/// One analyzed frame every 10 ms at `level` dBFS, with a small steady wobble on voiced frames.
+fn frame(t: f64, midi: Option<f32>, level: f32) -> Frame {
     let wobble = 0.04 * (t * 2.0 * std::f64::consts::PI * 5.0).sin() as f32;
     Frame {
         t,
         f0_hz: midi.map(|m| 440.0 * 2f32.powf((m + wobble - 69.0) / 12.0)),
         clarity: if midi.is_some() { 0.92 } else { 0.1 },
-        level_dbfs: if midi.is_some() { -18.0 } else { -55.0 },
+        level_dbfs: if midi.is_some() { level } else { -55.0 },
     }
 }
 
 /// Runs a plan through the drill view, block by block as the singer would with the space bar, and
 /// returns every take as the app would log it.
 fn run_plan(plan: Plan) -> (String, Vec<TakeRecord>) {
+    run_plan_with(plan, None, |r, _, t| (t.and_then(|t| sung(&r.task, t)), -18.0))
+}
+
+/// [`run_plan`] with references read from `data_root` and the mic given by `voice`: for the take
+/// in progress, the time, and the seconds into the singer's turn (`None` before it), the pitch the
+/// tracker follows and the level.
+fn run_plan_with(
+    plan: Plan,
+    data_root: Option<std::path::PathBuf>,
+    mut voice: impl FnMut(&Running, f64, Option<f32>) -> (Option<f32>, f32),
+) -> (String, Vec<TakeRecord>) {
     let mut engine = Engine::offline();
     let mut v = DrillView::new();
+    v.data_root = data_root;
     let plan_id = plan.plan_id.clone();
     let blocks = plan.blocks.len();
     let mut now = 0.0;
@@ -126,8 +138,8 @@ fn run_plan(plan: Plan) -> (String, Vec<TakeRecord>) {
                 if r.stage == Stage::Sing && sing_from.is_none() {
                     sing_from = Some(now);
                 }
-                let midi = sing_from.and_then(|from| sung(&r.task, (now - from) as f32));
-                v.feed(&[frame(now, midi)]);
+                let (midi, level) = voice(r, now, sing_from.map(|from| (now - from) as f32));
+                v.feed(&[frame(now, midi, level)]);
                 v.update(now, &mut engine);
                 None
             }
@@ -234,18 +246,172 @@ fn the_skill_example_ear_plan_runs_in_the_app() {
 #[ignore = "runs the plan named by VC_REHEARSAL_PLAN"]
 fn an_installed_plan_runs_in_the_app() {
     let path = std::env::var("VC_REHEARSAL_PLAN").expect("set VC_REHEARSAL_PLAN to a plan file");
-    let plan = vc_drills::plan::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    let (plan_id, records) = run_plan(plan);
+    // Loaded as the Today card loads it: running experiments apply the day's condition.
+    let crate::today::Loaded::Plan(plan) = crate::today::load(&std::fs::read_to_string(&path).unwrap())
+    else {
+        panic!("the plan does not load")
+    };
+    let (plan_id, records) = run_plan(*plan);
     println!("{plan_id}: {} takes", records.len());
     for r in &records {
         let s = &r.summary;
         println!(
-            "  block {:?} {} take {}: {} {}",
+            "  block {:?} {} take {}: {} {}{}",
             s.plan_block,
             s.drill_id,
             s.index,
             s.summary.outcome,
-            s.items.iter().map(|i| i.item.as_str()).collect::<Vec<_>>().join(" ")
+            s.items.iter().map(|i| i.item.as_str()).collect::<Vec<_>>().join(" "),
+            s.experiment
+                .as_ref()
+                .map_or(String::new(), |x| format!(" (experiment {} {})", x.id, x.condition))
         );
+    }
+}
+
+/// Phase 4 rehearsal (P4-15): a phrase block that belongs to a running experiment, an imitation of
+/// a kept reference, a soft / loud / medium contrast set, and a sing-along scale whose first take
+/// still hears the speakers (the echo canceller learning) while the later ones are clean. The
+/// singer here sings in tune: the point is what phase 4 adds to the logs, digest and problems.
+#[test]
+fn the_phase_4_drills_run_in_the_app_and_their_logs_read_back() {
+    let keep = std::env::var_os("VC_REHEARSAL_DIR").map(std::path::PathBuf::from);
+    let root = keep
+        .clone()
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("vc-rehearsal4-{}", std::process::id())));
+    let today = vc_log::experiment::today();
+    let started = jiff::ZonedDateTime::now();
+
+    // A kept reference: C3 D3 E3 D3 C3, half a second each.
+    let notes = [48.0f32, 50.0, 52.0, 50.0, 48.0];
+    let mut phase = 0.0f32;
+    let audio: Vec<f32> = (0..120_000)
+        .map(|i| {
+            let m = notes[(i / 24_000).min(4)];
+            phase += std::f32::consts::TAU * 440.0 * 2f32.powf((m - 69.0) / 12.0) / 48_000.0;
+            0.3 * (1..=8).map(|n| (phase * n as f32).sin() / n as f32).sum::<f32>()
+        })
+        .collect();
+    let (now_text, stamp) = vc_log::reference::now_stamps();
+    let r = vc_log::reference::Reference::new(
+        format!("{stamp}_rehears_001"),
+        "My scale".into(),
+        "five-note-scale".into(),
+        vc_log::reference::Source::Take,
+        now_text,
+    );
+    vc_log::reference::save(&root, &r, &audio, 48_000).unwrap();
+
+    // An experiment on the phrase: plain against a hand on the belly, started today.
+    let e: vc_log::experiment::Experiment = serde_json::from_value(serde_json::json!({
+        "schema_version": 1, "id": "belly-dynamics", "question": "Does a hand on the belly widen my dynamics?",
+        "drill_id": "phrase", "measure": "dynamic_range_db", "days": 6, "seed": 11, "started_on": today.to_string(),
+        "conditions": [{"id": "plain"}, {"id": "belly", "label": "Hand on the belly today",
+                        "change": {"params": {"condition": "hand-on-belly"}}}]
+    }))
+    .unwrap();
+    vc_log::experiment::save(&root, &e).unwrap();
+    let condition = e.condition_on(today).unwrap().id.clone();
+
+    let plan_text = serde_json::json!({
+        "schema_version": 1, "plan_id": "plan-rehearsal-p4", "written_by": "rehearsal",
+        "written_at": started.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string(), "focus": "Expression and sing-along",
+        "blocks": [
+            {"drill_id": "phrase", "reps": 2, "feedback_level": "after-take", "experiment": "belly-dynamics",
+             "params": {"text": "Twinkle, twinkle, little star", "max_s": 8}},
+            {"drill_id": "imitate", "reps": 2, "params": {"reference": "latest"}},
+            {"drill_id": "contrast", "reps": 3, "params": {"contrast": "soft-loud"}},
+            {"drill_id": "five-note-scale", "reps": 4, "params": {"along": true}}
+        ]
+    })
+    .to_string();
+    let crate::today::Loaded::Plan(plan) = crate::today::load_on(&plan_text, std::slice::from_ref(&e), today)
+    else {
+        panic!("the plan does not load")
+    };
+    assert_eq!(plan.blocks[0].experiment.as_ref().unwrap().condition.as_deref(), Some(condition.as_str()));
+
+    let line = [57.0f32, 59.0, 61.0, 59.0, 57.0];
+    let (plan_id, records) = run_plan_with(*plan, Some(root.clone()), |r, now, t| {
+        match (&r.task, t) {
+            // A phrase that swells by 10 dB and comes back.
+            (Task::Phrase { .. }, Some(t)) if t < 4.5 => {
+                (Some(line[(t / 0.9) as usize]), -26.0 + 10.0 * (std::f32::consts::PI * t / 4.5).sin())
+            }
+            (Task::Contrast { target, way, .. }, Some(t)) if t < 3.5 => {
+                let level = match *way {
+                    "soft" => -30.0,
+                    "loud" => -12.0,
+                    _ => -21.0,
+                };
+                (Some(*target), level)
+            }
+            (Task::Scale { notes }, Some(t)) => {
+                let i = (t / 0.45) as usize;
+                (notes.get(i).copied(), -18.0)
+            }
+            // The first sing-along take: the speakers still reach the tracker while the reference
+            // plays alone (the canceller is learning the room).
+            (Task::Scale { .. }, None) if r.index == 1 => {
+                (r.drill.take().and_then(|k| k.reference_at(now)), -24.0)
+            }
+            (task, t) => (t.and_then(|t| sung(task, t)), -18.0),
+        }
+    });
+    let per_drill = |id: &str| records.iter().filter(|r| r.summary.drill_id == id).collect::<Vec<_>>();
+    assert_eq!(records.len(), 11);
+    let phrases = per_drill("phrase");
+    assert!(phrases.iter().all(|p| p.summary.experiment.as_ref().is_some_and(|x| x.condition == condition)));
+    let scales = per_drill("five-note-scale");
+    let leaks: Vec<Option<bool>> = scales.iter().map(|s| s.summary.summary.echo_leak).collect();
+    assert_eq!(leaks, [Some(true), Some(false), Some(false), Some(false)]);
+    assert!(
+        scales[1..].iter().all(|s| s.summary.summary.outcome == "hit"),
+        "{:?}",
+        scales[1].summary.summary
+    );
+    let contrast: Vec<_> = per_drill("contrast").iter().map(|c| c.summary.summary.loudness_dbfs).collect();
+    assert_eq!(contrast, [Some(-30.0), Some(-12.0), Some(-21.0)]);
+    assert!(per_drill("imitate").iter().all(|i| i.summary.summary.similarity.is_some()));
+
+    let mut log = SessionLog::new(root.clone(), "rehears", &started, env!("CARGO_PKG_VERSION"), 48_000);
+    log.update(|s| s.plan_id = Some(plan_id)).unwrap();
+    for r in records {
+        log.write_take(r, None).unwrap();
+    }
+    log.finish(&jiff::ZonedDateTime::now()).unwrap();
+
+    let (all, skipped) = digest::load_sessions(&root);
+    assert!(skipped.is_empty(), "{skipped:?}");
+    let since = digest::Since::parse("7d").unwrap();
+    let (now_s, now) = digest::now();
+    let d = digest::build(&all, &since, now_s, &now, &skipped);
+    let d = digest::with_art(d, &root, &all, &since, now_s);
+    let d = digest::with_experiments(d, &root, &all, today);
+    let report = digest::problems(&root, &all, &since, now_s);
+    println!("{}", digest::render(&d));
+    println!("{}", digest::render_problems(&report));
+
+    let art = d.art.as_ref().expect("an art section");
+    let phrase = art.expression.iter().find(|x| x.drill_id == "phrase").expect("phrase expression");
+    assert!(phrase.dynamic_range_db.is_some_and(|r| r >= 6.0), "{phrase:?}");
+    assert!(art.expression.iter().any(|x| x.drill_id == "imitate"), "imitations are described too");
+    let im = &art.imitation[0];
+    assert_eq!((im.reference_name.as_str(), im.takes), ("My scale", 2));
+    // The singer copies the notes 60 cents low and holds the last one to the end of the turn.
+    assert!(im.last.is_some_and(|s| s >= 90.0), "{im:?}");
+    assert!(im.latest_differences.iter().any(|d| d.contains("60 cents lower")), "{im:?}");
+    assert!(im.latest_differences.iter().any(|d| d.starts_with("The take went on")), "{im:?}");
+    let c = &art.contrast[0];
+    assert_eq!((c.sets, c.separated, c.middle_between), (1, 1, 1));
+    let scale = d.latest.as_ref().unwrap().drills.iter().find(|x| x.drill_id == "five-note-scale").unwrap();
+    assert_eq!((scale.takes, scale.left_out, scale.hit), (4, 1, 3));
+    let x = &d.experiments[0];
+    let today_stats = x.conditions.iter().find(|c| c.condition == condition).unwrap();
+    assert_eq!((today_stats.days, today_stats.takes), (1, 2));
+    assert!(digest::render(&d).contains("Experiments:"));
+    assert!(report.problems.iter().all(|p| p.id != "flat-dynamics"), "{:?}", report.problems);
+    if keep.is_none() {
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

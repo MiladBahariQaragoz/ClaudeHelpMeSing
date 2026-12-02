@@ -240,6 +240,8 @@ pub struct DrillView {
     imitate_audio: Option<(Vec<f32>, u32)>,
     /// The running plan block's experiment and the day's condition (logged on each take).
     experiment: Option<vc_log::ExperimentTag>,
+    /// Where references are read from, when not the data folder (headless rehearsals).
+    data_root: Option<std::path::PathBuf>,
     /// Take index whose note was saved, so it is offered once.
     saved_take: Option<u32>,
     /// Contrast drill: the measured takes of the current set of three.
@@ -295,6 +297,7 @@ impl DrillView {
             imitate_spec: "latest".into(),
             imitate_audio: None,
             experiment: None,
+            data_root: None,
             saved_take: None,
             contrast_set: Default::default(),
             contrast_pair: Default::default(),
@@ -540,7 +543,11 @@ impl DrillView {
         let mut drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed)
             .with_text(self.phrase_text.clone());
         if self.def.kind == DrillKind::Imitate {
-            match load_imitation(&self.imitate_spec, params.section) {
+            let loaded = match &self.data_root {
+                Some(root) => load_imitation_from(root, &self.imitate_spec, params.section),
+                None => load_imitation(&self.imitate_spec, params.section),
+            };
+            match loaded {
                 Ok((reference, audio, sr)) => {
                     drill = drill.with_reference(reference);
                     self.imitate_audio = Some((audio, sr));
