@@ -13,6 +13,7 @@ macro_rules! out {
 mod experiment_cmd;
 mod models;
 mod plan_cmd;
+mod song_cmd;
 
 use models::Outcome;
 use std::process::ExitCode;
@@ -53,6 +54,10 @@ commands:
                   measure, the difference with a 90% interval and effect size, and a verdict
   experiment stop <id>
                   stop an experiment (its blocks run as written from today on)
+  song check <file.abc>
+                  read a song file (ABC notation) and list its problems
+  song show <file.abc> [--json]
+                  a song phrase by phrase: each note with its syllable, to check a transcription
   reference list  the references to imitate: kept takes, imported recordings, old model takes
   reference add <file.wav> --name <text>
                   import a recording of one voice alone (up to 30 s) as a reference
@@ -88,6 +93,9 @@ fn main() -> ExitCode {
         ["experiment", "status", id] => experiment_cmd::status(Some(id), false),
         ["experiment", "status", id, "--json"] => experiment_cmd::status(Some(id), true),
         ["experiment", "stop", id] => experiment_cmd::stop(id),
+        ["song", "check", file] => song_cmd::check(file),
+        ["song", "show", file] => song_cmd::show(file, false),
+        ["song", "show", file, "--json"] => song_cmd::show(file, true),
         ["reference", "list"] => reference_list(),
         ["reference", "add", file, "--name", name] | ["reference", "add", "--name", name, file] => {
             reference_add(file, name)
