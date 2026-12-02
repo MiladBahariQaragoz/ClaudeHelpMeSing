@@ -1,0 +1,164 @@
+# Voice basics: teaches the voice to find, hold and move between notes before songs. Each lesson
+# is a short plan (5–10 minutes) whose blocks use the same keys as plan blocks
+# (skill/vocal-coach/references/drills.md). Lessons build on each other; sing them in order,
+# and repeat one until it feels easy before moving on.
+id = "voice-basics"
+title = "Voice basics"
+summary = "Find a note, hold it, and move between notes: the ground work for every song."
+
+[[lessons]]
+title = "Wake the voice"
+summary = "Easy glides and a held note, then single notes sung back."
+[[lessons.blocks]]
+drill_id = "siren"
+reps = 3
+note = "Glide on \"oo\" or a lip trill, as light as you like."
+[[lessons.blocks]]
+drill_id = "sustain"
+reps = 3
+[[lessons.blocks]]
+drill_id = "pitch-match"
+reps = 6
+feedback_level = "live"
+
+[[lessons]]
+title = "Land on the note"
+summary = "Single notes, first with the pitch line, then without it."
+[[lessons.blocks]]
+drill_id = "siren"
+reps = 2
+[[lessons.blocks]]
+drill_id = "pitch-match"
+reps = 6
+feedback_level = "live"
+[[lessons.blocks]]
+drill_id = "pitch-match"
+reps = 6
+feedback_level = "after-take"
+note = "Now without the line: listen, then trust your ear."
+
+[[lessons]]
+title = "Steps of a scale"
+summary = "Five notes up and down, first singing along, then alone."
+[[lessons.blocks]]
+drill_id = "siren"
+reps = 2
+[[lessons.blocks]]
+drill_id = "five-note-scale"
+reps = 3
+params = { along = true }
+note = "Sing with the notes as they play."
+[[lessons.blocks]]
+drill_id = "five-note-scale"
+reps = 5
+
+[[lessons]]
+title = "Hold it steady"
+summary = "Long notes, a swell, and vowels on one pitch."
+[[lessons.blocks]]
+drill_id = "sustain"
+reps = 4
+[[lessons.blocks]]
+drill_id = "messa-di-voce"
+reps = 3
+[[lessons.blocks]]
+drill_id = "vowel-ladder"
+reps = 3
+
+[[lessons]]
+title = "Small steps"
+summary = "Two notes a step or a small third apart, sung back."
+[[lessons.blocks]]
+drill_id = "siren"
+reps = 2
+[[lessons.blocks]]
+drill_id = "interval-echo"
+reps = 4
+params = { intervals = ["M2", "m3", "M3"], along = true }
+[[lessons.blocks]]
+drill_id = "interval-echo"
+reps = 8
+params = { intervals = ["M2", "m3", "M3"] }
+
+[[lessons]]
+title = "Short tunes"
+summary = "Tunes of three and four notes, heard once and sung back."
+[[lessons.blocks]]
+drill_id = "five-note-scale"
+reps = 3
+[[lessons.blocks]]
+drill_id = "melody-echo"
+reps = 5
+params = { length = 3, max_leap = 4 }
+[[lessons.blocks]]
+drill_id = "melody-echo"
+reps = 5
+params = { length = 4, max_leap = 5 }
+
+[[lessons]]
+title = "Bigger jumps"
+summary = "Fourths and fifths, the jumps many songs open with."
+[[lessons.blocks]]
+drill_id = "siren"
+reps = 2
+[[lessons.blocks]]
+drill_id = "interval-echo"
+reps = 4
+params = { intervals = ["P4", "P5"], along = true }
+[[lessons.blocks]]
+drill_id = "interval-echo"
+reps = 8
+params = { intervals = ["M2", "M3", "P4", "P5"] }
+
+[[lessons]]
+title = "Breath for long lines"
+summary = "Steady air: a long hiss and buzz, the longest note, a swell."
+[[lessons.blocks]]
+drill_id = "s-z"
+reps = 2
+[[lessons.blocks]]
+drill_id = "max-sustain"
+reps = 2
+[[lessons.blocks]]
+drill_id = "messa-di-voce"
+reps = 3
+
+[[lessons]]
+title = "Longer tunes"
+summary = "Five-note tunes, as songs are made of."
+[[lessons.blocks]]
+drill_id = "melody-echo"
+reps = 4
+params = { length = 4, max_leap = 7 }
+[[lessons.blocks]]
+drill_id = "melody-echo"
+reps = 4
+params = { length = 5, max_leap = 7, along = true }
+[[lessons.blocks]]
+drill_id = "melody-echo"
+reps = 4
+params = { length = 5, max_leap = 7 }
+
+[[lessons]]
+title = "A first song"
+summary = "Hänschen klein, a line at a time: the bridge to the song paths."
+[[lessons.blocks]]
+drill_id = "song"
+reps = 2
+params = { song = "german/haenschen-klein", phrase = 1, along = true }
+[[lessons.blocks]]
+drill_id = "song"
+reps = 3
+params = { song = "german/haenschen-klein", phrase = 1 }
+[[lessons.blocks]]
+drill_id = "song"
+reps = 2
+params = { song = "german/haenschen-klein", phrase = 2, along = true }
+[[lessons.blocks]]
+drill_id = "song"
+reps = 3
+params = { song = "german/haenschen-klein", phrase = 2 }
+[[lessons.blocks]]
+drill_id = "song"
+reps = 2
+params = { song = "german/haenschen-klein", phrase = 1, phrases = 2 }

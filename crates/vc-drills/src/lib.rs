@@ -11,6 +11,7 @@ pub mod def;
 pub mod discrimination;
 pub mod hold;
 pub mod imitate;
+pub mod paths;
 pub mod phrase;
 pub mod plan;
 pub mod quiz;
