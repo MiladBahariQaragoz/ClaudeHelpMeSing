@@ -507,14 +507,19 @@ impl DrillView {
         let (plan_block, probe) = plan_block.map_or((None, None), |(b, p)| (Some(b), p));
         self.blocked = None;
         self.contrast_set.clear();
-        if self.def.kind == DrillKind::Drone
+        // Sound under the voice (the drone, or the reference sung along with) needs headphones,
+        // or the echo canceller taking the speakers out of the mic (setting `sing_along`).
+        let under_voice = self.def.kind == DrillKind::Drone || (params.along && self.def.kind.has_unison());
+        if under_voice
+            && !engine.sing_along()
             && let Ok(player) = engine.player()
         {
             let out = player.output();
             let port = vc_audio::active_port(&out.node_name);
             if vc_audio::plays_on_speakers(out, port.as_deref()) == Some(true) {
+                let what = if self.def.kind == DrillKind::Drone { "The drone" } else { "Singing along" };
                 self.blocked = Some(format!(
-                    "The drone needs headphones: through {} the mic hears it as loud as your voice. Plug in headphones (or pick them with --out) and start again.",
+                    "{what} needs headphones or the echo canceller: through {} the mic hears the speakers as loud as your voice. Plug in headphones (or pick them with --out), or turn on \"sing_along\" in settings.json, and start again.",
                     out.description
                 ));
                 self.state = State::Setup;
@@ -1263,6 +1268,17 @@ impl DrillView {
                 ui.label(egui::RichText::new(title).font(theme::bold(40.0)).color(theme::TEXT));
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new(body).font(theme::font(16.0)).color(theme::MUTED));
+                if r.drill.take().is_some_and(|t| t.along()) {
+                    ui.add_space(12.0);
+                    caption(ui, "SING ALONG");
+                    ui.label(
+                        egui::RichText::new(
+                            "The reference plays again during your turn: sing with it, in unison.",
+                        )
+                        .font(theme::font(18.0))
+                        .color(theme::TEXT),
+                    );
+                }
                 if let Some(v) = r.drill.variation() {
                     ui.add_space(12.0);
                     caption(ui, &format!("THIS TIME: {}", v.label().to_uppercase()));
@@ -1750,6 +1766,12 @@ fn battery_result_ui(ui: &mut egui::Ui, res: &TakeResult) {
 }
 
 fn result_ui(ui: &mut egui::Ui, res: &TakeResult, cue: &str, tolerance_change: Option<f32>) {
+    if res.leak {
+        theme::pill(ui, "MIC HEARD THE SPEAKERS", theme::OFF);
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new(cue).font(theme::font(16.0)).color(theme::TEXT));
+        return;
+    }
     match &res.detail {
         Detail::Single => single_result_ui(ui, res),
         Detail::Sustain(_)
@@ -2089,6 +2111,7 @@ pub(crate) mod tests {
             voiced_s: 3.0,
             segmentation: Segmentation::default(),
             detail,
+            leak: false,
         }
     }
 
@@ -2319,6 +2342,7 @@ mod battery_tests {
             voiced_s: 3.0,
             segmentation: Segmentation::default(),
             detail,
+            leak: false,
         }
     }
 

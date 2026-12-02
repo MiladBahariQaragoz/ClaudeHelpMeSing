@@ -20,6 +20,10 @@ pub fn note_name(midi: f32) -> String {
 
 /// The cue for a scored take.
 pub fn after_take(r: &TakeResult) -> String {
+    if r.leak {
+        return "The mic heard the speakers playing along, so this take is left out. Turn the volume down or use headphones."
+            .into();
+    }
     match &r.detail {
         Detail::Scale(s) => return scale_cue(r, s),
         Detail::Melody(m) => return melody_cue(r, m),
@@ -365,6 +369,7 @@ mod tests {
             cents_error: err,
             voiced_s: 1.0,
             segmentation: Segmentation::default(),
+            leak: false,
         }
     }
 

@@ -299,6 +299,10 @@ pub struct TakeMetrics {
     /// Drone takes: the mic heard the drone, so the tuning cannot be trusted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drone_leak: Option<bool>,
+    /// Sing-along takes (the reference played during the turn): the mic heard the reference while
+    /// it played alone, so the take is left out of the results.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub echo_leak: Option<bool>,
     /// Phrase takes (expression): loudness range of the phrase (5th to 95th percentile), dB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamic_range_db: Option<f64>,

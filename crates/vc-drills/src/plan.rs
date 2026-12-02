@@ -185,7 +185,7 @@ pub const PROBE_PROBLEMS: [&str; 16] = [
     "interval-size",
 ];
 const PROBE_KEYS: [&str; 2] = ["problem", "arm"];
-pub const PARAM_KEYS: [&str; 18] = [
+pub const PARAM_KEYS: [&str; 19] = [
     "low",
     "high",
     "tolerance_cents",
@@ -204,6 +204,7 @@ pub const PARAM_KEYS: [&str; 18] = [
     "contrast",
     "condition",
     "vary",
+    "along",
 ];
 pub const CUE_KEYS: [&str; 3] = ["type", "id", "text"];
 /// Cue types a plan may ask for (result tips are the app's own, not a plan cue).
@@ -553,6 +554,20 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                     }
                 },
             };
+            only(
+                c,
+                "along",
+                kind_of.is_some_and(DrillKind::has_unison),
+                "scales, melodies, intervals and imitate",
+            );
+            let along = match p.get("along") {
+                None | Some(Value::Null) => None,
+                Some(Value::Bool(b)) => Some(*b),
+                Some(_) => {
+                    c.err(&format!("{pp}.along"), "must be true or false");
+                    None
+                }
+            };
             only(c, "contrast", kind_of == Some(DrillKind::Contrast), "the contrast drill");
             let contrast = match p.get("contrast") {
                 None | Some(Value::Null) => None,
@@ -627,6 +642,9 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
                 }
                 if vary.is_some() {
                     params.vary = vary;
+                }
+                if let Some(a) = along {
+                    params.along = a;
                 }
                 params.low = low.unwrap_or(params.low);
                 params.high = high.unwrap_or(params.high);
@@ -979,7 +997,10 @@ impl Block {
             }
             if d.kind == DrillKind::Drone {
                 let degrees: Vec<String> = p.drone_degrees().iter().map(i32::to_string).collect();
-                s.push_str(&format!(", degrees {} over a drone (headphones)", degrees.join("-")));
+                s.push_str(&format!(
+                    ", degrees {} over a drone (headphones or the echo canceller)",
+                    degrees.join("-")
+                ));
             }
             if d.kind == DrillKind::Imitate {
                 s = format!("{name}: {takes}, feedback {}", p.feedback.as_str());
@@ -1006,6 +1027,9 @@ impl Block {
         if let Some(v) = self.params.vary {
             let names: Vec<&str> = v.ways().iter().map(|w| w.as_str()).collect();
             s.push_str(&format!(", shake-up: {}", names.join(" / ")));
+        }
+        if self.params.along {
+            s.push_str(", sung along with the reference");
         }
         if let Some(c) = self.params.condition.filter(|c| *c != def::Condition::None) {
             s.push_str(&format!(", {}", c.label().to_lowercase()));
@@ -1100,6 +1124,16 @@ mod tests {
         assert!(errs(r#"{"drill_id": "sustain", "params": {"vary": ["sad"]}}"#)[0].contains("2 to 6"));
         assert!(errs(r#"{"drill_id": "sustain", "params": {"vary": ["sad", "sad"]}}"#)[0].contains("twice"));
         assert!(errs(r#"{"drill_id": "s-z", "params": {"vary": ["sad", "oo"]}}"#)[0].contains("only for"));
+        let p =
+            one_block(r#"{"drill_id": "five-note-scale", "reps": 4, "params": {"along": true}}"#).unwrap();
+        assert!(p.blocks[0].params.along);
+        assert!(
+            p.blocks[0].describe().contains("sung along with the reference"),
+            "{}",
+            p.blocks[0].describe()
+        );
+        assert!(errs(r#"{"drill_id": "sustain", "params": {"along": true}}"#)[0].contains("only for scales"));
+        assert!(errs(r#"{"drill_id": "imitate", "params": {"along": "yes"}}"#)[0].contains("true or false"));
         let p = one_block(r#"{"drill_id": "sustain", "reps": 4, "params": {"condition": "straw"}}"#).unwrap();
         assert_eq!(p.blocks[0].params.condition, Some(def::Condition::Straw));
         assert!(p.blocks[0].describe().ends_with(", with a straw"), "{}", p.blocks[0].describe());
@@ -1115,7 +1149,11 @@ mod tests {
         assert!(errs(r#"{"drill_id": "siren", "params": {"imagine_s": 9}}"#)[0].contains("1 to 5"));
         let p = one_block(r#"{"drill_id": "drone", "params": {"degrees": [1, 2, 3, 2, 1]}}"#).unwrap();
         assert_eq!(p.blocks[0].params.drone_degrees(), [1, 2, 3, 2, 1]);
-        assert!(p.blocks[0].describe().contains("degrees 1-2-3-2-1 over a drone (headphones)"));
+        assert!(
+            p.blocks[0]
+                .describe()
+                .contains("degrees 1-2-3-2-1 over a drone (headphones or the echo canceller)")
+        );
         assert!(
             errs(r#"{"drill_id": "melody-echo", "params": {"degrees": [1]}}"#)[0]
                 .contains("only for the drone")

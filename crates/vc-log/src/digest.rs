@@ -238,6 +238,9 @@ pub struct DrillStats {
     pub silent: u32,
     /// Takes that are not scored as hit or miss, such as a finished or stopped ear check.
     pub checks: u32,
+    /// Sing-along takes left out of every result: the mic heard the speakers.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub left_out: u32,
     /// Hits of the takes that were sung (silent takes and checks left out), %.
     pub hit_pct: Option<f64>,
     pub feedback_levels: Vec<String>,
@@ -453,7 +456,8 @@ pub fn build(
         notes.push(n);
     }
 
-    let takes: Vec<&TakeSummary> = in_period.iter().flat_map(|s| &s.session.takes).collect();
+    let takes: Vec<&TakeSummary> =
+        in_period.iter().flat_map(|s| &s.session.takes).filter(|t| reliable(t)).collect();
     Digest {
         digest_version: DIGEST_VERSION,
         period: since.describe(),
@@ -523,9 +527,24 @@ fn per_drill(takes: &[TakeSummary]) -> Vec<DrillStats> {
 /// Sung echoes, judged on the steps between their notes rather than on where they started.
 const ECHO_DRILLS: [&str; 3] = ["interval-echo", "interval-sing", "melody-echo"];
 
-pub fn drill_stats(drill_id: &str, takes: &[&TakeSummary]) -> DrillStats {
-    let mut d =
-        DrillStats { drill_id: drill_id.to_string(), takes: takes.len() as u32, ..Default::default() };
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// A take whose results can be trusted: not a sing-along take where the mic heard the speakers.
+pub fn reliable(t: &TakeSummary) -> bool {
+    t.summary.echo_leak != Some(true)
+}
+
+pub fn drill_stats(drill_id: &str, all: &[&TakeSummary]) -> DrillStats {
+    let kept: Vec<&TakeSummary> = all.iter().copied().filter(|t| reliable(t)).collect();
+    let takes = kept.as_slice();
+    let mut d = DrillStats {
+        drill_id: drill_id.to_string(),
+        takes: all.len() as u32,
+        left_out: (all.len() - takes.len()) as u32,
+        ..Default::default()
+    };
     for t in takes {
         match t.summary.outcome.as_str() {
             "hit" => d.hit += 1,
@@ -538,7 +557,7 @@ pub fn drill_stats(drill_id: &str, takes: &[&TakeSummary]) -> DrillStats {
             d.feedback_levels.push(t.feedback_level.clone());
         }
     }
-    let sung = d.takes - d.silent - d.checks;
+    let sung = d.takes - d.left_out - d.silent - d.checks;
     d.hit_pct = (sung > 0).then(|| round(100.0 * f64::from(d.hit) / f64::from(sung), 0));
     d.tolerance_first = takes.first().map(|t| t.summary.tolerance_cents);
     d.tolerance_last = takes.last().map(|t| t.summary.tolerance_cents);
@@ -994,6 +1013,9 @@ fn drill_line(d: &DrillStats) -> String {
         let sep = if outcome.is_empty() { "" } else { ", " };
         let _ = write!(outcome, "{sep}{}", plural(d.checks, "check"));
     }
+    if d.left_out > 0 {
+        let _ = write!(outcome, ", {} left out (the mic heard the speakers)", d.left_out);
+    }
     parts.push(outcome);
     if let (Some(q), Some(r)) = (d.questions, d.right_pct) {
         parts.push(format!("{r:.0}% right over {}", plural(q, "question")));
@@ -1373,6 +1395,20 @@ mod tests {
         assert_eq!(d.abs_cents_median, Some(22.0));
         // Two hits came after other notes; the miss is not "found".
         assert_eq!(d.searched, 2);
+    }
+
+    #[test]
+    fn sing_along_takes_where_the_mic_heard_the_speakers_are_left_out() {
+        let mut leaked = pitch_take("hit", 0.0, 1, 0.0, 100.0);
+        leaked.summary.echo_leak = Some(true);
+        let mut clean = pitch_take("miss", -80.0, 1, 80.0, 0.0);
+        clean.summary.echo_leak = Some(false);
+        let plain = pitch_take("hit", 10.0, 1, 10.0, 100.0);
+        let d = drill_stats("pitch-match", &[&leaked, &clean, &plain]);
+        assert_eq!((d.takes, d.left_out, d.hit, d.miss, d.hit_pct), (3, 1, 1, 1, Some(50.0)));
+        assert_eq!(d.abs_cents_median, Some(45.0));
+        assert!(drill_line(&d).contains("1 left out (the mic heard the speakers)"), "{}", drill_line(&d));
+        assert!(!reliable(&leaked) && reliable(&clean) && reliable(&plain));
     }
 
     #[test]
