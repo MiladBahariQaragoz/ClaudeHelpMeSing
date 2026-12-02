@@ -210,6 +210,11 @@ impl Take {
         tones.into_iter().map(|x| Tone { start_s: x.start_s + at, ..x }).collect()
     }
 
+    /// The note the reference plays at time `t` (the capture clock), its first playing only.
+    pub fn reference_at(&self, t: f64) -> Option<f32> {
+        self.playing_at(t - self.started - self.output_delay_s)
+    }
+
     /// The note the reference plays `rel_s` seconds after it started leaving the speaker.
     fn playing_at(&self, rel_s: f64) -> Option<f32> {
         if let Task::Imitate { reference } = &self.task {

@@ -1082,6 +1082,12 @@ impl Block {
         if self.due_items {
             s.push_str(", due items first");
         }
+        if let Some(x) = &self.experiment {
+            match &x.condition {
+                Some(c) => s.push_str(&format!(", experiment {} ({c} today)", x.id)),
+                None => s.push_str(&format!(", experiment {}", x.id)),
+            }
+        }
         if let Some(p) = &self.probe {
             s.push_str(&format!("; probe {} ({})", p.problem, p.arm.as_str()));
         }
@@ -1179,6 +1185,13 @@ mod tests {
         );
         assert!(errs(r#"{"drill_id": "sustain", "params": {"along": true}}"#)[0].contains("only for scales"));
         assert!(errs(r#"{"drill_id": "imitate", "params": {"along": "yes"}}"#)[0].contains("true or false"));
+        let p = one_block(r#"{"drill_id": "phrase", "experiment": "belly-dynamics"}"#).unwrap();
+        assert!(
+            p.blocks[0].describe().ends_with(", experiment belly-dynamics"),
+            "{}",
+            p.blocks[0].describe()
+        );
+        assert!(errs(r#"{"drill_id": "phrase", "experiment": "Belly!"}"#)[0].contains("experiment id"));
         let p = one_block(r#"{"drill_id": "sustain", "reps": 4, "params": {"condition": "straw"}}"#).unwrap();
         assert_eq!(p.blocks[0].params.condition, Some(def::Condition::Straw));
         assert!(p.blocks[0].describe().ends_with(", with a straw"), "{}", p.blocks[0].describe());

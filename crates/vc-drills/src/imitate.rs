@@ -16,6 +16,8 @@ pub const MAX_S: f32 = 15.0;
 const LOUDNESS_DB: f32 = 4.0;
 /// A section's pace difference worth naming (0.25: a quarter faster or slower).
 const TEMPO: f32 = 0.25;
+/// Singing on after the reference ended, worth naming, seconds.
+const TAIL_S: f64 = 0.5;
 
 /// What the singer imitates: the reference's frames (time from the start of the part played).
 #[derive(Clone, Debug, PartialEq)]
@@ -145,6 +147,12 @@ pub fn differences(a: &Alignment, tol: f32) -> Vec<String> {
             ));
         }
     }
+    if a.tail_s >= TAIL_S {
+        found.push((
+            (a.tail_s / TAIL_S) as f32 * 0.6,
+            format!("The take went on {:.1} s after the reference ended.", a.tail_s),
+        ));
+    }
     found.sort_by(|a, b| b.0.total_cmp(&a.0));
     found.into_iter().take(3).map(|(_, s)| s).collect()
 }
@@ -188,6 +196,24 @@ mod tests {
         assert!(s.passed(25.0) && s.differences.is_empty(), "{s:?}");
         assert!(s.similarity > 99.0);
         assert_eq!(s.ref_line.len(), s.take_line.len());
+    }
+
+    #[test]
+    fn a_last_note_held_far_too_long_is_named_and_the_notes_still_line_up() {
+        // The reference sung exactly, then its last note held 3.5 s more (2.4 times as long).
+        let r = reference();
+        let points: Vec<PitchPoint> = (0..610)
+            .map(|i| PitchPoint {
+                t: 10.0 + i as f64 * 0.01,
+                midi: (i < 600).then(|| NOTES[(i / 50).min(4)]),
+            })
+            .collect();
+        let levels: Vec<LevelPoint> =
+            (0..610).map(|i| LevelPoint { t: 10.0 + i as f64 * 0.01, dbfs: -20.0 }).collect();
+        let s = score_imitation(&r, &points, &levels, 25.0).unwrap();
+        assert!(s.sections.iter().filter_map(|x| x.pitch_cents).all(|c| c.abs() < 5.0), "{:?}", s.sections);
+        assert!(s.differences.iter().any(|d| d.starts_with("The take went on")), "{:?}", s.differences);
+        assert!(!s.differences.iter().any(|d| d.contains("cents")), "{:?}", s.differences);
     }
 
     #[test]
