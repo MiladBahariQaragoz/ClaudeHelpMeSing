@@ -74,7 +74,37 @@ check.
 | P5-11 | **Digest and problems**: the digest gets an ear section (discrimination threshold, interval error by interval size and direction, melody notes kept by length, quiz accuracy per family with its current answer set, drone tuning per degree, items due). New problem rules: `pitch-hearing` (discrimination above 25 cents or quiz accuracy low), `pitch-mapping` (hears well but sung intervals or notes are off: research 14.1), `melody-memory` (notes kept falls with melody length while the kept notes are in tune), `interval-size` (large intervals consistently compressed or stretched); each with evidence and a probe | Fixture sessions produce the expected ear problems with their evidence, and the existing problems are unchanged *Done:* Done: digest `ear` section (`vc_log::ear::digest`, `digest::with_ear`); problem rules `pitch-hearing`, `pitch-mapping` (probe `live-line`), `melody-memory`, `interval-size`, also accepted as plan probe problems. Fixture tests cover each; the existing problem fixtures are unchanged. Melody length is judged from melody-echo only (drone and interval takes are too short to say anything about memory). |
 | P5-12 | **Ear battery and quiet day**: `vcoach battery --ear` installs a fixed ear plan (ear check, 8 interval echoes over a fixed set, 4 melody echoes of lengths 3–6, 12 interval-name trials, 3 drone patterns when headphones are the output) of about 10 minutes; `vcoach plan quiet` writes a listening-only plan for days the voice needs rest | Both plans validate; the ear battery is the same on every run apart from the drone part; the quiet plan has no sung blocks *Done:* Done: `vcoach battery --ear [--headphones] [--print]` and `vcoach plan quiet [--print]` (`battery::ear_plan_json`, `battery::quiet_plan_json`). The drone part is included by the `--headphones` flag, because the plan is written before the session and the CLI cannot see the output device then; the app still refuses the drone on speakers. The estimate is about 8 minutes (9 with the drone), a little under the 10 planned. *Changed 2026-12-02 (headless P5-14 rehearsal):* one battery could not trigger `interval-size` (needs 4 sung intervals of a fifth or wider; the set had only P5, drawn at random) or `melody-memory` (needs 3 short and 3 long tunes; it had 2 and 2). The sung echoes are now 10 over M2 m3 M3 P5 M6 both ways (each pair once, from the shuffled bag) and the melodies 1, 2, 2 and 1 tunes of 3, 4, 5 and 6 notes; about 9 minutes (10 with the drone). The quiz keeps M2 m3 M3 P5. |
 | P5-13 | **Skill v2**: `references/ear.md` (the ear drills, what each measures, the hearing vs mapping vs memory split, how to use due items, quiet days), new drills, params, cues and measures in `drills.md`, `cues.md` and `metrics.md`, `SKILL.md` guidance for planning ear work; sync tests keep drill ids, params, families and problem ids matched with the code | Sync tests pass; the example ear plan validates *Done:* Done: `references/ear.md` (hearing vs mapping vs memory, quizzes, due items, quiet days, the ear battery, reading the numbers), `references/example-ear-plan.json`, ear sections in `metrics.md` and `cues.md`, SKILL.md steps for ear work; sync tests check listening drills, quiz families, every plan and block key, ear problem ids and measures, and the example ear plan. No catalog cues for ear drills yet: plans give their own text. |
-| P5-14 | **End-to-end check**: I run the ear battery; the digest's ear section and `vcoach problems` make sense to me; a fresh agent with the skill plans ear work; the app runs it | All six success steps (section 1) pass on my laptop |
+| P5-14 | **End-to-end check**: I run the ear battery; the digest's ear section and `vcoach problems` make sense to me; a fresh agent with the skill plans ear work; the app runs it | All six success steps (section 1) pass on my laptop *Rehearsed headlessly 2026-12-02 (section 3.4):* the app ran the whole ear battery with a simulated singer and listener and logged it; `digest`, `ear` and `problems` read it back; a fresh agent with only the skill planned ear work, validated and installed it; that plan ran end to end in the app. The rehearsal found five things, fixed in PRs #70–#73. What is left is the run with my voice and ears (checklist in section 3.4) |
+
+### 3.4 P5-14 checklist (with sound)
+
+Everything except my own voice and ears was rehearsed headlessly on 2026-12-02
+(`crates/vc-app/src/rehearsal.rs`). What the rehearsal found and fixed:
+
+- interval echoes drew intervals at random, so a short block could skip the wide ones (#70: each
+  interval and direction once before any repeats);
+- one ear battery could never show `interval-size` or `melody-memory` (#71: M6 added to the sung
+  echoes, 10 takes; 4- and 5-note tunes sung twice; about 9 minutes, 10 with the drone);
+- the digest called where an echo started its "typical error"; quizzes showed no score (#73);
+- `melody-memory` had no probe (#73: `imagine-first`, compared on notes lost);
+- the skill had no path for low-confidence problems or for first-day due items (#73).
+
+To finish P5-14:
+
+1. Merge #70, #71, #72, #73 and this PR in that order, then `git pull`, `cargo build --release`
+   and `cargo install --path crates/vc-cli`.
+2. Install the battery: `vcoach battery --ear --headphones` with headphones or AirPods as the
+   output (the drone part), or `vcoach battery --ear` on the laptop speakers.
+3. Start the app on that output: `target/release/vocal-coach --out AirPods` (or `--out Built-in`)
+   and run Today's plan to the end, about 10 minutes. The mic stays the laptop mic.
+4. Read `vcoach digest`, `vcoach problems` and `vcoach ear`: do the ear section and the problems
+   match how it felt? (Success steps 1–4 and 6.)
+5. In a new agent session with the skill, ask: "Use the vocal-coach skill. I just ran the ear
+   battery. Read the digest, the problems and my ear items as the skill says, tell me how it went,
+   then write tomorrow's ear plan, validate it and install it."
+6. Open the app: Today's plan shows that plan; run it (success step 5 if it has `imagine_s`).
+
+When all of that holds, P5-14 is done and so is phase 5.
 
 ## 4. Design notes
 
