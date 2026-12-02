@@ -15,7 +15,8 @@ mod today;
 
 fn main() -> eframe::Result {
     // `--mic <text>` picks a microphone by name; otherwise the built-in mic is used.
-    // `--out <text>` picks the speakers or headphones; otherwise the system default output.
+    // `--out <text>` picks the speakers or headphones and remembers them for the next runs;
+    // `--out default` goes back to the system default output (the default without a remembered one).
     // `--set-level` starts with a mic level check even if a level is saved for this mic.
     // `--drill <id>` (`pitch-match`, `five-note-scale`, `siren`) starts that drill as soon as the mic
     // is ready.
