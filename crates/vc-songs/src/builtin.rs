@@ -5,12 +5,18 @@ use crate::Song;
 
 /// (id, file text) of every shipped song, easiest first within a pack (song paths teach them in
 /// this order). A test checks that this list matches the files.
-const SONGS: [(&str, &str); 6] = [
+const SONGS: [(&str, &str); 9] = [
     ("german/alle-meine-entchen", include_str!("../../../data/songs/german/alle-meine-entchen.abc")),
     ("german/haenschen-klein", include_str!("../../../data/songs/german/haenschen-klein.abc")),
     ("german/bruder-jakob", include_str!("../../../data/songs/german/bruder-jakob.abc")),
     ("german/stille-nacht", include_str!("../../../data/songs/german/stille-nacht.abc")),
+    ("azerbaijani/sari-bulbul", include_str!("../../../data/songs/azerbaijani/sari-bulbul.abc")),
+    (
+        "azerbaijani/elinde-sazin-qurbani",
+        include_str!("../../../data/songs/azerbaijani/elinde-sazin-qurbani.abc"),
+    ),
     ("azerbaijani/ay-leyli", include_str!("../../../data/songs/azerbaijani/ay-leyli.abc")),
+    ("azerbaijani/sari-gelin", include_str!("../../../data/songs/azerbaijani/sari-gelin.abc")),
     ("azerbaijani/gel-gel-hardasan", include_str!("../../../data/songs/azerbaijani/gel-gel-hardasan.abc")),
 ];
 

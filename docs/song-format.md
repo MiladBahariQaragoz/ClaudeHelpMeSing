@@ -77,7 +77,7 @@ out, so every line is sung once, in order), multi-bar rests (`Z`), microtonal ac
 | Pack | Song | Source |
 |---|---|---|
 | `german` | Alle meine Entchen, Hänschen klein, Bruder Jakob, Stille Nacht (verse 1) | Written from memory of the well-known tunes |
-| `azerbaijani` | Ay Leyli (Bağında üzüm qaldı), Gəl-gəl, hardasan | Transcribed from Behruz Dibazer, *Bir şirin dilə bəndəm* (see `docs/sources/azerbaijani-song-books.md`) |
+| `azerbaijani` | Sarı bülbül, Əlində sazın qurbanı, Ay Leyli (Bağında üzüm qaldı), Sarı gəlin, Gəl-gəl, hardasan | Transcribed from Behruz Dibazer, *Bir şirin dilə bəndəm* (see `docs/sources/azerbaijani-song-books.md`) |
 
 Every shipped song says in `Z:` how it was made, and all of them should be checked by ear before
 they are trusted: a wrong note in a file teaches a wrong note.

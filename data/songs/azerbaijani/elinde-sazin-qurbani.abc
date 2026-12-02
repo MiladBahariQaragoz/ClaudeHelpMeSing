@@ -1,0 +1,29 @@
+X:1
+T:Əlində sazın qurbanı
+C:Traditional
+O:Azerbaijan
+B:Behruz Dibazer, Bir şirin dilə bəndəm: Azərbaycanın mahnı və təsnifləri (Tabriz, 1385/2006), p. 17
+Z:Transcribed from a scan of the book for Vocal Coach: the sung section of the first stanza and the refrain, from the "oxumaq" mark on (the instrumental opening is left out). The words are transliterated from Arabic script into the Azerbaijani Latin alphabet and set to the notes by the transcriber, since the book prints them apart from the music. Check by ear.
+N:Mode: Rast. Allegretto. The book has three stanzas, each followed by the refrain (nəqarat).
+%%vc-language az
+%%vc-license public-domain
+M:3/4
+L:1/8
+Q:1/4=104
+K:F
+P:Verse
+z4 F2 | G2 A2 A2 | A3 G AG | GA F4- | F2 z2
+w:Ə-lin-də sa-zın _ _ _ qur-ba-nı
+F2 | G2 A2 A2 | A3 G AG | GA F4- | F2 z2
+w:Ey-lə-mə na-zın _ _ _ qur-ba-nı
+F2 | G2 A2 A2 | A3 G AG | G_A F2 z2 |
+w:O-la-ram gö-zün _ _ _ qur-ba-nı
+P:Refrain
+F2 G2 AG | GA F2 z2 |
+w:Öl-dür-mə _ mə-ni yar
+F2 G2 AG | GA F2 z2 |
+w:Yan-dır-ma _ mə-ni yar
+F2 G2 A2 | GA G4- | G2 AG AG | _AG =AG F2 |
+w:Dur gəl na-zi-lə _ ay na-zi-lə a _ ba-lam _
+F2 G2 A2 | GA G4 | F2 GF GE | F4 z2 |
+w:Söh-bət sa-zi-lə _ ay sa-zi-lə _ _

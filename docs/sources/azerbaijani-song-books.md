@@ -28,6 +28,9 @@ without a text layer: nothing can be copied out, and every note and word is read
 - The words come after the music, in Azerbaijani written in Arabic script, stanza by stanza. They
   are **not** printed under the notes, so the transcriber sets the syllables to the notes.
 
+Page numbers here are the ones printed on the pages; in the PDF of the Dibazer book a song sits
+one page later (p. 83 is PDF page 84). The contents (pp. 6–9) list the songs by mode.
+
 ## Transcribing a song
 
 1. Render the page at the scan's own resolution (300 dpi for these books):
@@ -42,7 +45,9 @@ without a text layer: nothing can be copied out, and every note and word is read
    syllable over the extra notes (`_`), usually on the last word of the line.
 5. Record the book and page in `B:`, and in `Z:` say what was left out and that the words were set
    by the transcriber.
-6. Run `vcoach song check`, then play each phrase in the app and compare it with a recording.
+6. Leave out what the voice does not sing: bars of sixteenth-note runs between sung lines are
+   usually the instrument answering, and ornaments (mordents, trills) are not pitch targets.
+7. Run `vcoach song check`, then play each phrase in the app and compare it with a recording.
 
 ## Transcribed so far
 
@@ -50,3 +55,6 @@ without a text layer: nothing can be copied out, and every note and word is read
 |---|---|---|
 | Ay Leyli (Bağında üzüm qaldı) | Dibazer, p. 31 | `data/songs/azerbaijani/ay-leyli.abc` |
 | Gəl-gəl, hardasan | Dibazer, p. 30 | `data/songs/azerbaijani/gel-gel-hardasan.abc` |
+| Əlində sazın qurbanı | Dibazer, p. 17 | `data/songs/azerbaijani/elinde-sazin-qurbani.abc` |
+| Sarı bülbül | Dibazer, p. 66 | `data/songs/azerbaijani/sari-bulbul.abc` |
+| Sarı gəlin | Dibazer, p. 83 | `data/songs/azerbaijani/sari-gelin.abc` |
