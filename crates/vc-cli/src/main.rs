@@ -44,6 +44,11 @@ commands:
                   an interval quiz, and with --headphones the drone (about 8 minutes)
   plan quiet [--print]
                   a listening-only plan for a voice rest day: the ear check and the quizzes
+  reference list  the references to imitate: kept takes, imported recordings, old model takes
+  reference add <file.wav> --name <text>
+                  import a recording of one voice alone (up to 30 s) as a reference
+  reference remove <id>
+                  delete a reference
   styles          the singing styles and what each allows (set one with style = <id> in
                   ~/.config/vocal-coach/settings.toml; default pop)
   models fetch    download the face models (pinned files, SHA-256 checked)
@@ -67,6 +72,11 @@ fn main() -> ExitCode {
         ["battery", rest @ ..] => battery_cmd(rest),
         ["plan", "quiet"] => plan_cmd::generated(plan_cmd::Generated::Quiet, false),
         ["plan", "quiet", "--print"] => plan_cmd::generated(plan_cmd::Generated::Quiet, true),
+        ["reference", "list"] => reference_list(),
+        ["reference", "add", file, "--name", name] | ["reference", "add", "--name", name, file] => {
+            reference_add(file, name)
+        }
+        ["reference", "remove", id] => reference_remove(id),
         ["styles"] => styles_cmd(),
         ["models", action @ ("fetch" | "status")] => models_cmd(action),
         ["version" | "--version"] => {
@@ -228,6 +238,53 @@ fn digest_cmd(args: &[&str]) -> ExitCode {
         out!("{}", digest::render(&d).trim_end());
     }
     ExitCode::SUCCESS
+}
+
+fn reference_list() -> ExitCode {
+    let Some(root) = data_dir() else { return ExitCode::FAILURE };
+    let all = vc_log::reference::list(&root);
+    if all.is_empty() {
+        out!(
+            "No references yet: keep a take with \"Keep as reference\" in the app, or import one with vcoach reference add."
+        );
+    }
+    for r in all {
+        out!("{}", r.describe());
+    }
+    ExitCode::SUCCESS
+}
+
+fn reference_add(file: &str, name: &str) -> ExitCode {
+    let Some(root) = data_dir() else { return ExitCode::FAILURE };
+    let (now, stamp) = vc_log::reference::now_stamps();
+    match vc_log::reference::import_wav(&root, std::path::Path::new(file), name, &now, &stamp) {
+        Ok(r) => {
+            out!("Imported: {}", r.describe());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("vcoach: {file}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn reference_remove(id: &str) -> ExitCode {
+    let Some(root) = data_dir() else { return ExitCode::FAILURE };
+    let Some(r) = vc_log::reference::list(&root).into_iter().find(|r| r.id == id) else {
+        eprintln!("vcoach: no reference {id:?} (see vcoach reference list)");
+        return ExitCode::FAILURE;
+    };
+    match vc_log::reference::delete(&root, &r) {
+        Ok(()) => {
+            out!("Removed: {}", r.describe());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("vcoach: could not remove {id}: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn analyze_cmd(args: &[&str]) -> ExitCode {

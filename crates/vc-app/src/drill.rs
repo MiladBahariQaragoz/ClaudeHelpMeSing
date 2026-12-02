@@ -17,7 +17,7 @@ use vc_drills::{
     Outcome, Params, Shape, Stage, TakeEvent, TakeResult, Task, Tone, cue, focus_of,
 };
 use vc_dsp::notes::PitchPoint;
-use vc_log::self_model::{self, SelfModel};
+use vc_log::reference::{self, Reference};
 use vc_log::{Cue, Ratings};
 use vc_synth::{Speaker, reference_tone, siren_tone};
 
@@ -87,8 +87,8 @@ pub enum DrillOutput {
     Take(Box<FinishedTake>),
     /// New ratings for the most recent take (sent on every change).
     Rated(Ratings),
-    /// Save the most recent take's held note as a self-model.
-    SaveModel(ModelRequest),
+    /// Keep part of the most recent take as a reference.
+    KeepReference(ReferenceRequest),
     /// Today's plan started (its id goes into the session log).
     PlanStarted(String),
     /// A plan's ear check finished.
@@ -97,14 +97,18 @@ pub enum DrillOutput {
     Quiz(Box<crate::quiz::Finished>),
 }
 
-/// What to save as a self-model: the held note's stable part, on the session clock.
+/// What to keep as a reference, on the session clock: the held note's stable part for a
+/// pitch-matching hit (a model take), otherwise the whole sung part of the take.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ModelRequest {
+pub struct ReferenceRequest {
     pub drill_id: String,
+    /// Shown in lists: the drill's name and the date.
+    pub name: String,
     pub from_s: f64,
     pub to_s: f64,
-    pub sung_midi: f32,
-    pub target_midi: f32,
+    /// Pitch matching: the held note, the target and how far off it was.
+    pub sung_midi: Option<f32>,
+    pub target_midi: Option<f32>,
     pub cents_error: Option<f32>,
 }
 
@@ -215,8 +219,8 @@ pub struct DrillView {
     low: Note,
     high: Note,
     feedback: Feedback,
-    /// The singer's pitch-matching model takes, newest first.
-    models: Vec<SelfModel>,
+    /// The singer's pitch-matching references (model takes), newest first.
+    models: Vec<Reference>,
     /// Pitch matching uses the model takes as targets instead of tones.
     use_models: bool,
     /// Outcome of the last "save as model" (text, success), shown on the result card.
@@ -490,7 +494,9 @@ impl DrillView {
         let mut drill = Drill::new(self.def.clone(), params, engine.output_delay_s(), seed)
             .with_text(self.phrase_text.clone());
         if use_models && self.def.kind == DrillKind::PitchMatch && !self.models.is_empty() {
-            drill = drill.with_models(self.models.iter().map(|m| m.pitch.midi as f32).collect());
+            drill = drill.with_models(
+                self.models.iter().filter_map(|m| m.pitch.as_ref()).map(|p| p.midi as f32).collect(),
+            );
         }
         self.model_status = None;
         self.saved_take = None;
@@ -546,7 +552,7 @@ impl DrillView {
                             id: Some(m.id.clone()),
                             text: format!(
                                 "Match your model take ({}, {}).",
-                                m.pitch.note,
+                                m.pitch.as_ref().map_or("", |p| p.note.as_str()),
                                 short_date(&m.created_at)
                             ),
                         });
@@ -656,7 +662,7 @@ impl DrillView {
         let (Some(m), Some(root)) = (self.models.get(i), vc_log::paths::data_dir()) else {
             return Arc::from(Vec::new());
         };
-        match self_model::load_audio(&root, m) {
+        match reference::load_audio(&root, m) {
             Ok((samples, from_sr)) => prepare_model(&samples, from_sr, sr, dur_s).into(),
             Err(e) => {
                 eprintln!("vocal-coach: could not read model take {}: {e}", m.id);
@@ -665,12 +671,17 @@ impl DrillView {
         }
     }
 
-    /// The app reports how saving a model went.
-    pub fn model_saved(&mut self, result: std::io::Result<()>) {
+    /// The app reports how keeping a reference went.
+    pub fn reference_saved(&mut self, result: std::io::Result<Reference>) {
         self.model_status = Some(match result {
-            Ok(()) => {
+            Ok(r) => {
                 self.models = load_models();
-                ("Saved as your model take. Use it under Target in the setup.".into(), true)
+                let how = if r.drill_id == "pitch-match" {
+                    "Use it under Target in the setup, or imitate it."
+                } else {
+                    "Imitate it from a plan, or list it with vcoach reference list."
+                };
+                (format!("Kept as a reference: {}. {how}", r.name), true)
             }
             Err(e) => (format!("Could not save it: {e}."), false),
         });
@@ -852,7 +863,7 @@ impl DrillView {
                 });
             });
             let explain = if self.models.is_empty() {
-                "No model takes yet: after a good take, choose \"Save as my model take\"."
+                "No model takes yet: after a good take, choose \"Keep as reference\"."
             } else if self.use_models {
                 "Each take plays one of your own good takes; match it."
             } else {
@@ -942,10 +953,10 @@ impl DrillView {
                 if self.rate_takes && res.outcome != Outcome::Silent && ratings_ui(ui, &mut r.ratings, tip) {
                     self.output.push(DrillOutput::Rated(r.ratings));
                 }
-                // A good held note can become a model take (pitch matching; only when the result
-                // was shown, or the button would give it away).
-                if let (Some(note), Outcome::Hit, DrillKind::PitchMatch, true) =
-                    (res.note, res.outcome, self.def.kind, fb.shows_each_result())
+                // Any sung take can be kept as a reference to imitate later; a good held note of
+                // pitch matching becomes a model take. Only when the result was shown, or the button
+                // would give it away.
+                if let Some(req) = fb.shows_each_result().then(|| reference_request(&self.def, res)).flatten()
                 {
                     ui.add_space(12.0);
                     if self.saved_take == Some(r.index) {
@@ -954,21 +965,15 @@ impl DrillView {
                             ui.label(egui::RichText::new(text).font(theme::font(13.0)).color(color));
                         }
                     } else if ui
-                        .add(theme::secondary_button("Save as my model take"))
-                        .on_hover_text("Keep this note to match against in later takes.")
+                        .add(theme::secondary_button("Keep as reference"))
+                        .on_hover_text(
+                            "Keep this take to imitate later (a good held note becomes a model take).",
+                        )
                         .clicked()
                     {
-                        let listen = f64::from(self.def.timing.listen_s);
                         self.saved_take = Some(r.index);
                         self.model_status = Some(("Saving…".into(), true));
-                        self.output.push(DrillOutput::SaveModel(ModelRequest {
-                            drill_id: self.def.id.clone(),
-                            from_s: note.start_s,
-                            to_s: note.end_s.min(note.start_s + listen),
-                            sung_midi: note.midi,
-                            target_midi: res.target_midi,
-                            cents_error: res.cents_error,
-                        }));
+                        self.output.push(DrillOutput::KeepReference(req));
                     }
                 }
                 if !r.drill.is_finished()
@@ -1361,9 +1366,52 @@ fn remember_cue_type(kind: CueType) {
     }
 }
 
-fn load_models() -> Vec<SelfModel> {
+/// What keeping take `res` as a reference would save, if it can be kept: not silent, not a
+/// hiss (no pitch to imitate), and at most [`reference::MAX_S`] long.
+fn reference_request(def: &DrillDef, res: &TakeResult) -> Option<ReferenceRequest> {
+    if res.outcome == Outcome::Silent || def.kind == DrillKind::Hiss {
+        return None;
+    }
+    let name = format!("{}, {}", def.name, jiff::ZonedDateTime::now().strftime("%b %-d"));
+    let pitch_match = def.kind == DrillKind::PitchMatch;
+    if let (true, Some(note), Outcome::Hit) = (pitch_match, res.note, res.outcome) {
+        let listen = f64::from(def.timing.listen_s);
+        return Some(ReferenceRequest {
+            drill_id: def.id.clone(),
+            name,
+            from_s: note.start_s,
+            to_s: note.end_s.min(note.start_s + listen),
+            sung_midi: Some(note.midi),
+            target_midi: Some(res.target_midi),
+            cents_error: res.cents_error,
+        });
+    }
+    // The whole sung part: from the first voice to the last, with a little room each side.
+    let seg = &res.segmentation;
+    let from = seg.notes.iter().map(|n| n.voiced_start_s).chain(seg.glides.iter().map(|g| g.start_s));
+    let to = seg.notes.iter().map(|n| n.end_s).chain(seg.glides.iter().map(|g| g.end_s));
+    let (from, to) = (from.reduce(f64::min)? - 0.1, to.reduce(f64::max)? + 0.2);
+    Some(ReferenceRequest {
+        drill_id: def.id.clone(),
+        name,
+        from_s: from.max(0.0),
+        to_s: to.min(from + reference::MAX_S),
+        sung_midi: None,
+        target_midi: None,
+        cents_error: None,
+    })
+}
+
+/// Pitch-matching references (kept held notes and old model takes): the targets of "my model
+/// takes".
+fn load_models() -> Vec<Reference> {
     vc_log::paths::data_dir()
-        .map(|root| self_model::list(&root).into_iter().filter(|m| m.drill_id == "pitch-match").collect())
+        .map(|root| {
+            reference::list(&root)
+                .into_iter()
+                .filter(|m| m.drill_id == "pitch-match" && m.pitch.is_some())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -1779,6 +1827,48 @@ pub(crate) mod tests {
             segmentation: Segmentation::default(),
             detail,
         }
+    }
+
+    #[test]
+    fn any_sung_take_can_be_kept_as_a_reference() {
+        use vc_dsp::notes::{Glide, GlideKind, SungNote};
+        let note = |start: f64, end: f64, midi: f32| SungNote {
+            voiced_start_s: start - 0.05,
+            start_s: start,
+            end_s: end,
+            midi,
+            steadiness_cents: 5.0,
+            drift_cents: 0.0,
+            onset_cents: None,
+        };
+        // A scale: the whole sung part, from the first voice to the last, with room each side.
+        let mut scale =
+            result(Task::Scale { notes: vec![48.0, 50.0] }, Outcome::Miss, Some(30.0), Detail::Single);
+        scale.segmentation.notes = vec![note(10.0, 10.4, 48.0), note(10.5, 11.0, 50.3)];
+        scale.segmentation.glides = vec![Glide {
+            kind: GlideKind::Release,
+            start_s: 11.0,
+            end_s: 11.2,
+            from_midi: 50.3,
+            to_midi: 49.0,
+        }];
+        let def = vc_drills::def::find("five-note-scale").unwrap();
+        let r = reference_request(&def, &scale).unwrap();
+        assert!((r.from_s - 9.85).abs() < 1e-9 && (r.to_s - 11.4).abs() < 1e-9, "{r:?}");
+        assert_eq!((r.sung_midi, r.drill_id.as_str()), (None, "five-note-scale"));
+        assert!(r.name.starts_with("Five-note scale, "), "{}", r.name);
+        // A pitch-matching hit: its held note, as a model take.
+        let mut hit = result(Task::Single { target: 45.0 }, Outcome::Hit, Some(8.0), Detail::Single);
+        hit.note = Some(note(20.0, 23.0, 45.08));
+        let def = vc_drills::def::find("pitch-match").unwrap();
+        let r = reference_request(&def, &hit).unwrap();
+        assert_eq!((r.from_s, r.sung_midi, r.target_midi), (20.0, Some(45.08), Some(45.0)));
+        assert!((r.to_s - 20.0 - f64::from(def.timing.listen_s)).abs() < 1e-9);
+        // Nothing sung, or a hiss: nothing to keep.
+        let silent = result(Task::Single { target: 45.0 }, Outcome::Silent, None, Detail::Single);
+        assert_eq!(reference_request(&def, &silent), None);
+        let hiss = result(Task::Hiss { sound: "s".into() }, Outcome::Hit, None, Detail::Single);
+        assert_eq!(reference_request(&vc_drills::def::find("s-z").unwrap(), &hiss), None);
     }
 
     /// Texts of one headless frame of the result card.
