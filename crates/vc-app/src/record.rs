@@ -168,6 +168,7 @@ fn melody_into(
     sm.notes_kept = Some(m.kept() as u32);
     sm.interval_error_cents = m.interval_error_cents().map(|c| round(f64::from(c), 1));
     sm.contour_ok = Some(m.contour_ok());
+    sm.start_cents = m.start_cents().map(|c| round(f64::from(c), 1));
     detail.pattern_notes = pattern_records(&m.scale);
     let (heard, note_s) = match task {
         vc_drills::Task::Melody { heard, note_s, .. } => (*heard, f64::from(*note_s)),
@@ -179,6 +180,7 @@ fn melody_into(
         heard,
         note_s: round(note_s, 3),
         offset_cents: m.offset_cents.map(|c| round(f64::from(c), 1)),
+        start_cents: m.start_cents().map(|c| round(f64::from(c), 1)),
         interval_error_cents: m.interval_error_cents().map(|c| round(f64::from(c), 1)),
         notes_kept: m.kept() as u32,
         notes_expected: m.expected() as u32,
@@ -200,7 +202,8 @@ fn melody_into(
 }
 
 /// Spaced-repetition items of an interval or melody take: the interval in its direction (right when
-/// both notes were sung and the step was within tolerance), or the melody length (right on a hit).
+/// both notes were sung, the first within tolerance of the note heard and the step within
+/// tolerance), or the melody length (right on a hit).
 fn melody_items(
     m: &vc_drills::MelodyScore,
     task: &vc_drills::Task,
@@ -213,7 +216,7 @@ fn melody_items(
         let Some(interval) = vc_drills::theory::Interval::from_semitones(step.abs().round() as i32) else {
             return Vec::new();
         };
-        let right = m.kept() == 2 && m.steps.first().is_some_and(|s| s.hit);
+        let right = m.kept() == 2 && m.started_on_note() && m.steps.first().is_some_and(|s| s.hit);
         return vec![vc_log::ItemResult { item: interval.item(step > 0.0), right }];
     }
     vec![vc_log::ItemResult { item: format!("length {}", notes.len()), right: hit }]
@@ -691,11 +694,11 @@ mod tests {
 
     #[test]
     fn ear_takes_list_their_items_for_spaced_repetition() {
-        let interval = |drill: &str, second: f32| {
+        let interval = |drill: &str, first: f32, second: f32| {
             let task = vc_drills::Task::Melody { notes: vec![57.0, 64.0], note_s: 0.8, heard: 2 };
             let t = drive_task(drill, task, move |t| {
                 if t < 0.9 {
-                    Some(57.0)
+                    Some(first)
                 } else if (1.0..1.9).contains(&t) {
                     Some(second)
                 } else {
@@ -705,8 +708,10 @@ mod tests {
             take_record(1, "a1b2c3", &t, &[], None).summary.items
         };
         let item = |item: &str, right: bool| vc_log::ItemResult { item: item.into(), right };
-        assert_eq!(interval("interval-echo", 64.0), [item("P5 up", true)]);
-        assert_eq!(interval("interval-sing", 63.0), [item("P5 up", false)], "a semitone short");
+        assert_eq!(interval("interval-echo", 57.0, 64.0), [item("P5 up", true)]);
+        assert_eq!(interval("interval-sing", 57.0, 63.0), [item("P5 up", false)], "a semitone short");
+        // The right size, but started 80 cents below the note heard: the item was not right.
+        assert_eq!(interval("interval-echo", 56.2, 63.2), [item("P5 up", false)], "started off the note");
         let task = vc_drills::Task::Melody { notes: vec![57.0, 59.0, 61.0], note_s: 0.55, heard: 3 };
         let notes = [57.0, 59.0, 61.0];
         let t = drive_task("melody-echo", task, move |t| notes.get((t / 0.6) as usize).copied());

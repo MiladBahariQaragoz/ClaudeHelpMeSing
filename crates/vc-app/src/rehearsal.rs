@@ -4,9 +4,9 @@
 //! those files. No audio device is opened and nothing is played.
 //!
 //! The simulated singer is built on the user's real profile from the phase 2 battery: single notes
-//! fine, every take started about 60 cents flat, fifths sung 45 cents small, and melodies of five
-//! or more notes losing their last notes. The listener hears down to 20 cents and names 9 of 12
-//! intervals.
+//! fine, every take started about 60 cents flat (too far from the note heard, so echoes miss),
+//! fifths sung 45 cents small, and melodies of five or more notes losing their last notes. The
+//! listener hears down to 20 cents and names 9 of 12 intervals.
 //!
 //! Set `VC_REHEARSAL_DIR=<x>/vocal-coach` to keep the session files, then read them with
 //! `XDG_DATA_HOME=<x> vcoach digest` (or hand them to a fresh coaching agent); by default they go
@@ -198,9 +198,10 @@ fn the_ear_battery_runs_in_the_app_and_its_logs_read_back() {
     assert!(found.contains(&"interval-size"), "{found:?}");
     // Long tunes lose notes while the kept ones stay in tune: memory.
     assert!(found.contains(&"melody-memory"), "{found:?}");
-    // Hearing is fine (20 cents, intervals named well); steps are right apart from the wide ones.
+    // Hearing is fine (20 cents, intervals named well), but every echo starts 60 cents below the
+    // note just heard: turning what is heard into the voice.
     assert!(!found.contains(&"pitch-hearing"), "{found:?}");
-    assert!(!found.contains(&"pitch-mapping"), "{found:?}");
+    assert!(found.contains(&"pitch-mapping"), "{found:?}");
     if keep.is_none() {
         let _ = std::fs::remove_dir_all(&root);
     }

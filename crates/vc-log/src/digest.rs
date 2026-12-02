@@ -308,6 +308,12 @@ pub struct DrillStats {
     /// Interval and melody echoes: notes sung, of the notes asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes_kept: Option<u32>,
+    /// Interval and melody echoes: median error of the first note against the note heard, cents,
+    /// and the takes whose first note was beyond tolerance (those are misses).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_cents_median: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_off_takes: Option<u32>,
     /// Listening quizzes: questions answered and the share answered right, %.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub questions: Option<u32>,
@@ -562,6 +568,14 @@ pub fn drill_stats(drill_id: &str, takes: &[&TakeSummary]) -> DrillStats {
     if ECHO_DRILLS.contains(&drill_id) && !steps.is_empty() {
         d.step_error_cents_median = median(steps).map(|v| round(v, 0));
         d.notes_kept = Some(takes.iter().filter_map(|t| t.summary.notes_kept).sum());
+        let starts: Vec<(f64, f64)> = takes
+            .iter()
+            .filter_map(|t| t.summary.start_cents.map(|c| (c, t.summary.tolerance_cents)))
+            .collect();
+        if !starts.is_empty() {
+            d.start_cents_median = median(starts.iter().map(|s| s.0).collect()).map(|v| round(v, 0));
+            d.start_off_takes = Some(starts.iter().filter(|(c, tol)| c.abs() > *tol).count() as u32);
+        }
     }
     if crate::ear::QUIZ_DRILLS.contains(&drill_id) {
         let answers: Vec<bool> = takes.iter().flat_map(|t| t.items.iter().map(|i| i.right)).collect();
@@ -983,9 +997,18 @@ fn drill_line(d: &DrillStats) -> String {
             parts.push(format!("notes sung {k}/{e}"));
         }
         parts.push(format!("steps off by a median {step:.0} cents"));
-        if let Some(c) = d.cents_median.filter(|c| c.abs() >= 0.5) {
+        // The first note counts when it is beyond tolerance (the take began on another note).
+        if let (Some(c), Some(off)) = (d.start_cents_median, d.start_off_takes) {
             let way = if c < 0.0 { "flat" } else { "sharp" };
-            parts.push(format!("started a median {:.0} cents {way} (not counted)", c.abs()));
+            let first = if c.abs() >= 0.5 {
+                format!("a median {:.0} cents {way}", c.abs())
+            } else {
+                "centred".into()
+            };
+            parts.push(format!("first note {first}, too far from the note heard in {off} of {}", d.takes));
+        } else if let Some(c) = d.cents_median.filter(|c| c.abs() >= 0.5) {
+            let way = if c < 0.0 { "flat" } else { "sharp" };
+            parts.push(format!("started a median {:.0} cents {way}", c.abs()));
         }
     } else if let (Some(h), Some(e)) = (d.notes_hit, d.notes_expected) {
         parts.push(format!("notes in tune {h}/{e}"));
@@ -1288,7 +1311,7 @@ mod tests {
                 "tolerance_cents": 50.0, "notes": 2, "median_abs_cents": offset.abs(),
                 "within_tolerance_pct": 0.0, "steadiness_cents": 7.0, "onset_cents": null,
                 "phonation_s": 1.5, "notes_expected": 2, "notes_hit": 0,
-                "interval_error_cents": step, "notes_kept": 2, "contour_ok": true
+                "interval_error_cents": step, "notes_kept": 2, "contour_ok": true, "start_cents": offset
             },
             "items": items,
             "ratings": null
@@ -1308,7 +1331,10 @@ mod tests {
         assert_eq!((d.step_error_cents_median, d.notes_kept), (Some(4.0), Some(6)));
         let line = drill_line(&d);
         assert!(line.contains("steps off by a median 4 cents"), "{line}");
-        assert!(line.contains("started a median 60 cents flat (not counted)"), "{line}");
+        assert!(
+            line.contains("first note a median 60 cents flat, too far from the note heard in 3 of 3"),
+            "{line}"
+        );
         assert!(!line.contains("typical error") && !line.contains("notes in tune"), "{line}");
 
         // The drone is judged against the drone: its tuning stays an error.

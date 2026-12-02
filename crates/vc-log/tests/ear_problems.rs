@@ -194,3 +194,45 @@ fn imagining_the_tune_first_is_the_probe_for_melody_memory() {
     assert_eq!((p.measure.as_str(), p.plain, p.helped), ("% of the tune's notes lost", 50.0, 0.0));
     assert_eq!(p.verdict, "helped");
 }
+
+/// A singer who hears well and sings every step right, but starts each echo about 70 cents below
+/// the note just heard.
+fn low_start_sessions(root: &std::path::Path) {
+    for day in 1..=2 {
+        let started = at(&format!("2026-12-{day:02}T19:05:12+01:00[+01:00]"));
+        let mut log = SessionLog::new(root.to_path_buf(), &format!("s{day:05}"), &started, "0.1.0", 48_000)
+            .with_style("pop");
+        let mut takes = vec![ear_take("pitch-discrimination", |t| {
+            t.summary.summary.discrimination_cents = Some(15.0);
+            t.summary.summary.outcome = "done".into();
+        })];
+        for _ in 0..4 {
+            takes.push(ear_take("interval-echo", |t| {
+                t.summary.items = vec![ItemResult { item: "M3 up".into(), right: true }];
+                let m = &mut t.summary.summary;
+                (m.interval_error_cents, m.start_cents) = (Some(5.0), Some(-70.0));
+                m.outcome = "miss".into();
+            }));
+        }
+        for (i, mut t) in takes.into_iter().enumerate() {
+            t.summary.index = i as u32 + 1;
+            t.detail.index = i as u32 + 1;
+            log.write_take(t, None).unwrap();
+        }
+    }
+}
+
+#[test]
+fn echoes_that_start_far_from_the_note_heard_are_a_mapping_problem() {
+    let (r, _) = report("ear-low-start", low_start_sessions);
+    let mapping = r.problems.iter().find(|p| p.id == "pitch-mapping").expect("pitch mapping");
+    assert!(
+        mapping
+            .evidence
+            .iter()
+            .any(|e| e.contains("the first note a median 70 cents from the note just heard, over 8 takes")),
+        "{:?}",
+        mapping.evidence
+    );
+    assert_eq!(mapping.takes, 8);
+}

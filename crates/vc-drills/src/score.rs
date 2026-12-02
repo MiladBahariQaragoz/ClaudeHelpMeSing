@@ -144,9 +144,27 @@ impl MelodyScore {
         !judged.is_empty() && judged.iter().all(|&ok| ok)
     }
 
-    /// A hit: every note sung, every step the right way, and at least [`SCALE_PASS_SHARE`] of the
-    /// steps within tolerance. Where the singer started does not count: this is about the steps.
+    /// The first sung note against the first asked one, cents (`None` when it was not sung).
+    pub fn start_cents(&self) -> Option<f32> {
+        self.scale.notes.first()?.cents_error
+    }
+
+    /// The first note landed within tolerance of the note that was heard: near enough that it is
+    /// still that note. An echo that starts further off is singing a different tune.
+    pub fn started_on_note(&self) -> bool {
+        self.scale.notes.first().is_some_and(|n| n.hit)
+    }
+
+    /// A hit: every note sung, the first one within tolerance of the asked note, every step the
+    /// right way, and at least [`SCALE_PASS_SHARE`] of the steps within tolerance. Where the later
+    /// notes sit does not count on its own: after the first note, it is about the steps.
     pub fn passed(&self) -> bool {
+        self.started_on_note() && self.steps_passed()
+    }
+
+    /// Everything of a hit apart from the first note: every note sung, every step the right way
+    /// and enough steps within tolerance.
+    pub fn steps_passed(&self) -> bool {
         let hits = self.steps.iter().filter(|s| s.hit).count() as f32;
         self.kept() == self.expected()
             && self.contour_ok()
@@ -559,18 +577,26 @@ mod tests {
     #[test]
     fn a_melody_started_off_pitch_still_has_its_steps_right() {
         let asked = [48.0, 52.0, 55.0, 52.0, 48.0];
-        // 80 cents flat throughout: every note out of tune, every step right.
+        // 80 cents flat throughout: every note out of tune, every step right, but the first note
+        // is too far from the one heard: not a hit.
         let flat: Vec<f32> = asked.iter().map(|m| m - 0.8).collect();
         let m = score_melody(&asked, &sing(&flat), 50.0);
         assert_eq!((m.kept(), m.scale.hits()), (5, 0));
         assert!(m.interval_error_cents().unwrap().abs() < 1.0);
         assert!((m.offset_cents.unwrap() + 80.0).abs() < 1.0);
-        assert!(m.contour_ok() && m.passed());
-        // Three semitones low (as on the battery's vowel ladder): still matched note for note.
+        assert!((m.start_cents().unwrap() + 80.0).abs() < 1.0);
+        assert!(m.contour_ok() && !m.started_on_note() && !m.passed());
+        // 30 cents flat: still the note that was heard, so the right steps make it a hit.
+        let near: Vec<f32> = asked.iter().map(|m| m - 0.3).collect();
+        let m = score_melody(&asked, &sing(&near), 50.0);
+        assert!(m.started_on_note() && m.passed(), "{m:?}");
+        // Three semitones low (as on the battery's vowel ladder): still matched note for note, the
+        // steps right, but started on another note.
         let low: Vec<f32> = asked.iter().map(|m| m - 3.0).collect();
         let m = score_melody(&asked, &sing(&low), 50.0);
         assert_eq!(m.kept(), 5);
-        assert!(m.passed(), "{m:?}");
+        assert!(m.interval_error_cents().unwrap().abs() < 1.0);
+        assert!(!m.passed(), "{m:?}");
     }
 
     #[test]
