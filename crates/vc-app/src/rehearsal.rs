@@ -43,6 +43,11 @@ fn sung(task: &Task, t: f32) -> Option<f32> {
             return (t < 3.0).then(|| low + (top - low) * if t < 1.5 { t / 1.5 } else { 2.0 - t / 1.5 });
         }
         Task::Hiss { .. } | Task::Phrase { .. } => return None,
+        // Copies the reference note for note, starting flat like every take.
+        Task::Imitate { reference } => {
+            let k = ((t * 100.0) as usize).min(reference.frames.len().saturating_sub(1));
+            return reference.frames.get(k).and_then(|f| f.midi).map(|m| m + START_OFFSET);
+        }
     };
     let kept = if matches!(task, Task::Melody { .. }) { notes.len().min(NOTES_KEPT) } else { notes.len() };
     let i = (t / note_s) as usize;

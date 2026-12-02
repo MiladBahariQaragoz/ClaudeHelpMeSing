@@ -13,6 +13,8 @@ pub enum Shape {
     Model(u32),
     /// A steady drone on this note (MIDI) under the whole take.
     Drone(f32),
+    /// The recording the singer imitates (the app holds its audio).
+    Recording,
     /// Up to four notes struck together (MIDI); `n` of `notes` are used.
     Chord { notes: [f32; 4], n: u8 },
 }
@@ -69,6 +71,8 @@ pub enum Task {
     /// A free phrase (P4-01): no reference and no target notes; the turn lasts up to `max_s`
     /// seconds. `text` is what the plan asked to sing, if it said.
     Phrase { max_s: f32, text: Option<String> },
+    /// Imitation (P4-05): the reference plays, then the singer copies it.
+    Imitate { reference: std::sync::Arc<crate::imitate::ImitateRef> },
 }
 
 impl Task {
@@ -86,6 +90,7 @@ impl Task {
             }
             Task::Siren { top, .. } => *top,
             Task::Hiss { .. } | Task::Phrase { .. } => 0.0,
+            Task::Imitate { reference } => median_pitch(&reference.frames).unwrap_or(0.0),
         }
     }
 
@@ -102,7 +107,7 @@ impl Task {
             | Task::Sustain { target }
             | Task::Vowels { target, .. }
             | Task::Messa { target } => vec![*target],
-            Task::Hiss { .. } | Task::Phrase { .. } => Vec::new(),
+            Task::Hiss { .. } | Task::Phrase { .. } | Task::Imitate { .. } => Vec::new(),
             Task::Scale { notes } | Task::Melody { notes, .. } | Task::Drone { notes, .. } => notes.clone(),
             Task::Siren { low, top } => vec![*low, *top],
         }
@@ -118,6 +123,9 @@ impl Task {
                 vec![Tone { start_s: 0.0, dur_s: listen_s, shape: Shape::Steady(*target) }]
             }
             Task::Hiss { .. } | Task::Phrase { .. } => Vec::new(),
+            Task::Imitate { reference } => {
+                vec![Tone { start_s: 0.0, dur_s: reference.dur_s, shape: Shape::Recording }]
+            }
             Task::Scale { notes } => {
                 let each = listen_s / notes.len().max(1) as f32;
                 notes
@@ -209,9 +217,21 @@ impl Task {
                 sing_s: drill.sing_s.max(notes.len() as f32 * note_s * 1.6 + 2.0),
             },
             Task::Phrase { max_s, .. } => Timing { sing_s: *max_s, ..drill },
+            Task::Imitate { reference } => Timing {
+                listen_s: reference.dur_s,
+                gap_s: drill.gap_s,
+                sing_s: drill.sing_s.max(reference.dur_s * 1.6 + 2.0),
+            },
             _ => drill,
         }
     }
+}
+
+/// Median voiced pitch of a track.
+fn median_pitch(f: &[vc_dsp::expression::ExprFrame]) -> Option<f32> {
+    let mut v: Vec<f32> = f.iter().filter_map(|x| x.midi).collect();
+    v.sort_by(f32::total_cmp);
+    v.get(v.len() / 2).copied()
 }
 
 #[cfg(test)]

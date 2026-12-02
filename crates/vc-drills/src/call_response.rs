@@ -74,6 +74,8 @@ pub enum Detail {
     Messa(Option<MessaScore>),
     /// A free phrase: no notes to score against.
     Phrase(PhraseScore),
+    /// An imitation, lined up with its reference (`None`: nothing sung).
+    Imitate(Option<Box<crate::imitate::ImitateScore>>),
 }
 
 impl Detail {
@@ -312,6 +314,9 @@ impl Take {
             Task::Phrase { .. } => {
                 silent >= quiet_for && self.voiced_s() >= f64::from(crate::phrase::MIN_VOICED_S)
             }
+            Task::Imitate { reference } => {
+                silent >= 1.0 && self.voiced_s() >= 0.6 * f64::from(reference.voiced_s()).max(0.5)
+            }
             // The drone was rendered for the whole turn: the take runs to its end.
             Task::Hiss { .. } | Task::Drone { .. } => false,
         }
@@ -441,6 +446,17 @@ impl Take {
                     Outcome::Silent
                 };
                 (outcome, None, errs.get(errs.len() / 2).copied(), Detail::Melody(m))
+            }
+            Task::Imitate { reference } => {
+                let s = crate::imitate::score_imitation(reference, &self.points, &self.turn_levels(), tol);
+                let outcome = match &s {
+                    Some(s) if s.passed(tol) => Outcome::Hit,
+                    Some(_) => Outcome::Miss,
+                    None if sang => Outcome::NoSteadyNote,
+                    None => Outcome::Silent,
+                };
+                let err = s.as_ref().map(|s| s.key_offset_cents);
+                (outcome, None, err, Detail::Imitate(s.map(Box::new)))
             }
             Task::Phrase { text, .. } => {
                 let p = score_phrase(&self.points, &segmentation, HOP_S, text.as_deref());

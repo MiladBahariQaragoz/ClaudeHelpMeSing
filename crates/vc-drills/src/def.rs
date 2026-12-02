@@ -21,6 +21,7 @@ const BUILTIN: &[(&str, &str)] = &[
     ("melody-echo.toml", include_str!("../../../data/drills/melody-echo.toml")),
     ("drone.toml", include_str!("../../../data/drills/drone.toml")),
     ("phrase.toml", include_str!("../../../data/drills/phrase.toml")),
+    ("imitate.toml", include_str!("../../../data/drills/imitate.toml")),
 ];
 
 /// How a drill's takes work.
@@ -52,6 +53,9 @@ pub enum DrillKind {
     /// No reference: sing a free line (the plan's `text`, or one of the singer's choice) for up to
     /// `params.max_s` seconds; measured for expression, not scored against notes.
     Phrase,
+    /// Hear a reference (`params.reference`, a section of it with `params.section`), sing it back;
+    /// compared with the reference after lining the two up.
+    Imitate,
 }
 
 impl DrillKind {
@@ -204,6 +208,10 @@ pub struct Params {
     /// Phrase drill: the longest turn, seconds (3–30; default the drill's `sing_s`).
     #[serde(default)]
     pub max_s: Option<f32>,
+    /// Imitate drill: the part of the reference to play, seconds from its start (at most 15 s
+    /// long; default its first 15 s).
+    #[serde(default)]
+    pub section: Option<[f32; 2]>,
 }
 
 /// Default drone pattern: 1-3-5-3-1.
@@ -369,6 +377,9 @@ impl DrillDef {
             || (def.kind != DrillKind::Phrase && p.max_s.is_some())
         {
             return Err(err("max_s must be 3 to 30 seconds, and only on the phrase drill".into()));
+        }
+        if def.kind != DrillKind::Imitate && p.section.is_some() {
+            return Err(err("section is only for the imitate drill".into()));
         }
         if def.kind != DrillKind::MelodyEcho && (p.length.is_some() || p.max_leap.is_some()) {
             return Err(err("length and max_leap are only for the melody echo".into()));

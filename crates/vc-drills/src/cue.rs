@@ -27,6 +27,7 @@ pub fn after_take(r: &TakeResult) -> String {
         Detail::Siren(s) => return siren_cue(r, s),
         Detail::Sustain(_) | Detail::Hiss(_) | Detail::Vowels(_) | Detail::Messa(_) => return battery_cue(r),
         Detail::Phrase(p) => return phrase_cue(r, p),
+        Detail::Imitate(i) => return imitate_cue(r, i.as_deref()),
         Detail::Single => {}
     }
     match r.outcome {
@@ -150,6 +151,22 @@ fn melody_cue(r: &TakeResult, m: &MelodyScore) -> String {
     match start {
         Some(s) => format!("{s}and {}{}", text[..1].to_lowercase(), &text[1..]),
         None => text,
+    }
+}
+
+/// An imitation: the biggest difference, or praise for a close copy.
+fn imitate_cue(r: &TakeResult, s: Option<&crate::imitate::ImitateScore>) -> String {
+    match (r.outcome, s) {
+        (Outcome::Silent, _) => SILENT.into(),
+        (_, None) => "Sing it back with clear notes, so it can be lined up with the recording.".into(),
+        (Outcome::Hit, Some(s)) => format!(
+            "A close copy ({:.0} of 100). Next time copy the loudness and timing just as closely.",
+            s.similarity
+        ),
+        (_, Some(s)) => match s.differences.first() {
+            Some(d) => format!("{d} Listen for that moment in the recording, then sing it again."),
+            None => format!("{:.0} of 100. Listen once more and copy it again.", s.similarity),
+        },
     }
 }
 

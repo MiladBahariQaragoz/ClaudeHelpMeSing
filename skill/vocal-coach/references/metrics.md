@@ -121,6 +121,14 @@ takes that lack it). The app shows the same reading as a few sentences on the re
 | `expression.slides` (`count`, `median_speed`, `median_s`, `scoops`) | Transitions between notes without a break, their median speed (semitones per second) and length, and notes entered from more than 60 cents below | 12 st/s or more reads as quick (legato); slower is a slide (portamento). Scoops into many notes are a habit to check against the style |
 | `expression.timing` (`median_note_s`, `longest_note_s`, `gaps`, `median_gap_s`, `voiced_share`) | Note lengths, breaths or rests of 0.15 s or more inside the line, and the share of the line that is voiced | Compare takes of the same line: a breath that moves from take to take is worth asking about |
 
+### Imitation
+
+| Value | What it is | How to read it |
+|---|---|---|
+| `similarity` (summary; `imitation.similarity`) | How closely the take follows the reference once lined up, 0–100: per matched frame 70% pitch (within a semitone after the key) and 30% loudness (within 12 dB after the level), averaged | 90+ is a close copy; 70–90 the shape is there with some notes or swells off; under 70 the take and the reference part ways somewhere. Compare takes of the same reference |
+| `cents_error` (imitate) and `imitation.key_offset_cents` | The whole take against the reference, cents (median over notes sung in both) | Taken out before the notes are judged, but it counts for the hit: copying a recording includes its key |
+| `imitation.sections[]` (`pitch_cents`, `loudness_db`, `tempo`) | Each reference note (or 0.5 s of a glide) against the take's version, after the key and level offsets; `tempo` 1.2 = that note took 20% longer | `imitation.differences` names the biggest three in words, as the card did |
+
 ## Ear numbers (phase 5)
 
 How to read them for coaching: `references/ear.md`.

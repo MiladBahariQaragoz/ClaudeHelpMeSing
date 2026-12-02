@@ -33,6 +33,11 @@ fn sung(task: &Task, t: f64) -> Option<f32> {
         Task::Sustain { target } | Task::Messa { target } => (t < 3.5).then_some(*target),
         Task::Vowels { target, vowels, each_s } => (t < vowels.len() as f32 * each_s).then_some(*target),
         Task::Hiss { .. } => None,
+        // Copies the reference (C3 D3 E3 D3 C3, 0.5 s each) with the third note 40 cents flat.
+        Task::Imitate { .. } => {
+            let k = (t / 0.5) as usize;
+            [48.0, 50.0, 52.0, 50.0, 48.0].get(k).map(|m| m - if k == 2 { 0.4 } else { 0.0 })
+        }
         // A free line: four notes, a breath, two more.
         Task::Phrase { .. } => match t {
             t if t < 2.0 => Some(48.0 + 2.0 * (t / 0.5).floor()),
@@ -156,4 +161,71 @@ fn phrase_params_belong_to_the_phrase_drill() {
     let e = block(r#"{"drill_id": "phrase", "params": {"imagine_s": 2}}"#).unwrap_err();
     assert!(e.contains("params.imagine_s"), "{e}");
     block(r#"{"drill_id": "phrase"}"#).unwrap();
+}
+
+#[test]
+fn an_imitation_names_the_note_sung_flat() {
+    use vc_drills::Detail;
+    use vc_drills::imitate::ImitateRef;
+    use vc_dsp::expression::ExprFrame;
+    let text = r#"{
+      "schema_version": 1, "plan_id": "plan-2026-12-05", "written_by": "coach-skill",
+      "written_at": "2026-12-02T21:00:00+01:00", "focus": "Copy your best scale",
+      "blocks": [{"drill_id": "imitate", "reps": 2, "params": {"reference": "latest:five-note-scale", "section": [0, 2.5], "tolerance_cents": 25}}]
+    }"#;
+    let p = plan::parse(text).unwrap();
+    let b = &p.blocks[0];
+    assert_eq!(b.reference.as_deref(), Some("latest:five-note-scale"));
+    assert!(b.describe().contains("reference latest:five-note-scale (0.0–2.5 s)"), "{}", b.describe());
+    // What the app loads for that reference: five notes, 0.5 s each.
+    let frames: Vec<ExprFrame> = (0..250)
+        .map(|i| ExprFrame {
+            t: i as f64 * 0.01,
+            midi: Some([48.0, 50.0, 52.0, 50.0, 48.0][i / 50]),
+            db: -20.0,
+        })
+        .collect();
+    let reference =
+        ImitateRef { id: "r".into(), name: "Five-note scale".into(), frames: frames.into(), dur_s: 2.5 };
+    let def = vc_drills::def::find("imitate").unwrap();
+    let mut d = Drill::new(def, b.params, 0.0, 7).with_reference(reference);
+    let mut now = 0.0;
+    let mut pending = d.next_take(now);
+    let (mut task, mut sing_from, mut results) = (None, None, Vec::new());
+    while !d.is_finished() || !pending.is_empty() {
+        for e in std::mem::take(&mut pending) {
+            match e {
+                DrillEvent::TakeStarted { task: t, .. } => task = Some(t),
+                DrillEvent::Take(TakeEvent::Stage(Stage::Sing)) => sing_from = Some(now),
+                DrillEvent::Take(TakeEvent::Scored(r)) => {
+                    results.push(r);
+                    sing_from = None;
+                    if !d.is_finished() {
+                        pending.extend(d.next_take(now));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if d.is_finished() {
+            break;
+        }
+        assert!(now < 60.0);
+        now += 0.01;
+        let midi = match (&task, sing_from) {
+            (Some(t), Some(from)) => sung(t, now - from),
+            _ => None,
+        };
+        d.push(&[PitchPoint { t: now, midi }]);
+        d.push_levels(&[vc_drills::LevelPoint { t: now, dbfs: if midi.is_some() { -20.0 } else { -60.0 } }]);
+        pending.extend(d.tick(now));
+    }
+    assert_eq!(results.len(), 2);
+    for r in &results {
+        assert_eq!(r.outcome, Outcome::Miss);
+        let Detail::Imitate(Some(s)) = &r.detail else { panic!("{:?}", r.detail) };
+        assert_eq!(s.differences[0], "Note 3 (E3) was 40 cents flat.", "{:?}", s.differences);
+        // The take ended soon after the singer stopped, not at the end of the turn.
+        assert!(r.voiced_s > 2.3);
+    }
 }
