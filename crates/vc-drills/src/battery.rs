@@ -92,8 +92,15 @@ pub fn plan_json(notes: BatteryNotes, from_sirens: bool, date: &str, written_at:
 pub const EAR_PREFIX: &str = "ear-battery-";
 pub const QUIET_PREFIX: &str = "quiet-";
 
-/// Intervals of the ear battery's echoes and quiz: the same every time, so the results compare.
+/// Intervals of the ear battery's quiz: the same every time, so the results compare.
 const EAR_INTERVALS: [&str; 4] = ["M2", "m3", "M3", "P5"];
+/// Intervals of the ear battery's sung echoes: the quiz set plus a sixth, so that with both
+/// directions one battery sings four intervals of a fifth or wider (what `vcoach problems` needs
+/// to judge interval size).
+const EAR_SUNG_INTERVALS: [&str; 5] = ["M2", "m3", "M3", "P5", "M6"];
+/// Melody echo takes per length: three short tunes (up to 4 notes) and three long ones (5 or
+/// more), what `vcoach problems` needs to tell melody memory from tuning.
+const EAR_MELODIES: [(u32, u32); 4] = [(3, 1), (4, 2), (5, 2), (6, 1)];
 
 /// The notes for ear drills: from the bottom of the range, at most an octave up.
 fn ear_range(notes: BatteryNotes) -> (i32, i32) {
@@ -101,29 +108,29 @@ fn ear_range(notes: BatteryNotes) -> (i32, i32) {
 }
 
 /// The ear battery (P5-12) as JSON: the ear check, interval echoes and melody echoes over fixed
-/// sets, an interval quiz with fixed answers, and, with `headphones`, the drone. About eight
-/// minutes (nine with the drone).
+/// sets, an interval quiz with fixed answers, and, with `headphones`, the drone. About nine
+/// minutes (ten with the drone). One run holds enough takes for each ear problem rule.
 pub fn ear_plan_json(notes: BatteryNotes, headphones: bool, date: &str, written_at: &str) -> String {
     let (low, high) = ear_range(notes);
     let (lo, hi) = (name(low), name(high));
-    let melody = |length: u32| {
+    let melody = |(length, reps): (u32, u32)| {
         serde_json::json!({
-            "drill_id": "melody-echo", "reps": 1,
+            "drill_id": "melody-echo", "reps": reps,
             "params": {"low": lo, "high": hi, "length": length, "max_leap": 5},
             "feedback_level": "after-take",
-            "note": format!("A tune of {length} notes."),
+            "note": if reps == 1 { format!("A tune of {length} notes.") } else { format!("{reps} tunes of {length} notes.") },
         })
     };
     let mut blocks = vec![
         serde_json::json!({"drill_id": "pitch-discrimination", "params": {"low": lo, "high": hi},
             "note": "How small a pitch difference you hear today."}),
-        serde_json::json!({"drill_id": "interval-echo", "reps": 8,
-            "params": {"low": lo, "high": hi, "intervals": EAR_INTERVALS, "direction": "both"},
+        serde_json::json!({"drill_id": "interval-echo", "reps": 2 * EAR_SUNG_INTERVALS.len(),
+            "params": {"low": lo, "high": hi, "intervals": EAR_SUNG_INTERVALS, "direction": "both"},
             "feedback_level": "after-take", "note": "Hear two notes, sing both back."}),
-        melody(3),
-        melody(4),
-        melody(5),
-        melody(6),
+        melody(EAR_MELODIES[0]),
+        melody(EAR_MELODIES[1]),
+        melody(EAR_MELODIES[2]),
+        melody(EAR_MELODIES[3]),
         serde_json::json!({"drill_id": "interval-names", "reps": 12,
             "params": {"low": lo, "high": hi, "answers": EAR_INTERVALS},
             "note": "Name the interval; nothing to sing."}),
@@ -140,7 +147,8 @@ pub fn ear_plan_json(notes: BatteryNotes, headphones: bool, date: &str, written_
         "written_at": written_at,
         "focus": "Ear battery: how well you hear, hold and sing back pitches, the same way as last time",
         "rationale": format!(
-            "Fixed intervals ({}) and melody lengths 3 to 6 on {lo}–{hi}, so the results compare across weeks.{}",
+            "Fixed sung intervals ({}, both ways), quiz intervals ({}) and melody lengths 3 to 6 on {lo}–{hi}, so the results compare across weeks.{}",
+            EAR_SUNG_INTERVALS.join(" "),
             EAR_INTERVALS.join(" "),
             if headphones { " The drone part needs headphones." } else { " No drone part: it needs headphones (vcoach battery --ear --headphones)." }
         ),
@@ -217,11 +225,20 @@ mod tests {
                 "interval-names"
             ]
         );
-        let lengths: Vec<u32> = a.blocks[2..6].iter().map(|b| b.params.melody_length()).collect();
-        assert_eq!(lengths, [3, 4, 5, 6]);
+        let lengths: Vec<(u32, u32)> =
+            a.blocks[2..6].iter().map(|b| (b.params.melody_length(), b.params.reps)).collect();
+        assert_eq!(lengths, [(3, 1), (4, 2), (5, 2), (6, 1)]);
+        // Enough for the ear problem rules from one run: three short and three long tunes, and
+        // four sung intervals of a fifth or wider (P5 and M6, both ways, once each).
+        let short: u32 = lengths.iter().filter(|l| l.0 < 5).map(|l| l.1).sum();
+        assert_eq!((short, lengths.iter().map(|l| l.1).sum::<u32>() - short), (3, 3));
+        assert_eq!(a.blocks[1].params.reps, 10);
+        let wide =
+            a.blocks[1].params.interval_set().list().into_iter().filter(|i| i.semitones() >= 7).count();
+        assert_eq!(wide * 2, 4);
         assert_eq!((a.blocks[1].params.low.midi(), a.blocks[1].params.high.midi()), (40, 52), "an octave");
         assert_eq!(a.blocks[6].params.reps, 12);
-        for (p, range) in [(&a, 6.0..=9.0), (&with, 7.0..=10.5)] {
+        for (p, range) in [(&a, 8.0..=10.5), (&with, 9.0..=11.5)] {
             assert!(range.contains(&p.minutes()), "{} min", p.minutes());
         }
     }

@@ -377,15 +377,25 @@ fn melody_take(task: Task, sung: Vec<f32>) -> TakeResult {
 fn a_melody_sung_a_bit_flat_with_the_right_steps_is_a_hit() {
     let notes = vec![50.0, 52.0, 54.0, 50.0, 45.0];
     let task = Task::Melody { notes: notes.clone(), note_s: 0.5, heard: 5 };
-    // 80 cents flat throughout: every step right.
-    let r = melody_take(task, notes.iter().map(|m| m - 0.8).collect());
+    // 30 cents flat throughout: still the notes heard, every step right.
+    let r = melody_take(task.clone(), notes.iter().map(|m| m - 0.3).collect());
     let Detail::Melody(m) = &r.detail else { panic!("{r:?}") };
     assert_eq!((m.kept(), m.expected()), (5, 5), "{m:#?}");
     assert!(m.interval_error_cents().unwrap().abs() < 15.0, "{:?}", m.interval_error_cents());
-    assert!((m.offset_cents.unwrap() + 80.0).abs() < 15.0, "{:?}", m.offset_cents);
+    assert!((m.offset_cents.unwrap() + 30.0).abs() < 15.0, "{:?}", m.offset_cents);
     assert_eq!(r.outcome, Outcome::Hit);
     let tip = vc_drills::cue::after_take(&r);
     assert!(tip.contains("Every step landed"), "{tip}");
+
+    // 80 cents flat: every step right, but the tune began on another note.
+    let r = melody_take(task, notes.iter().map(|m| m - 0.8).collect());
+    let Detail::Melody(m) = &r.detail else { panic!("{r:?}") };
+    assert!(m.steps_passed() && !m.started_on_note(), "{m:#?}");
+    assert!((m.start_cents().unwrap() + 80.0).abs() < 15.0, "{:?}", m.start_cents());
+    assert_eq!(r.outcome, Outcome::Miss);
+    let tip = vc_drills::cue::after_take(&r);
+    assert!(tip.starts_with("You started about 8") && tip.contains("cents low"), "{tip}");
+    assert!(tip.contains("every step was the right size"), "{tip}");
 }
 
 #[test]
@@ -454,9 +464,13 @@ fn melody_echo_sings_back_a_generated_tune() {
     assert_eq!(notes.len(), 4);
     let Detail::Melody(m) = &r.detail else { panic!("{r:?}") };
     assert_eq!(m.kept(), 4, "{m:#?}");
-    // 70 cents flat throughout: out of tune, but every step right.
+    // 70 cents flat throughout: every step right, but it started too far from the note heard.
     assert_eq!(m.scale.hits(), 0);
-    assert_eq!(r.outcome, Outcome::Hit);
+    assert!(m.steps_passed(), "{m:#?}");
+    assert_eq!(r.outcome, Outcome::Miss);
+    // 25 cents flat: a hit.
+    let (_, r) = one_take_of("melody-echo", 2.4, |t, task| sing_melody(t, task, 0.6, -0.25));
+    assert_eq!(r.outcome, Outcome::Hit, "{r:?}");
 }
 
 #[test]

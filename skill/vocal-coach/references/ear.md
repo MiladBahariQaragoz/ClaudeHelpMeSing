@@ -23,9 +23,12 @@ before you plan ear work.
 | `melody-echo` | Memory and mapping: hear a short tune, sing it back | yes | `notes_kept`, `contour_ok`, `interval_error_cents` |
 | `drone` | Tuning against a fixed sound, degree by degree (headphones) | yes | per degree: cents vs equal temperament and vs pure intervals; `drone_leak` |
 
-Every sung ear take is scored by the **steps** between the notes, not by the starting note. A singer
-who starts a tune a semitone low but sings every step right gets a hit, and the result says where
-they started. Do not count a low start as a pitch problem on these drills.
+Every sung ear take is scored by the **steps** between the notes, plus the **first note**. The first
+note may sit a little off (within the drill's tolerance, ±50 cents by default: it is still the note
+that was heard); further off, the take is a miss whatever the steps, because the tune began on
+another note. Later notes are judged only through the steps, so a small drift inside the tune is not
+counted twice. The digest says how far the first notes were and how many were too far; echoes that
+keep starting too far from the note just heard count as evidence for `pitch-mapping`.
 
 **Imagine first** (`params.imagine_s`, 1–5 s, any drill with a reference): after the reference, a
 silent pause with "Hear it again in your head" before the turn. It trains audiation (hearing music
@@ -65,7 +68,9 @@ picks the answer. Nothing is sung, so a quiz is fine on a rest day.
 ## Spaced repetition: due items
 
 Every ear take records the items it practised and whether each was right: an interval in its
-direction (`P5 up`), a melody length (`length 5`), a drone degree (`degree 3`), a quiz answer (`m3`).
+direction (`P5 up`; right when the step was within tolerance and the first note was near the note
+heard), a melody length (`length 5`; right on a hit), a drone degree (`degree 3`), a quiz answer
+(`m3`).
 `vcoach ear` rebuilds each item's Leitner box (1–5) from the logs: a day where at least 80% of an
 item's attempts were right moves it up one box, any other day sends it back to box 1. An item is due
 again 0, 1, 2, 4 or 8 days after its last review, by box.
@@ -76,6 +81,9 @@ again 0, 1, 2, 4 or 8 days after its last review, by box.
   targets from the due items at block start, lowest box first, topped up with the weakest. Use it
   for routine ear practice instead of picking intervals yourself. Without history the block's own
   intervals or answers are used.
+- Right after the first ear session (or the ear battery) nearly every item sits in box 1 or 2 and
+  comes due on the same day, so "due" picks are close to random. Until the boxes spread out (about
+  a week of practice), set `params.intervals` or `params.answers` to the items that missed instead.
 - Box 4–5 items with high accuracy are learned. A family whose items keep falling back to box 1 is
   the place to slow down: fix its set with `params.answers` or narrow `params.intervals`.
 

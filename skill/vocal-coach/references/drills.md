@@ -31,7 +31,9 @@ results compare across sessions. Never push for longer times: the numbers are me
 straining to beat them teaches the wrong thing.
 
 The defaults (A2–A3) suit a low voice. Set ranges from the digest (the siren `range` and the
-targets that were hit), not from voice-type charts.
+targets that were hit), not from voice-type charts. Without sirens in the period, reuse the range of
+the last battery or plan the singer ran (its blocks' `low`/`high`, shown by `vcoach session show`):
+the ear battery sits on the bottom octave of the siren range (A2–A3 before any siren).
 
 ### Ear drills (phase 5): intervals and melodies
 
@@ -41,7 +43,7 @@ every note sung, every step going the right way, and at least 7 of 9 steps withi
 
 | `drill_id` | Name | What one take is | Default range | Default takes | Time per take |
 |---|---|---|---|---|---|
-| `interval-echo` | Interval echo | Hear two notes (0.8 s each), then sing both. The interval comes from `params.intervals` (default M2 m3 M3 P4 P5) and `params.direction` (default up), in random order. | A2–A3 | 8 | about 12 s |
+| `interval-echo` | Interval echo | Hear two notes (0.8 s each), then sing both. The interval comes from `params.intervals` (default M2 m3 M3 P4 P5) and `params.direction` (default up), in random order: every interval and direction once before any comes again, so 8 takes over 4 intervals in both directions sing each pair once. | A2–A3 | 8 | about 12 s |
 | `interval-sing` | Interval from its name | Hear the first note only and read the interval ("perfect fifth up"), then sing the note and the interval from it. The second note comes from memory of the interval. Default intervals M2 M3 P4 P5 P8, up. | A2–A3 | 8 | about 12 s |
 | `drone` | Drone | A drone on the tonic plays under the whole take; the degrees (`params.degrees`, default 1-3-5-3-1, 0.6 s each) play once over it, then the singer sings them against it. Each note is judged against equal temperament (the hit) and against the pure interval over the drone. **Needs headphones**: the app refuses it on the laptop speakers, and a take where the mic hears the drone in the gap is marked `drone_leak` and should be ignored. | A2–A3 | 3 | about 18 s |
 | `melody-echo` | Melody echo | Hear a short tune in a major key (`params.length` notes, default 4, 0.55 s each; mostly steps, at most one leap up to `params.max_leap` semitones), then sing it back. The result says how many notes were kept and whether the shape was right. | A2–A3 | 6 | about 14 s |
@@ -89,12 +91,13 @@ battery only to measure.
 the same range, so its results compare too. Plan ids start with `ear-battery-`.
 
 1. `pitch-discrimination` (the ear check)
-2. `interval-echo` ×8 over M2 m3 M3 P5, both directions
-3. `melody-echo` ×1 each at 3, 4, 5 and 6 notes (largest leap a fourth)
+2. `interval-echo` ×10 over M2 m3 M3 P5 M6, both directions, each pair once
+3. `melody-echo` at 3, 4, 5 and 6 notes: one, two, two and one tunes (largest leap a fourth)
 4. `interval-names` ×12 with the answers fixed to M2 m3 M3 P5
 5. with `--headphones` only: `drone` ×3 on 1-3-5-3-1
 
-About 8 minutes (9 with the drone). Only add `--headphones` when the user has them on: the app
+About 9 minutes (10 with the drone). One run holds enough takes for every ear problem in
+`vcoach problems`: four sung intervals of a fifth or wider, and three short and three long tunes. Only add `--headphones` when the user has them on: the app
 refuses the drone on the laptop speakers. Use it about every two weeks next to the voice battery,
 or when ear work is the focus.
 
@@ -120,7 +123,7 @@ lowers it (the cause may be elsewhere).
 | `relaxed-face` | `face-tension` | `siren` or `five-note-scale`, no cue | the same with cue `probe-relaxed-face` |
 | `straw-siren` | `register-break`, `breathy-tone`, `pressed-tone` | `siren`, no cue | the same with cue `probe-straw` |
 | `split-phrase` | `flat-endings`, `sharp-endings`, `weak-breath` | `sustain` or `five-note-scale`, no cue | the same with cue `probe-fresh-breath` |
-| `imagine-first` | `inaccurate-pitch` | `melody-echo`, `interval-echo` or `five-note-scale`, as usual | the same with `params.imagine_s` 2 (hear it in the head before singing; research 14.11) |
+| `imagine-first` | `inaccurate-pitch`, `melody-memory` | `melody-echo`, `interval-echo` or `five-note-scale`, as usual (for `melody-memory`: `melody-echo` at the length that loses notes, 4+ takes) | the same with `params.imagine_s` 2 (hear it in the head before singing; research 14.11). For `melody-memory` the arms are compared on the share of notes lost |
 
 Cue blocks of a probe use the catalog id: `"cue": {"type": "literal", "id": "probe-straw"}`.
 Order effects (warming up, tiring) favour whichever arm comes second, so read a small "helped"

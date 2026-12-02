@@ -43,6 +43,7 @@ pub const PROBE_LIVE_LINE: &str = "live-line";
 pub const PROBE_SPLIT_PHRASE: &str = "split-phrase";
 pub const PROBE_RELAXED_FACE: &str = "relaxed-face";
 pub const PROBE_STRAW_SIREN: &str = "straw-siren";
+pub const PROBE_IMAGINE_FIRST: &str = "imagine-first";
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Problem {
@@ -94,6 +95,11 @@ fn probe_measure(problem: &str, m: &TakeMetrics, drift: Option<f64>) -> Option<(
                 (100.0 * (1.0 - f64::from(hit) / f64::from(of.max(1))), "% of scale notes missed", 10.0)
             }
         },
+        "melody-memory" => {
+            let (kept, of) = (m.notes_kept?, m.notes_expected?);
+            (100.0 * (1.0 - f64::from(kept) / f64::from(of.max(1))), "% of the tune's notes lost", 10.0)
+        }
+        "interval-size" => (m.interval_error_cents?.abs(), "|step error|, cents", 8.0),
         "scooping" => ((-m.onset_cents?).max(0.0), "cents below the note at onset", 25.0),
         "flat-endings" | "sharp-endings" => (drift?.abs(), "|drift| over held notes, cents", 6.0),
         "weak-breath" => match m.held_s {
@@ -777,9 +783,12 @@ fn pitch_mapping(p: &Period, style: &Style) -> Option<Draft> {
     sung.push("melody-echo");
     let (steps, step_sessions) = p.values(&sung, |m| m.interval_error_cents.map(f64::abs));
     let (matched, match_sessions) = p.values(&["pitch-match"], |m| m.cents_error.map(f64::abs));
+    // The first note of an echo is pitch matching too: the singer has just heard it.
+    let (starts, start_sessions) = p.values(&sung, |m| m.start_cents.map(f64::abs));
     let step_med = median(steps.clone()).filter(|m| *m > tol && steps.len() >= 4);
     let match_med = median(matched.clone()).filter(|m| *m > tol && matched.len() >= 3);
-    if step_med.is_none() && match_med.is_none() {
+    let start_med = median(starts.clone()).filter(|m| *m > tol && starts.len() >= 4);
+    if step_med.is_none() && match_med.is_none() && start_med.is_none() {
         return None;
     }
     let mut evidence = vec![format!(
@@ -797,11 +806,30 @@ fn pitch_mapping(p: &Period, style: &Style) -> Option<Draft> {
         evidence.push(format!("pitch matching: median error {m:.0} cents over {} takes", matched.len()));
         strength = strength.max(((m - tol) / tol).min(1.0));
     }
+    if let Some(m) = start_med {
+        evidence.push(format!(
+            "interval and melody echoes: the first note a median {m:.0} cents from the note just heard, over {} takes",
+            starts.len()
+        ));
+        strength = strength.max(((m - tol) / tol).min(1.0));
+    }
     Some(Draft {
         id: "pitch-mapping",
         name: "Hearing-to-voice mapping",
-        takes: if step_med.is_some() { steps.len() } else { matched.len() },
-        sessions: if step_med.is_some() { step_sessions } else { match_sessions },
+        takes: if step_med.is_some() {
+            steps.len()
+        } else if match_med.is_some() {
+            matched.len()
+        } else {
+            starts.len()
+        },
+        sessions: if step_med.is_some() {
+            step_sessions
+        } else if match_med.is_some() {
+            match_sessions
+        } else {
+            start_sessions
+        },
         strength,
         evidence,
         probe: Some(PROBE_LIVE_LINE),
@@ -849,7 +877,7 @@ fn melody_memory(p: &Period, style: &Style) -> Option<Draft> {
         sessions: distinct(takes.iter().map(|t| t.1)),
         strength: ((ks - kl - 0.2) / 0.4).clamp(0.0, 1.0),
         evidence,
-        probe: None,
+        probe: Some(PROBE_IMAGINE_FIRST),
         drills: &["melody-echo"],
         measures: &[],
     })

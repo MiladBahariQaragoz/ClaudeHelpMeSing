@@ -114,12 +114,15 @@ How to read them for coaching: `references/ear.md`.
 | Metric | Meaning | How to read it |
 |---|---|---|
 | `discrimination_cents` | Ear check (`pitch-discrimination`): the smallest pitch difference heard the right way round about 71% of the time. | Lower is finer; under about 15 is good, 10–50 is common untrained. One check is noisy: use the median of several. |
-| `interval_error_cents` | Interval and melody takes: median of sung step minus asked step, cents. | Independent of where the singer started. Negative on an upward step: the step came out too small. |
+| `interval_error_cents` | Interval and melody takes: median of sung step minus asked step, cents. | Independent of where the singer started (the first note is judged on its own, `start_cents`). Negative on an upward step: the step came out too small. |
 | `notes_kept`, `notes_expected` | Melody and interval takes: asked notes that were sung at all, and how many were asked. | Missing notes mean the tune was lost (memory), not sung out of tune. |
+| `start_cents` | Interval and melody echoes: the first sung note against the first asked one, cents (takes from 2026-12-02 on). | Within tolerance it is still the note heard; beyond it the take is a miss. The digest line says "first note a median 60 cents flat, too far from the note heard in 10 of 10". |
+| echo `cents_error`, `notes_hit` | Interval and melody echoes: median offset of all sung notes from the asked ones, and notes within tolerance of the asked pitch. | Use `start_cents` for where the take began and the step error for the rest; the digest shows neither "typical error" nor "notes in tune" for echoes. |
+| echo hit | A melody or interval take is a hit when every asked note was sung, the first one within tolerance of the asked note, every step went the right way, and at least 7 of 9 steps (78%) were within tolerance of the asked step. | A tune with a note missing is always a miss, even with every sung step perfect ("80% kept, 0% hits, steps off by 1 cent" = memory, not tuning). Every step right but the first note too far = "STARTED OFF THE NOTE" on the result card: mapping, not memory. |
 | `contour_ok` | Every step that could be judged went the right way (up or down). | A wrong-way step is a memory or hearing slip, not a tuning one. |
 | `drone_leak` | Drone takes: the mic heard the drone before the turn. | Leave these takes out of tuning results; ask for headphones if most leak. |
 | `items` | Ear takes: each item practised and whether it was right. | Read through `vcoach ear` (boxes and due dates), not take by take. |
-| quiz `within_tolerance_pct` | Quiz takes: share of questions answered right. | Only comparable between quizzes with the same answer set; about 75% is where the growing set settles. |
+| quiz `within_tolerance_pct` | Quiz takes: share of questions answered right (the digest line says "75% right over 12 questions"). | Only comparable between quizzes with the same answer set; about 75% is where the growing set settles. |
 | digest `ear` | Ear check, interval size errors (`size_error_cents`: + too wide, − too narrow), melody notes kept by length, quiz accuracy with the current answer set, drone degrees vs ET and pure, items due. | The one place to start ear coaching. |
 
 Ear takes (quiz and ear check) have the outcome `done` or `stopped`; they are counted as checks and
