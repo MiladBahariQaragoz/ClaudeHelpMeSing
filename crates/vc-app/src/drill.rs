@@ -173,6 +173,8 @@ pub struct FinishedTake {
     pub frames: Vec<Frame>,
     /// Shake-up blocks: the way this take was sung.
     pub variation: Option<vc_drills::def::Variation>,
+    /// The plan block's experiment and the day's condition.
+    pub experiment: Option<vc_log::ExperimentTag>,
 }
 
 struct Running {
@@ -236,6 +238,8 @@ pub struct DrillView {
     imitate_spec: String,
     /// Imitate drill: the audio of the part being imitated, and its sample rate.
     imitate_audio: Option<(Vec<f32>, u32)>,
+    /// The running plan block's experiment and the day's condition (logged on each take).
+    experiment: Option<vc_log::ExperimentTag>,
     /// Take index whose note was saved, so it is offered once.
     saved_take: Option<u32>,
     /// Contrast drill: the measured takes of the current set of three.
@@ -290,6 +294,7 @@ impl DrillView {
             phrase_text: None,
             imitate_spec: "latest".into(),
             imitate_audio: None,
+            experiment: None,
             saved_take: None,
             contrast_set: Default::default(),
             contrast_pair: Default::default(),
@@ -345,6 +350,8 @@ impl DrillView {
             text: c.text,
         });
         self.phrase_text = b.text;
+        self.experiment =
+            b.experiment.and_then(|e| Some(vc_log::ExperimentTag { id: e.id, condition: e.condition? }));
         if let Some(r) = b.reference {
             self.imitate_spec = r;
         }
@@ -505,6 +512,9 @@ impl DrillView {
         engine: &mut Engine,
     ) {
         let (plan_block, probe) = plan_block.map_or((None, None), |(b, p)| (Some(b), p));
+        if plan_block.is_none() {
+            self.experiment = None;
+        }
         self.blocked = None;
         self.contrast_set.clear();
         // Sound under the voice (the drone, or the reference sung along with) needs headphones,
@@ -658,6 +668,7 @@ impl DrillView {
                 output_delay_s: take.output_delay_s(),
                 frames: std::mem::take(&mut r.frames),
                 variation: r.drill.variation(),
+                experiment: self.experiment.clone(),
             })));
         }
     }

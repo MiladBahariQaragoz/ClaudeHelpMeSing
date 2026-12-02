@@ -60,6 +60,14 @@
         "probe": {
           "description": "Marks the block as one arm of a probe that tests a problem from `vcoach problems`: plain (the drill as usual) or helped (one change that should help if the problem is what it seems). Pair a plain and a helped block on the same drill and notes. See references/drills.md, Probes.",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/probe" }]
+        },
+        "experiment": {
+          "description": "Joins the block to a running personal experiment (vcoach experiment status): on each day the app applies that day's condition to the block and every take logs experiment {id, condition}. Put it on the blocks of the experiment's drill. The app itself writes the object form after applying the day's condition.",
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^[a-z0-9-]{1,60}$" },
+            { "type": "object", "additionalProperties": false, "required": ["id"], "properties": { "id": { "type": "string", "pattern": "^[a-z0-9-]{1,60}$" }, "condition": { "type": "string" } } }
+          ]
         }
       }
     },

@@ -68,6 +68,16 @@ pub struct Block {
     /// Imitate drill: which reference (`params.reference`: an id, `latest`, or
     /// `latest:<drill id>`); the app looks it up when the block starts.
     pub reference: Option<String>,
+    /// The personal experiment the block belongs to (`experiment`): its id, and once the app has
+    /// applied the day's condition (`vc_log::experiment::apply`), that condition.
+    pub experiment: Option<BlockExperiment>,
+}
+
+/// A block's experiment: the plan names the id; the app adds the day's condition.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockExperiment {
+    pub id: String,
+    pub condition: Option<String>,
 }
 
 /// Items a due-items block asks for: intervals for an interval drill, answers for a quiz.
@@ -163,8 +173,8 @@ impl fmt::Display for PlanError {
 
 pub const TOP_KEYS: [&str; 8] =
     ["schema_version", "plan_id", "written_by", "written_at", "focus", "rationale", "blocks", "safety_note"];
-pub const BLOCK_KEYS: [&str; 8] =
-    ["drill_id", "reps", "params", "cue", "feedback_level", "note", "probe", "items"];
+pub const BLOCK_KEYS: [&str; 9] =
+    ["drill_id", "reps", "params", "cue", "feedback_level", "note", "probe", "items", "experiment"];
 /// Problems a probe block may test (the ids of `vcoach problems`).
 pub const PROBE_PROBLEMS: [&str; 16] = [
     "inaccurate-pitch",
@@ -683,6 +693,7 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
         }
     };
     let due_items = items(c, &at("items"), b.get("items"), def.is_some_and(|d| d.kind.is_interval()));
+    let experiment = block_experiment(c, &at("experiment"), b.get("experiment"));
     if c.errors.len() > before {
         return None;
     }
@@ -701,7 +712,38 @@ fn block(c: &mut Check, path: &str, v: &Value, drills: &[DrillDef], catalog: &Ca
         due_items,
         text,
         reference,
+        experiment,
     })
+}
+
+/// The block's `experiment` key: an experiment id, or (after the app applied the day's
+/// condition) `{"id", "condition"}`.
+fn block_experiment(c: &mut Check, path: &str, v: Option<&Value>) -> Option<BlockExperiment> {
+    let slug = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 60
+            && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    let id = |c: &mut Check, s: Option<&str>| match s {
+        Some(s) if slug(s) => Some(s.to_string()),
+        _ => {
+            c.err(path, "must be an experiment id (lower-case letters, digits and dashes)");
+            None
+        }
+    };
+    match v {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => id(c, Some(s)).map(|id| BlockExperiment { id, condition: None }),
+        Some(Value::Object(o)) => {
+            let found = id(c, o.get("id").and_then(Value::as_str))?;
+            let condition = o.get("condition").and_then(Value::as_str).map(str::to_string);
+            Some(BlockExperiment { id: found, condition })
+        }
+        Some(other) => {
+            c.err(path, format!("must be an experiment id, not {}", kind(other)));
+            None
+        }
+    }
 }
 
 /// A listening block: the ear check or a quiz. Only `reps` (quizzes), the range and the answer set
@@ -716,7 +758,7 @@ fn listen_block(
     let before = c.errors.len();
     let at = |k: &str| format!("{path}.{k}");
     c.keys(path, b, &BLOCK_KEYS);
-    for k in ["cue", "feedback_level", "probe"] {
+    for k in ["cue", "feedback_level", "probe", "experiment"] {
         if b.get(k).is_some_and(|v| !v.is_null()) {
             c.err(&at(k), "not used by listening drills (nothing is sung)");
         }
@@ -778,6 +820,7 @@ fn listen_block(
         due_items,
         text: None,
         reference: None,
+        experiment: None,
     })
 }
 
