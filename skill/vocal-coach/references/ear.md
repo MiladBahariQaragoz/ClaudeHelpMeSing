@@ -76,6 +76,9 @@ again 0, 1, 2, 4 or 8 days after its last review, by box.
   targets from the due items at block start, lowest box first, topped up with the weakest. Use it
   for routine ear practice instead of picking intervals yourself. Without history the block's own
   intervals or answers are used.
+- Right after the first ear session (or the ear battery) nearly every item sits in box 1 or 2 and
+  comes due on the same day, so "due" picks are close to random. Until the boxes spread out (about
+  a week of practice), set `params.intervals` or `params.answers` to the items that missed instead.
 - Box 4–5 items with high accuracy are learned. A family whose items keep falling back to box 1 is
   the place to slow down: fix its set with `params.answers` or narrow `params.intervals`.
 

@@ -31,7 +31,9 @@ results compare across sessions. Never push for longer times: the numbers are me
 straining to beat them teaches the wrong thing.
 
 The defaults (A2–A3) suit a low voice. Set ranges from the digest (the siren `range` and the
-targets that were hit), not from voice-type charts.
+targets that were hit), not from voice-type charts. Without sirens in the period, reuse the range of
+the last battery or plan the singer ran (its blocks' `low`/`high`, shown by `vcoach session show`):
+the ear battery sits on the bottom octave of the siren range (A2–A3 before any siren).
 
 ### Ear drills (phase 5): intervals and melodies
 
@@ -121,7 +123,7 @@ lowers it (the cause may be elsewhere).
 | `relaxed-face` | `face-tension` | `siren` or `five-note-scale`, no cue | the same with cue `probe-relaxed-face` |
 | `straw-siren` | `register-break`, `breathy-tone`, `pressed-tone` | `siren`, no cue | the same with cue `probe-straw` |
 | `split-phrase` | `flat-endings`, `sharp-endings`, `weak-breath` | `sustain` or `five-note-scale`, no cue | the same with cue `probe-fresh-breath` |
-| `imagine-first` | `inaccurate-pitch` | `melody-echo`, `interval-echo` or `five-note-scale`, as usual | the same with `params.imagine_s` 2 (hear it in the head before singing; research 14.11) |
+| `imagine-first` | `inaccurate-pitch`, `melody-memory` | `melody-echo`, `interval-echo` or `five-note-scale`, as usual (for `melody-memory`: `melody-echo` at the length that loses notes, 4+ takes) | the same with `params.imagine_s` 2 (hear it in the head before singing; research 14.11). For `melody-memory` the arms are compared on the share of notes lost |
 
 Cue blocks of a probe use the catalog id: `"cue": {"type": "literal", "id": "probe-straw"}`.
 Order effects (warming up, tiring) favour whichever arm comes second, so read a small "helped"

@@ -43,6 +43,7 @@ pub const PROBE_LIVE_LINE: &str = "live-line";
 pub const PROBE_SPLIT_PHRASE: &str = "split-phrase";
 pub const PROBE_RELAXED_FACE: &str = "relaxed-face";
 pub const PROBE_STRAW_SIREN: &str = "straw-siren";
+pub const PROBE_IMAGINE_FIRST: &str = "imagine-first";
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Problem {
@@ -94,6 +95,11 @@ fn probe_measure(problem: &str, m: &TakeMetrics, drift: Option<f64>) -> Option<(
                 (100.0 * (1.0 - f64::from(hit) / f64::from(of.max(1))), "% of scale notes missed", 10.0)
             }
         },
+        "melody-memory" => {
+            let (kept, of) = (m.notes_kept?, m.notes_expected?);
+            (100.0 * (1.0 - f64::from(kept) / f64::from(of.max(1))), "% of the tune's notes lost", 10.0)
+        }
+        "interval-size" => (m.interval_error_cents?.abs(), "|step error|, cents", 8.0),
         "scooping" => ((-m.onset_cents?).max(0.0), "cents below the note at onset", 25.0),
         "flat-endings" | "sharp-endings" => (drift?.abs(), "|drift| over held notes, cents", 6.0),
         "weak-breath" => match m.held_s {
@@ -849,7 +855,7 @@ fn melody_memory(p: &Period, style: &Style) -> Option<Draft> {
         sessions: distinct(takes.iter().map(|t| t.1)),
         strength: ((ks - kl - 0.2) / 0.4).clamp(0.0, 1.0),
         evidence,
-        probe: None,
+        probe: Some(PROBE_IMAGINE_FIRST),
         drills: &["melody-echo"],
         measures: &[],
     })

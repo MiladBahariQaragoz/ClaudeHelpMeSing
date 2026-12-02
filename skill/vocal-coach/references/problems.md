@@ -39,7 +39,7 @@ one, with a probe. Ignore the rest for now and say so.
 | `vibrato` | Vibrato missing, too wide or odd rate | Under 20% of held notes with vibrato where the style expects it (classical), extent wider than the style's usual, or rate outside 4.5–7 Hz | none yet | sustain, messa-di-voce |
 | `pitch-hearing` | Small pitch differences are hard to hear | Ear check median above 25 cents, or a quiz under 70% right over 16 or more questions with only two very different answers to choose from | none yet | pitch-discrimination, interval-names, chord-quality |
 | `pitch-mapping` | Hears well but the voice does not land where the ear says (research 14.1) | Ear check 25 cents or finer, and sung interval/melody steps (median, 4+ takes) or pitch matching (3+ takes) off by more than the style's tolerance | `live-line` | pitch-match, interval-echo, drone |
-| `melody-memory` | Longer tunes lose notes, though the kept notes are in tune | Melody echo: at least 20 points fewer notes kept in tunes of 5+ notes than in tunes of up to 4 (3+ takes each), with the long tunes' steps within tolerance | none yet | melody-echo |
+| `melody-memory` | Longer tunes lose notes, though the kept notes are in tune | Melody echo: at least 20 points fewer notes kept in tunes of 5+ notes than in tunes of up to 4 (3+ takes each), with the long tunes' steps within tolerance | `imagine-first` | melody-echo |
 | `interval-size` | Wide intervals come out consistently too narrow or too wide | Fifths and wider in interval drills: median size error 30 cents or more, 70% of 4+ takes the same way | none yet | interval-echo, interval-sing, drone |
 
 Things the app cannot see yet: posture, shoulder breathing, jaw vibrato, phrase-level breath marks,
