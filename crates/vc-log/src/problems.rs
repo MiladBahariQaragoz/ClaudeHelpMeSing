@@ -783,9 +783,12 @@ fn pitch_mapping(p: &Period, style: &Style) -> Option<Draft> {
     sung.push("melody-echo");
     let (steps, step_sessions) = p.values(&sung, |m| m.interval_error_cents.map(f64::abs));
     let (matched, match_sessions) = p.values(&["pitch-match"], |m| m.cents_error.map(f64::abs));
+    // The first note of an echo is pitch matching too: the singer has just heard it.
+    let (starts, start_sessions) = p.values(&sung, |m| m.start_cents.map(f64::abs));
     let step_med = median(steps.clone()).filter(|m| *m > tol && steps.len() >= 4);
     let match_med = median(matched.clone()).filter(|m| *m > tol && matched.len() >= 3);
-    if step_med.is_none() && match_med.is_none() {
+    let start_med = median(starts.clone()).filter(|m| *m > tol && starts.len() >= 4);
+    if step_med.is_none() && match_med.is_none() && start_med.is_none() {
         return None;
     }
     let mut evidence = vec![format!(
@@ -803,11 +806,30 @@ fn pitch_mapping(p: &Period, style: &Style) -> Option<Draft> {
         evidence.push(format!("pitch matching: median error {m:.0} cents over {} takes", matched.len()));
         strength = strength.max(((m - tol) / tol).min(1.0));
     }
+    if let Some(m) = start_med {
+        evidence.push(format!(
+            "interval and melody echoes: the first note a median {m:.0} cents from the note just heard, over {} takes",
+            starts.len()
+        ));
+        strength = strength.max(((m - tol) / tol).min(1.0));
+    }
     Some(Draft {
         id: "pitch-mapping",
         name: "Hearing-to-voice mapping",
-        takes: if step_med.is_some() { steps.len() } else { matched.len() },
-        sessions: if step_med.is_some() { step_sessions } else { match_sessions },
+        takes: if step_med.is_some() {
+            steps.len()
+        } else if match_med.is_some() {
+            matched.len()
+        } else {
+            starts.len()
+        },
+        sessions: if step_med.is_some() {
+            step_sessions
+        } else if match_med.is_some() {
+            match_sessions
+        } else {
+            start_sessions
+        },
         strength,
         evidence,
         probe: Some(PROBE_LIVE_LINE),
